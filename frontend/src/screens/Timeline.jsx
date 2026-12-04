@@ -110,14 +110,23 @@ function MyProfile() {
     <section className="my-pro glass" aria-label="Your profile">
       <div className="mp-top">
         <div className="mp-avwrap">
-          <button type="button" className="avr mp-av" aria-label="Open your profile" onClick={() => nav('/profile')}><img src={user.avatar} alt="" /></button>
+          <button
+  type="button"
+  className="avr mp-av"
+  aria-label="Open your Timeline profile"
+  onClick={() => nav('/timeline/profile')}
+><img src={user.avatar} alt="" /></button>
           <button type="button" className="mp-plus" aria-label="Change profile photo" onClick={() => nav('/profile/edit')}><Plus size={15} strokeWidth={3} /></button>
         </div>
         <div className="mp-stats">
           {stats.map(([l, n]) => <div key={l}><b>{n}</b><span>{l}</span></div>)}
         </div>
       </div>
-      <button type="button" className="mp-name" onClick={() => nav('/profile')}><b>{user.name}</b><span>@{handle}</span></button>
+      <button
+  type="button"
+  className="mp-name"
+  onClick={() => nav('/timeline/profile')}
+><b>{user.name}</b><span>@{handle}</span></button>
       {user.about ? <p className="mp-about">{user.about}</p> : <button type="button" className="mp-about add" onClick={() => nav('/profile/edit')}>+ Add something about you</button>}
       <div className="mp-btns">
         <button type="button" className="mp-btn" onClick={() => nav('/profile/edit')}>Edit profile</button>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BrandLogo, AppHeader, useGoBack, Button, TextField, Modal, Empty, ListSkeleton, ErrorState, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI, usePrivate } from '../store';
+import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
 import { LockSettings } from './PrivateLock';
 import LiveLocation from './LiveLocation';
 
@@ -55,26 +56,50 @@ export default function PrivateSpace() {
   );
 }
 
+function LockedChatRow({ c, onOpen, onHold, selected = false, selectionMode = false }) {
+  const press = useChatLongPress(() => onHold(c), () => selectionMode ? onHold(c) : onOpen());
+  return <button type="button" className={`chat-row ${selected ? 'chat-row-selected' : ''}`} aria-pressed={selected} {...press}>
+    <span className="chat-selected-avatar"><img className="av" src={c.avatar} alt="" />{selected && <span className="chat-selection-check">✓</span>}</span>
+    <span className="meta"><span className="nm">{c.name}</span><span className="ls">Locked chat</span></span>
+  </button>;
+}
 export function LockedChats() {
   const nav = useNavigate();
   const notify = useUI((s) => s.notify);
-  const convos = useAsync(() => api.conversations({}), []);
-  const list = (convos.data || []).filter((c) => c.locked);
-  const unlock = async (c) => { try { await api.lockChat(c.id, false); convos.reload(); notify('Chat moved back to Chats'); } catch (e) { notify(errMsg(e)); } };
+  const [archived, setArchived] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const convos = useAsync(() => api.conversations({ locked: 'true', archived: archived ? 'true' : 'false' }), [archived]);
+  const list = convos.data || [];
+  const toggleSelected = (chat) => setSelectedIds(ids => ids.includes(chat.id) ? ids.filter(id => id !== chat.id) : [...ids, chat.id]);
+  const selectedChats = list.filter(c => selectedIds.includes(c.id));
+  const act = async (type, chats) => {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      for (const chat of chats) {
+        if (type === 'delete') await api.deleteChat(chat.id);
+        if (type === 'archive' || type === 'unarchive') await api.updateChat(chat.id, { archived: type === 'archive' });
+        if (type === 'pin' || type === 'unpin') await api.updateChat(chat.id, { pinned: type === 'pin' });
+        if (type === 'mute' || type === 'unmute') await api.updateChat(chat.id, { muted: type === 'mute' });
+        if (type === 'unlock') await api.lockChat(chat.id, false);
+      }
+      setSelectedIds([]);
+      await convos.reload();
+      notify(`${chats.length} ${chats.length === 1 ? 'chat' : 'chats'} updated`);
+      return true;
+    } catch (e) { notify(errMsg(e)); await convos.reload(); return false; }
+    finally { setBusy(false); }
+  };
   return (
     <div className="screen aurora">
-      <AppHeader back="/private" title="Locked Chats" />
+      {selectedIds.length ? <ChatSelectionToolbar chats={selectedChats} locked busy={busy} onExit={() => setSelectedIds([])} onAction={act} /> : <AppHeader back="/private" title="Locked Chats" />}
+      <div className="chat-lock-tabs"><button onClick={() => setArchived(false)} aria-pressed={!archived}>Active</button><button onClick={() => setArchived(true)} aria-pressed={archived}>Archived</button></div>
       <div className="scroll" style={{ padding: 0 }}>
         {convos.loading && <div style={{ padding: '0 18px' }}><ListSkeleton n={2} /></div>}
         {convos.error && <ErrorState message={convos.error} onRetry={convos.reload} />}
-        {!convos.loading && !convos.error && list.length === 0 && <Empty icon={Lock} title="No locked chats" text="Open a chat, tap the menu and choose Lock chat to move it here." />}
-        {list.map((c) => (
-          <div key={c.id} className="chat-row">
-            <img className="av" src={c.avatar} alt="" onClick={() => nav(`/chats/${c.id}`)} />
-            <span className="meta" onClick={() => nav(`/chats/${c.id}`)}><span className="nm">{c.name}</span><span className="ls" style={{ display: 'block' }}>Locked</span></span>
-            <button className="pill-cta" onClick={() => unlock(c)}>Unlock</button>
-          </div>
-        ))}
+        {!convos.loading && !convos.error && list.length === 0 && <Empty icon={Lock} title={archived ? 'No archived locked chats' : 'No locked chats'} text="Long press a conversation to manage it." />}
+        {list.map(c => <LockedChatRow key={c.id} c={c} onOpen={() => nav(`/chats/${c.id}`)} onHold={toggleSelected} selected={selectedIds.includes(c.id)} selectionMode={selectedIds.length > 0} />)}
       </div>
     </div>
   );

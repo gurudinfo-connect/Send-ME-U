@@ -1,0 +1,8 @@
+ALTER TABLE "stories" ADD COLUMN "archivedAt" TIMESTAMP(3), ADD COLUMN "excludedIds" UUID[] NOT NULL DEFAULT ARRAY[]::UUID[];
+CREATE TABLE "story_privacy_settings" (
+ "userId" UUID NOT NULL PRIMARY KEY,
+ "hiddenIds" UUID[] NOT NULL DEFAULT ARRAY[]::UUID[],
+ "closeFriendsIds" UUID[] NOT NULL DEFAULT ARRAY[]::UUID[],
+ "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CONSTRAINT "story_privacy_settings_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);

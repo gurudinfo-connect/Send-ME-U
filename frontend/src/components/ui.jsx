@@ -202,7 +202,7 @@ export function BottomNav() {
   ];
   return (
     <nav className="bottom-nav" aria-label="Main">
-      <i className="bn-thumb" aria-hidden style={{ transform: `translateX(${Math.max(0, TABS.indexOf(pathname)) * 100}%)`, opacity: TABS.indexOf(pathname) < 0 ? 0 : 1 }} />
+      <i className="bn-thumb" aria-hidden style={{ transform: `translateX(${Math.max(0, TABS.indexOf(pathname === '/calls/schedule' ? '/calls' : pathname)) * 100}%)`, opacity: TABS.indexOf(pathname === '/calls/schedule' ? '/calls' : pathname) < 0 ? 0 : 1 }} />
       {items.map((it) => (
         <NavLink key={it.to} to={it.to} className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}>
           <span className="bn-ico">

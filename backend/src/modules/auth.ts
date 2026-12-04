@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { randomBytes } from 'node:crypto';
+import { verifyFirebaseToken } from '../lib/firebase';
 import { z } from 'zod';
 import { env } from '../config/env';
 import { hashPassword, hmac, randomCode, safeEqual, verifyPassword } from '../lib/crypto';
@@ -16,6 +18,13 @@ export const authRouter = Router();
 const clientInfo = (req: any, body: any = {}): ClientInfo => ({ ip: req.ip, userAgent: req.headers['user-agent'], deviceName: body.deviceName, platform: body.platform });
 const password = z.string().min(8, 'At least 8 characters').max(128).refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letters and at least one number');
 const identifier = z.string().trim().min(3).max(120);
+// Keep this in sync with frontend/src/legal/termsContent.js.
+const TERMS_VERSION = '2026-11-23-draft';
+const consentFields = { termsAccepted: z.literal(true, { errorMap: () => ({ message: 'Please accept the Terms & Conditions' }) }), termsVersion: z.literal(TERMS_VERSION) };
+async function recordConsent(userId: string, method: string) {
+  await prisma.legalAcceptance.create({ data: { userId, method, version: TERMS_VERSION } });
+}
+
 
 // A hash to verify against when the account does not exist, so response time does not reveal which accounts exist.
 let dummyHash: Promise<string> | null = null;
@@ -62,6 +71,7 @@ authRouter.get('/username-available', wrap(async (req, res) => {
 
 // ── register ──
 const registerBody = z.object({
+  ...consentFields,
   name: z.string().trim().min(2, 'Enter your full name').max(60).optional(),
   fullName: z.string().trim().min(2).max(60).optional(),
   identifier: identifier.optional(),
@@ -109,6 +119,7 @@ authRouter.post('/register', authLimiter, validate({ body: registerBody }), wrap
     },
     include: userInclude,
   });
+  await recordConsent(user.id, 'register');
   await audit(user.id, 'auth.register', { type: 'user', id: user.id }, undefined, req.ip);
 
   const target = email || phone!;
@@ -120,7 +131,7 @@ authRouter.post('/register', authLimiter, validate({ body: registerBody }), wrap
 }));
 
 // ── login (password) ──
-const loginBody = z.object({ identifier, password: z.string().min(1).max(128), deviceName: z.string().max(80).optional(), platform: z.string().max(20).optional() });
+const loginBody = z.object({ ...consentFields, identifier, password: z.string().min(1).max(128), deviceName: z.string().max(80).optional(), platform: z.string().max(20).optional() });
 authRouter.post('/login', authLimiter, validate({ body: loginBody }), wrap(async (req, res) => {
   const b = req.body as z.infer<typeof loginBody>;
   const user = await findByIdentifier(b.identifier);
@@ -140,10 +151,223 @@ authRouter.post('/login', authLimiter, validate({ body: loginBody }), wrap(async
     return res.status(403).json({ error: { code: 'verification_required', message: 'Verify your account to continue' }, message: 'Verify your account to continue', verificationRequired: true, ...(env.EXPOSE_DEV_OTP ? { devOtp: code } : {}) });
   }
   await prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastSeenAt: new Date() } });
+  await recordConsent(user.id, 'password');
   const s = await startSession(user, clientInfo(req, b));
   await audit(user.id, 'auth.login', { type: 'session', id: s.session.id }, undefined, req.ip);
   res.json({ token: s.accessToken, accessToken: s.accessToken, refreshToken: s.refreshToken, expiresIn: s.expiresIn, user: meDto(user) });
 }));
+
+// Firebase ID-token exchange. Never trust an email/name supplied by the client.
+// For safety, existing password accounts cannot be silently linked by email.
+const googleBody = z.object({ ...consentFields, idToken: z.string().min(100).max(10000) });
+authRouter.post('/google', authLimiter, validate({ body: googleBody }), wrap(async (req, res) => {
+  let decoded;
+ try {
+  decoded = await verifyFirebaseToken(req.body.idToken);
+} catch (error: unknown) {
+  const err = error as {
+    code?: string;
+    message?: string;
+  };
+
+  console.error('ANDROID GOOGLE AUTH DEBUG:', {
+    code: err?.code || 'unknown',
+    message: err?.message || 'No error message'
+  });
+
+  throw new HttpError(
+    401,
+    'Invalid Google authentication token',
+    'invalid_google_token'
+  );
+}
+  if (decoded.firebase?.sign_in_provider !== 'google.com' || !decoded.email || !decoded.email_verified) {
+    throw new HttpError(401, 'A verified Google email is required', 'google_email_required');
+  }
+  const email = normEmail(decoded.email);
+  // In this first release Google users have their own independent accounts. Existing email users
+  // must authenticate through their original method; explicit provider linking can be added later.
+  let user = await prisma.user.findUnique({ where: { email }, include: userInclude });
+  if (user) {
+    // A separate provider-identity table is used so Google accounts can be reauthenticated safely.
+    const identity = await prisma.externalIdentity.findUnique({ where: { provider_subject: { provider: 'google', subject: decoded.uid } } });
+    if (!identity || identity.userId !== user.id) throw new HttpError(409, 'This email already has an account. Sign in using your existing method.', 'account_link_required');
+    if (user.status !== 'ACTIVE') throw new HttpError(403, 'Account unavailable', 'account_inactive');
+  } else {
+    const fullName = String(decoded.name || email.split('@')[0]).slice(0, 60);
+    const base = suggestUsername(email.split('@')[0]);
+    let username = base;
+    for (let i = 0; await prisma.user.findUnique({ where: { username }, select: { id: true } }); i++) {
+      if (i > 30) throw new HttpError(503, 'Unable to allocate username', 'username_unavailable');
+      username = `${base.slice(0, 21)}${randomBytes(4).toString('hex')}`.slice(0, 30);
+    }
+    const passwordHash = await hashPassword(randomBytes(48).toString('hex'));
+    try {
+      user = await prisma.user.create({ data: {
+        email, username, fullName, passwordHash, emailVerifiedAt: new Date(),
+        profile: { create: {} }, settings: { create: {} },
+        externalIdentities: { create: { provider: 'google', subject: decoded.uid } },
+      }, include: userInclude });
+    } catch (err: any) {
+      if (err.code === 'P2002') throw new HttpError(409, 'Account already exists. Sign in using your existing method.', 'account_link_required');
+      throw err;
+    }
+  }
+  await recordConsent(user.id, 'google');
+  const s = await startSession(user, clientInfo(req, { platform: 'google' }));
+  await audit(user.id, 'auth.google_login', { type: 'session', id: s.session.id }, undefined, req.ip);
+  res.json({ token: s.accessToken, accessToken: s.accessToken, refreshToken: s.refreshToken, expiresIn: s.expiresIn, user: meDto(user) });
+}));
+
+ // Firebase Phone Authentication
+ // Accepts Firebase ID tokens, never raw SMS verification codes.
+const firebasePhoneBody = z.object({
+  ...consentFields,
+  idToken: z.string().min(100).max(10000)
+});
+
+authRouter.post(
+  '/firebase-phone',
+  authLimiter,
+  validate({ body: firebasePhoneBody }),
+  wrap(async (req, res) => {
+    let decoded;
+
+    try {
+      decoded = await verifyFirebaseToken(req.body.idToken);
+    } catch {
+      throw new HttpError(
+        401,
+        'Invalid Firebase phone token',
+        'invalid_phone_token'
+      );
+    }
+
+    const phone = decoded.phone_number;
+
+    if (
+      decoded.firebase?.sign_in_provider !== 'phone' ||
+      !phone ||
+      !/^\+[1-9]\d{7,14}$/.test(phone)
+    ) {
+      throw new HttpError(
+        401,
+        'Verified phone number required',
+        'phone_verification_required'
+      );
+    }
+
+    // First look up the linked Firebase identity.
+    const identity = await prisma.externalIdentity.findUnique({
+      where: {
+        provider_subject: {
+          provider: 'phone',
+          subject: decoded.uid
+        }
+      }
+    });
+
+    let user;
+
+    if (identity) {
+      user = await prisma.user.findUnique({
+        where: { id: identity.userId },
+        include: userInclude
+      });
+
+      if (!user || user.phone !== phone) {
+        throw new HttpError(
+          409,
+          'Phone account needs verification',
+          'phone_account_conflict'
+        );
+      }
+    } else {
+      // Never automatically take over an existing
+      // password or Google account by matching its phone.
+      const existing = await prisma.user.findUnique({
+        where: { phone },
+        select: { id: true }
+      });
+
+      if (existing) {
+        throw new HttpError(
+          409,
+          'Phone number already belongs to an account. Sign in with your existing method.',
+          'account_link_required'
+        );
+      }
+
+      const username =
+        `phone${randomBytes(8).toString('hex')}`;
+
+      const passwordHash = await hashPassword(
+        randomBytes(48).toString('hex')
+      );
+
+      try {
+        user = await prisma.user.create({
+          data: {
+            email: `${username}@phone.sendmeu.invalid`,
+            phone,
+            username,
+            fullName: 'Send ME/U User',
+            passwordHash,
+            phoneVerifiedAt: new Date(),
+            profile: { create: {} },
+            settings: { create: {} },
+            externalIdentities: {
+              create: {
+                provider: 'phone',
+                subject: decoded.uid
+              }
+            }
+          },
+          include: userInclude
+        });
+      } catch (error: any) {
+        if (error.code === 'P2002') {
+          throw new HttpError(
+            409,
+            'Account conflict. Please try again or sign in with your existing method.',
+            'account_conflict'
+          );
+        }
+        throw error;
+      }
+    }
+
+    if (user.status !== 'ACTIVE') {
+      throw new HttpError(
+        403,
+        'Account unavailable',
+        'account_inactive'
+      );
+    }
+
+    await recordConsent(user.id, 'phone');
+    const session = await startSession(
+      user,
+      clientInfo(req, { platform: 'firebase-phone' })
+    );
+
+    await audit(
+      user.id,
+      'auth.firebase_phone_login',
+      { type: 'session', id: session.session.id },
+      undefined,
+      req.ip
+    );
+
+    res.json({
+      token: session.accessToken,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+      expiresIn: session.expiresIn,
+      user: meDto(user)
+    });
+  })
+);
 
 // ── OTP: request a login/verify code, then verify it ──
 authRouter.post('/request-otp', otpLimiter, validate({ body: z.object({ identifier, purpose: z.enum(['LOGIN', 'REGISTER', 'PHONE_VERIFY']).default('LOGIN') }) }), wrap(async (req, res) => {
@@ -156,7 +380,7 @@ authRouter.post('/request-otp', otpLimiter, validate({ body: z.object({ identifi
   res.json({ sent: true });
 }));
 
-authRouter.post('/verify-otp', authLimiter, validate({ body: z.object({ identifier, code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'), purpose: z.enum(['LOGIN', 'REGISTER', 'PHONE_VERIFY']).default('REGISTER'), deviceName: z.string().max(80).optional(), platform: z.string().max(20).optional() }) }), wrap(async (req, res) => {
+authRouter.post('/verify-otp', authLimiter, validate({ body: z.object({ identifier, code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'), purpose: z.enum(['LOGIN', 'REGISTER', 'PHONE_VERIFY']).default('REGISTER'), ...consentFields, deviceName: z.string().max(80).optional(), platform: z.string().max(20).optional() }) }), wrap(async (req, res) => {
   const { identifier: idf, code, purpose } = req.body;
   const user = await findByIdentifier(idf);
   if (!user || user.status !== 'ACTIVE') throw new HttpError(400, 'Incorrect code', 'otp_invalid');
@@ -167,6 +391,7 @@ authRouter.post('/verify-otp', authLimiter, validate({ body: z.object({ identifi
     data: viaEmail ? { emailVerifiedAt: user.emailVerifiedAt ?? new Date() } : { phoneVerifiedAt: user.phoneVerifiedAt ?? new Date() },
     include: userInclude,
   });
+  await recordConsent(updated.id, 'otp');
   const s = await startSession(updated, clientInfo(req, req.body));
   res.json({ token: s.accessToken, accessToken: s.accessToken, refreshToken: s.refreshToken, expiresIn: s.expiresIn, user: meDto(updated) });
 }));

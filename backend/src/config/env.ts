@@ -36,6 +36,7 @@ const schema = z.object({
   S3_FORCE_PATH_STYLE: bool.default('0'),
   MEDIA_URL_TTL: z.coerce.number().default(3600),
   EXPO_ACCESS_TOKEN: z.string().optional().default(''),
+  FIREBASE_PROJECT_ID: z.string().min(1).optional(),
   STUN_URLS: z.string().default('stun:stun.l.google.com:19302'),
   TURN_URLS: z.string().optional().default(''),
   TURN_SECRET: z.string().optional().default(''),

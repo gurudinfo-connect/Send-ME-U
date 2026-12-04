@@ -1,8 +1,9 @@
 import { streakService } from '../services/streakService';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { api, tokenStore } from '../services/api';
+import { api, tokenStore, privateSession } from '../services/api';
 import { connectSocket, disconnectSocket } from '../services/socket';
+import { syncNativeStatusBar } from '../services/statusBarTheme';
 
 export const useAuth = create((set, get) => ({
   user: null,
@@ -17,17 +18,40 @@ export const useAuth = create((set, get) => ({
     const { token, refreshToken, user } = await api.login(body);
     tokenStore.set(token, remember); tokenStore.setRefresh(refreshToken, remember); set({ user, token }); connectSocket();
   },
+    async loginWithGoogle(idToken, consent) {
+    const { token, refreshToken, user } =
+      await api.googleLogin(idToken, consent);
+
+    tokenStore.set(token, true);
+    tokenStore.setRefresh(refreshToken, true);
+
+    set({ user, token });
+    connectSocket();
+  },
+
+  // Firebase Phone authentication
+  async loginWithPhone(idToken, consent) {
+    const { token, refreshToken, user } =
+      await api.firebasePhoneLogin(idToken, consent);
+
+    tokenStore.set(token, true);
+    tokenStore.setRefresh(refreshToken, true);
+
+    set({ user, token });
+    connectSocket();
+  },
   async signup(body) {
     const { token, refreshToken, user } = await api.signup(body);
     tokenStore.set(token, true); tokenStore.setRefresh(refreshToken, true); set({ user, token }); connectSocket();
   },
   setUser: (user) => set({ user }),
-  logout() { tokenStore.clear(); disconnectSocket(); useMenu.getState().reset(); useChatPrefs.getState().reset(); useProfile.getState().reset(); set({ user: null, token: null }); },
+  logout() { privateSession.clear(); tokenStore.clear(); disconnectSocket(); useMenu.getState().reset(); useChatPrefs.getState().reset(); useProfile.getState().reset(); set({ user: null, token: null }); },
 }));
 
 export const applyTheme = (theme) => {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#ffffff');
+  syncNativeStatusBar(theme);
 };
 
 export const useUI = create((set) => ({
@@ -48,7 +72,7 @@ export const usePrivate = create((set) => ({
   unlocked: false,
   rev: 0, // bump to re-read the lock settings
   unlock: () => set({ unlocked: true }),
-  lock: () => set({ unlocked: false }),
+  lock: () => { privateSession.clear(); set({ unlocked: false }); },
   refresh: () => set((s) => ({ rev: s.rev + 1 })),
 }));
 

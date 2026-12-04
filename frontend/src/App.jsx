@@ -5,15 +5,19 @@ import { Toast, BottomNav, PageTransition } from './components/ui';
 import Splash from './screens/Splash';
 import Onboarding from './screens/Onboarding';
 import { Login, SignUp, ForgotPassword, ResetPassword } from './screens/Auth';
+import { TermsPage, PrivacyPolicyPage } from './screens/Legal';
 import Home from './screens/Home';
 import { Chat, NewChat, Notifications } from './screens/Chat';
 import ContactInfo from './screens/ContactInfo';
 import Streaks from './screens/Streaks';
 import Discover from './screens/Discover';
 import Daily from './screens/Daily';
+import ChannelClips from './screens/ChannelClips';
 import Timeline from './screens/Timeline';
 import PersonProfile from './screens/PersonProfile';
+import TimelineProfile from './screens/TimelineProfile';
 import Calls from './screens/Calls';
+import Schedule from './screens/Schedule';
 import { CreateChannel, StatusPrivacy, AdPreferences } from './screens/DailyCallsMenu';
 import PrivateSpace, { LockedChats, SavedLocations } from './screens/PrivateSpace';
 import { Stories, StoryCreate } from './screens/Stories';
@@ -66,6 +70,8 @@ export default function App() {
           <Route path="/" element={<Splash />} />
           <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/signup" element={<SignUp />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
@@ -77,6 +83,7 @@ export default function App() {
               <Route path="/daily" element={<Daily />} />
               <Route path="/timeline" element={<Timeline />} />
               <Route path="/calls" element={<Calls />} />
+              <Route path="/calls/schedule" element={<Schedule />} />
               <Route path="/profile" element={<Profile />} />
             </Route>
             <Route element={<Plain />}>
@@ -92,6 +99,7 @@ export default function App() {
               <Route path="/private/couple/location" element={<LiveLocation />} />
             </Route>
             <Route path="/channels/new" element={<CreateChannel />} />
+            <Route path="/channels/:id" element={<ChannelClips />} />
             <Route path="/calls/scheduled" element={<Navigate to="/calls/events" replace />} />
             <Route path="/calls/events" element={<EventsList />} />
             <Route path="/calls/events/new" element={<EventForm />} />
@@ -105,6 +113,7 @@ export default function App() {
             <Route path="/settings/ads" element={<AdPreferences />} />
             <Route path="/you/:page" element={<YouPage />} />
             <Route path="/people/:id" element={<PersonProfile />} />
+            <Route path="/timeline/profile" element={<TimelineProfile />} />
             <Route path="/discover" element={<Discover />} />
             <Route path="/memories" element={<Memories />} />
             <Route path="/chats/new" element={<NewChat />} />

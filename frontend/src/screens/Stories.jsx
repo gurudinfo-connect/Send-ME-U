@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Camera, ChevronUp, Eye, Heart, Music, Send, Volume2, VolumeX, X } from 'lucide-react';
-import { Avatar, AppHeader, Button, ErrorState, ListSkeleton, useAsync } from '../components/ui';
+import { MoreVertical, Trash2, Archive, EyeOff, UsersRound, Plus, ChevronUp, Eye, Heart, Music, Send, Volume2, VolumeX, X } from 'lucide-react';
+import { Avatar, AppHeader, Button, ErrorState, ListSkeleton, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
 import { StoryMedia, StoryOverlay } from '../stories/StoryMedia';
@@ -86,6 +86,12 @@ export function Stories() {
   const [muted, setMuted] = useState(false);
   const [bursts, setBursts] = useState([]);
   const [viewersOpen, setViewersOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageMode, setManageMode] = useState('actions');
+  const [settings, setSettings] = useState({ hiddenIds: [], closeFriendsIds: [] });
+  const [people, setPeople] = useState([]);
+  const [archived, setArchived] = useState([]);
+  const [manageBusy, setManageBusy] = useState(false);
   const swipe = useRef(null);
   const audioEl = useRef(null);
   const initial = useRef(false);
@@ -96,7 +102,45 @@ export function Stories() {
     const i = list.findIndex((s) => s.id === params.get('u')); if (i >= 0) { setSi(i); if (params.get('new')) setIi(list[i].items.length - 1); } initial.current = true;
   }, [list, params]);
 
-  const story = list[si]; const item = story?.items[ii];
+  const story = list[si]; const item = story?.items?.[ii];
+  useEffect(() => {
+    if (!story) return;
+    if (ii >= (story.items?.length || 0) && (story.items?.length || 0) > 0) setIi(story.items.length - 1);
+    if (si >= list.length && list.length) { setSi(0); setIi(0); }
+  }, [si, ii, list, story]);
+  const openManagement = async () => {
+    setManageOpen(true); setManageMode('actions'); setPaused(true);
+    try {
+      const [prefs, found] = await Promise.all([api.storySettings(), api.people({})]);
+      setSettings({ hiddenIds: prefs.hiddenIds || [], closeFriendsIds: prefs.closeFriendsIds || [] });
+      setPeople(Array.isArray(found) ? found : found?.items || []);
+    } catch (e) { notify(errMsg(e)); }
+  };
+  const closeManagement = () => { setManageOpen(false); setPaused(false); };
+  const changeStory = async (kind) => {
+    if (!item || manageBusy) return;
+    if (kind === 'delete' && !window.confirm('Permanently delete this story?')) return;
+    setManageBusy(true);
+    try {
+      if (kind === 'archive') await api.archiveStory(item.id);
+      else await api.deleteStory(item.id);
+      clearAsyncCache();
+      closeManagement();
+      const updated = await api.stories();
+      stories.setData(updated);
+      setIi(0); setSi(0); setTick(t => t + 1);
+      notify(kind === 'archive' ? 'Story archived' : 'Story deleted');
+    } catch (e) { notify(errMsg(e)); } finally { setManageBusy(false); }
+  };
+  const saveAudience = async () => {
+    setManageBusy(true);
+    try { setSettings(await api.saveStorySettings(settings)); clearAsyncCache(); closeManagement(); notify('Story privacy updated'); }
+    catch (e) { notify(errMsg(e)); } finally { setManageBusy(false); }
+  };
+  const openArchive = async () => {
+    setManageMode('archive');
+    try { setArchived(await api.archivedStories()); } catch (e) { notify(errMsg(e)); }
+  };
   const [viewerCount, setViewerCount] = useState({});
   useEffect(() => {
     if (!story?.mine || !item) return;
@@ -120,16 +164,16 @@ export function Stories() {
   const prev = () => { if (ii > 0) setIi(ii - 1); else if (si > 0) { setSi(si - 1); setIi(0); } setTick((t) => t + 1); };
   const jump = (k) => { setSi(k); setIi(0); setTick((t) => t + 1); setReplying(false); setViewersOpen(false); };
   useEffect(() => {
-    if (!item || paused || replying || viewersOpen) return;
+    if (!item || paused || replying || viewersOpen || manageOpen) return;
     const t = setTimeout(next, DURATION); return () => clearTimeout(t);
-  }, [si, ii, paused, replying, viewersOpen, tick, item]); // eslint-disable-line
+  }, [si, ii, paused, replying, viewersOpen, manageOpen, tick, item]); // eslint-disable-line
 
   const header = (
-    <AppHeader back title="Stories" right={<button className="icon-btn" aria-label="New story" onClick={() => nav('/stories/new')}><Camera size={22} /></button>} />
+    <AppHeader back title="Stories" right={<button className="icon-btn" aria-label="Story options" onClick={openManagement}><MoreVertical size={23} /></button>} />
   );
   if (stories.loading) return <div className="screen">{header}<div className="scroll"><ListSkeleton /></div></div>;
   if (stories.error) return <div className="screen">{header}<ErrorState message={stories.error} onRetry={stories.reload} /></div>;
-  if (!story) return <div className="screen">{header}</div>;
+  if (!story || !item) return <div className="screen">{header}<div className="scroll" style={{ padding: 24, textAlign: 'center' }}><p>No active stories to show.</p><Button onClick={() => nav('/stories/new')}>Add Story</Button></div>{manageOpen && <div className="story-manage-mask" onClick={closeManagement}><div className="story-manage-sheet" onClick={e => e.stopPropagation()}><button onClick={() => nav('/stories/new')}>Add another story</button><button onClick={closeManagement}>Close</button></div></div>}</div>;
 
   const like = async () => {
     const on = !liked[item.id];
@@ -170,8 +214,32 @@ export function Stories() {
         <StoryOverlay overlay={item.overlay} />
         <div className="shade" />
         <div className="story-bars" aria-hidden>
-          {story.items.map((m, k) => <i key={m.id} className={k < ii ? 'done' : k === ii ? 'run' : ''}><b key={`${si}-${ii}-${tick}`} style={k === ii && (paused || replying || viewersOpen) ? { animationPlayState: 'paused' } : undefined} /></i>)}
+          {story.items.map((m, k) => (
+            <i key={m.id} className={k < ii ? 'done' : k === ii ? 'run' : ''}>
+              <b
+                key={`${si}-${ii}-${tick}`}
+                style={k === ii && (paused || replying || viewersOpen) ? { animationPlayState: 'paused' } : undefined}
+              />
+            </i>
+          ))}
         </div>
+        {/* Add another story — visible only on your own story */}
+          {story.mine && (
+            <button
+              type="button"
+              className="story-add-another"
+              aria-label="Add another story"
+              title="Add another story"
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                nav('/stories/new');
+              }}
+            >
+              <Plus size={25} strokeWidth={3} />
+            </button>
+          )}
         {liked[item.id] && <span className="story-love" aria-hidden><Heart size={24} color="#fff" fill="#fff" /></span>}
         <HeartBurst bursts={bursts} onDone={doneBurst} />
         {item.audio && (
@@ -208,6 +276,36 @@ export function Stories() {
         </div>
         {viewersOpen && story.mine && <ViewersSheet item={item} onClose={() => setViewersOpen(false)} />}
       </div>
+      {manageOpen && (
+        <div className="story-manage-mask" onClick={closeManagement}>
+          <section className="story-manage-sheet" role="dialog" aria-modal="true" aria-label="Story management" onClick={e => e.stopPropagation()}>
+            <div className="story-manage-title"><strong>{manageMode === 'actions' ? 'Story options' : manageMode === 'archive' ? 'Your archived stories' : manageMode === 'hidden' ? 'Hide story from people' : 'Close Friends'}</strong><button type="button" aria-label="Close" onClick={closeManagement}><X size={22}/></button></div>
+            {manageMode === 'actions' && <div className="story-manage-options">
+              {story.mine && <>
+                <button onClick={() => changeStory('delete')} disabled={manageBusy}><Trash2 size={20}/> Delete current story</button>
+                <button onClick={() => changeStory('archive')} disabled={manageBusy}><Archive size={20}/> Archive current story</button>
+              </>}
+              <button onClick={openArchive}><Archive size={20}/> View Archive</button>
+              <button onClick={() => setManageMode('hidden')}><EyeOff size={20}/> Hidden People</button>
+              <button onClick={() => setManageMode('close')}><UsersRound size={20}/> Close Friends</button>
+            </div>}
+            {manageMode === 'archive' && <div className="story-manage-list">
+              {!archived.length && <p>No archived stories yet.</p>}
+              {archived.map(a => <div className="story-manage-person" key={a.id}>{a.thumb || a.src ? <img src={a.thumb || a.src} alt="Archived story" /> : <Archive size={20}/>}<span>{a.caption || a.text || a.createdAt?.slice(0, 10) || 'Story'}</span></div>)}
+            </div>}
+            {(manageMode === 'hidden' || manageMode === 'close') && <>
+              <p className="story-manage-info">{manageMode === 'hidden' ? 'Selected people cannot see any of your stories.' : 'Only these people can view stories shared to Close Friends.'}</p>
+              <div className="story-manage-list">{people.map(p => {
+                const key = manageMode === 'hidden' ? 'hiddenIds' : 'closeFriendsIds';
+                const checked = settings[key].includes(p.id);
+                return <label className="story-manage-person" key={p.id}><input type="checkbox" checked={checked} onChange={() => setSettings(old => ({ ...old, [key]: checked ? old[key].filter(id => id !== p.id) : [...old[key], p.id] }))}/><span>{p.name || p.fullName || p.handle}</span></label>;
+              })}</div>
+              <button className="story-manage-primary" disabled={manageBusy} onClick={saveAudience}>Save changes</button>
+            </>}
+            {manageMode !== 'actions' && <button className="story-manage-back" onClick={() => setManageMode('actions')}>Back to options</button>}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

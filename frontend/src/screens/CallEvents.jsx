@@ -79,7 +79,7 @@ export function EventsList() {
   let lastDay = '';
   return (
     <div className="screen">
-      <AppHeader back fallback="/calls" title="Events" />
+      <AppHeader back fallback="/calls/schedule" title="Events" />
       <div className="ev-chips" role="tablist" aria-label="Filter events">
         {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`ev-chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
@@ -140,13 +140,13 @@ export function EventForm() {
         } else if (sp.get('fresh') || !draft || draft.id) {
           setDraft(blankDraft(user, await api.ceDraftId())); setSp({}, { replace: true }); if (live) setReady(true);
         } else if (live) setReady(true);
-      } catch (e) { notify(errMsg(e)); nav('/calls/events', { replace: true }); }
+      } catch (e) { notify(errMsg(e)); nav('/calls/schedule', { replace: true }); }
     })();
     return () => { live = false; };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const f = ready ? draft : null;
-  if (!f) return <div className="screen"><AppHeader back fallback="/calls/events" title={id ? 'Edit event' : 'Create event'} /></div>;
+  if (!f) return <div className="screen"><AppHeader back fallback="/calls/schedule" title={id ? 'Edit event' : 'Create event'} /></div>;
   const set = (p) => setDraft({ ...f, ...p });
   // moving the start keeps the end after it
   const setStart = (p) => { const n = { ...f, ...p }; const s = at(n.sd, n.st), e = at(n.ed, n.et); if (s && (!e || e <= s)) { const x = new Date(+s + 30 * 60e3); n.ed = dStr(x); n.et = tStr(x); } setDraft(n); };
@@ -165,7 +165,7 @@ export function EventForm() {
   );
   return (
     <div className="screen">
-      <AppHeader back fallback="/calls/events" title={id ? 'Edit event' : 'Create event'} />
+      <AppHeader back fallback="/calls/schedule" title={id ? 'Edit event' : 'Create event'} />
       <div className="scroll ef" style={{ paddingBottom: 120 }}>
         <div className="ef-top">
           <button type="button" className="ef-img" aria-label={f.event_image ? 'Change event image' : 'Add event image'} onClick={() => file.current?.click()}>
@@ -245,7 +245,9 @@ export function AddGuests({ mode = 'draft' }) {
         const body = { ...payloadOf(draft), guest_ids: draft.guest_ids };
         const e = draft.id ? await api.ceUpdate(draft.id, body) : await api.ceCreate(body);
         clearAsyncCache(); reset(); notify(draft.id ? 'Event updated' : 'Event created');
-        if (draft.id) nav(`/calls/events/${e.id}`, { replace: true }); else nav('/calls', { replace: true }); // a new event lands on Calls, where it shows under Upcoming
+        if (draft.id) nav(`/calls/events/${e.id}`, { replace: true });
+        else if (window.history.state?.idx >= 2) nav(-2); // back to the page that opened Create event (form + guests steps removed from history)
+        else nav('/calls/schedule', { replace: true });
       }
     } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
   };
@@ -308,15 +310,15 @@ export function EventDetails() {
   const e = ev.data;
   const act = async (fn, msg) => { if (busy) return; setBusy(true); try { await fn(); if (msg) notify(msg); reload(); } catch (x) { notify(errMsg(x)); } finally { setBusy(false); } };
 
-  if (ev.loading && !e) return <div className="screen"><AppHeader back fallback="/calls/events" title="Event" /><div style={{ padding: 18 }}><ListSkeleton n={4} /></div></div>;
-  if (ev.error || !e) return <div className="screen"><AppHeader back fallback="/calls/events" title="Event" /><ErrorState message={ev.error || 'Event not found'} onRetry={ev.reload} /></div>;
+  if (ev.loading && !e) return <div className="screen"><AppHeader back fallback="/calls/schedule" title="Event" /><div style={{ padding: 18 }}><ListSkeleton n={4} /></div></div>;
+  if (ev.error || !e) return <div className="screen"><AppHeader back fallback="/calls/schedule" title="Event" /><ErrorState message={ev.error || 'Event not found'} onRetry={ev.reload} /></div>;
   const open = e.state === 'upcoming' || e.state === 'live';
   const going = parts.data?.going || []; const waiting = parts.data?.not_responded || []; const declined = parts.data?.declined || []; const requests = parts.data?.requests || [];
   const nameOf = (p) => ((p.user_id || p.id) === meId ? 'You' : p.name);
   const Person = ({ p, children }) => <div className="ed-person"><Avatar src={p.avatar} size={52} /><span className="grow">{nameOf(p)}</span>{children}</div>;
   return (
     <div className="screen">
-      <AppHeader back fallback="/calls/events" title="Event" right={<span className="ed-actions">
+      <AppHeader back fallback="/calls/schedule" title="Event" right={<span className="ed-actions">
         <button className="icon-btn" aria-label="Share event" onClick={() => shareLink(e.title, e.meeting_link, notify)}><Share2 size={22} /></button>
         {e.me.host && open && <button className="icon-btn" aria-label="Edit event" onClick={() => nav(`/calls/events/${e.id}/edit`)}><Pencil size={22} /></button>}
       </span>} />

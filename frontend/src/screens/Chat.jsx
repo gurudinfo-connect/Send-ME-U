@@ -260,6 +260,8 @@ export function Chat() {
   const direct = c && c.type !== 'group' && c.type !== 'couple';
   const muted = isMuted(pref);
   const blocked = !!pref.blocked;
+  // saved = added via the menu, or the chat is titled with a name (an unsaved number is titled with the number itself)
+  const saved = !!pref.contact || (!!c?.name && !/^[+\d\s()-]{6,}$/.test(c.name.trim()));
   const wall = WALLS.find((w) => w.k === pref.wall && w.light);
   const needle = sq.trim().toLowerCase();
   const matches = needle ? msgs.filter((m) => m.type === 'text' && m.text.toLowerCase().includes(needle)).map((m) => m.id) : [];
@@ -290,18 +292,21 @@ export function Chat() {
   };
 
   const mainItems = [
-    { key: 'video', label: 'Video call', onSelect: () => notify('Video calling…') },
-    ...(direct ? [{ key: 'contact', label: pref.contact ? 'Edit contact' : 'Add to contacts', onSelect: openContact }] : []),
+    { key: 'media', label: 'Media, links, and docs', onSelect: () => { setMtab('media'); setSheet('media'); } },
+    ...(direct ? [saved
+      ? { key: 'contact', label: 'View contact', onSelect: () => nav(`/chats/${id}/info`) }
+      : { key: 'contact', label: 'Add to contacts', onSelect: openContact }] : []),
     { key: 'search', label: 'Search', onSelect: () => { setSearching(true); setSq(''); } },
     { key: 'report', label: 'Report', onSelect: () => { setReason(REASONS[0]); setAlsoBlock(false); setSheet('report'); } },
     ...(direct ? [{ key: 'block', label: blocked ? 'Unblock' : 'Block', onSelect: () => (blocked ? (setPref(id, { blocked: false }), notify('Contact unblocked')) : setSheet('block')) }] : []),
     { key: 'mute', label: muted ? 'Unmute notifications' : 'Mute notifications', onSelect: () => (muted ? (setPref(id, { mutedUntil: null }), notify('Notifications on')) : setSheet('mute')) },
     { key: 'theme', label: 'Chat theme', onSelect: () => setSheet('theme') },
-    { key: 'lock', label: 'Lock chat', onSelect: async () => { try { await api.lockChat(id, true); notify('Chat moved to Private Space'); nav('/home', { replace: true }); } catch (e) { notify(errMsg(e)); } } },
+    c?.locked
+      ? { key: 'lock', label: 'Unlock chat', onSelect: async () => { try { await api.lockChat(id, false); notify('Chat moved back to Chats'); nav('/private/locked', { replace: true }); } catch (e) { notify(errMsg(e)); } } }
+      : { key: 'lock', label: 'Lock chat', onSelect: async () => { try { await api.lockChat(id, true); notify('Chat moved to Private Space'); nav('/home', { replace: true }); } catch (e) { notify(errMsg(e)); } } },
     { key: 'more', label: 'More', keepOpen: true, arrow: true, onSelect: () => setSub('more') },
   ];
   const moreItems = [
-    { key: 'media', label: 'Media, links, and docs', onSelect: () => { setMtab('media'); setSheet('media'); } },
     { key: 'clear', label: 'Clear chat', onSelect: () => setSheet('clear') },
     { key: 'export', label: 'Export chat', onSelect: exportChat },
     { key: 'shortcut', label: 'Add shortcut', onSelect: addShortcut },
@@ -326,6 +331,7 @@ export function Chat() {
           </button>
         </div>
         <div className="cv-actions">
+          <button className="cv-hbtn" aria-label="Video call" onClick={() => notify('Video calling…')}><Video size={27} /></button>
           <button className="cv-hbtn" aria-label="Voice call" onClick={() => notify('Calling…')}><Phone size={27} /></button>
           <span className="more-wrap">
             <button className="cv-hbtn" aria-label="More" aria-haspopup="menu" aria-expanded={dd} onClick={() => { setSub('main'); setDd((v) => !v); }}><MoreVertical size={27} /></button>

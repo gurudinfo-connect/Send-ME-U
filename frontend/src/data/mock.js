@@ -72,12 +72,10 @@ export const stories = [
 ];
 
 export const channels = [
-  { id: 'ch1', name: 'Daily Smiles', logo: A('ch-nooneCares'), icon: 'image', last: 'Today’s good-news roundup 🌞', time: '9:07 AM', unread: 24, about: 'Small good things, every morning.', category: 'Entertainment' },
-  { id: 'ch2', name: 'Campus Hiring Alerts', logo: A('ch-freshers'), icon: 'link', last: '👷 Graduate trainee roles open this week', time: '9:12 AM', unread: 58, about: 'Fresher and internship openings.', category: 'Jobs' },
-  { id: 'ch3', name: 'Singing', logo: A('ch-singing', 'svg'), icon: 'image', last: '🎤 New cover song uploaded today', time: '8:35 AM', unread: 120, about: 'Vocals, covers and singing tips.', category: 'Entertainment' },
-  { id: 'ch4', name: 'Classical Dance', logo: A('ch-dance', 'svg'), icon: 'image', last: '💃 Bharatanatyam practice clips', time: '8:30 AM', unread: 7, about: 'Classical dance forms, performances and practice.', category: 'Entertainment' },
-  { id: 'ch5', name: 'Action', logo: A('ch-action', 'svg'), icon: 'link', last: '🔥 Best action scenes this week', time: '8:12 AM', unread: 0, about: 'Action movies, stunts and fight scenes.', category: 'Entertainment' },
-  { id: 'ch6', name: 'Direction', logo: A('ch-direction', 'svg'), icon: 'poll', last: 'Poll: your favourite director?', time: '8:05 AM', unread: 3, about: 'Filmmaking, direction and storytelling.', category: 'Entertainment' },
+  { id: 'ch1', name: 'Daily Smiles', logo: A('ch-nooneCares'), icon: 'image', last: 'Positive moments and good-news updates', time: '9:07 AM', unread: 0, about: 'Small good things, every morning.', category: 'Featured' },
+  { id: 'ch2', name: 'Hiring', logo: A('ch-freshers'), icon: 'link', last: 'Jobs, internships and career updates', time: '9:12 AM', unread: 0, about: 'Job opportunities and hiring updates.', category: 'Featured' },
+  { id: 'ch4', name: 'Classical Dance', logo: A('ch-dance', 'svg'), icon: 'image', last: 'Bharatanatyam and other classical dance performances', time: '8:30 AM', unread: 0, about: 'Classical dance forms, performances and practice.', category: 'Featured' },
+  { id: 'ch3', name: 'Singing', logo: A('ch-singing', 'svg'), icon: 'image', last: 'Vocal performances and covers', time: '8:35 AM', unread: 0, about: 'Vocals, covers and singing tips.', category: 'Featured' },
 ];
 
 export const activity = [

@@ -124,6 +124,8 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
   const hiddenSet = new Set(hidden); const coupleSet = new Set(couples.map((c) => c.conversationId));
 
   const out = memberships.map((m) => {
+    // Delete for me hides the conversation until a newer message arrives.
+    if (m.clearedAt && m.conversation.lastMessageAt <= m.clearedAt) return null;
     const c = m.conversation; const last = L.get(c.id);
     const other = c.type !== 'GROUP' ? c.members.find((x) => x.userId !== me)?.user : undefined;
     const isGroup = c.type === 'GROUP';
@@ -142,13 +144,20 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
     };
   });
   const term = opts.q?.trim().toLowerCase();
-  const filtered = term ? out.filter((c) => `${c.name} ${c.handle ?? ''} ${c.last}`.toLowerCase().includes(term)) : out;
+  const visible = out.filter((c): c is NonNullable<typeof c> => c !== null);
+  const filtered = term ? visible.filter((c) => `${c.name} ${c.handle ?? ''} ${c.last}`.toLowerCase().includes(term)) : visible;
   return filtered.sort((a, b) => (Number(!!b.pinned) - Number(!!a.pinned)) || (b.pinned && a.pinned ? +new Date(a.pinnedAt!) - +new Date(b.pinnedAt!) : 0) || +new Date(b.lastMessageAt) - +new Date(a.lastMessageAt));
 }
 
-chatRouter.get('/', validate({ query: z.object({ q: z.string().max(60).optional(), archived: z.enum(['true', 'false']).optional() }) }), wrap(async (req, res) => {
-  const { q: term, archived } = q<{ q?: string; archived?: string }>(req);
-  res.json(await listConversations(req.user.id, { q: term, archived: archived === undefined ? undefined : archived === 'true' }));
+chatRouter.get('/', validate({ query: z.object({ q: z.string().max(60).optional(), archived: z.enum(['true', 'false']).optional(), locked: z.enum(['true', 'false']).optional() }) }), wrap(async (req, res) => {
+  const { q: term, archived, locked } = q<{ q?: string; archived?: string; locked?: string }>(req);
+  // Locked chats can only be listed after authenticating to Private Space.
+  if (locked === 'true' && !hasPrivateAccess(req)) throw new HttpError(423, 'Unlock Private Space to view locked chats', 'locked');
+  res.json(await listConversations(req.user.id, {
+    q: term,
+    onlyLocked: locked === 'true',
+    archived: archived === undefined ? undefined : archived === 'true',
+  }));
 }));
 
 // ───────────────────────────── create ─────────────────────────────
@@ -277,7 +286,7 @@ chatRouter.post('/:id/clear', validate({ params: idParam }), wrap(async (req, re
 }));
 async function clearFor(me: string, conversationId: string) {
   await prisma.$executeRaw`INSERT INTO message_deletions ("messageId","userId") SELECT id, ${me}::uuid FROM messages WHERE "conversationId" = ${conversationId}::uuid ON CONFLICT DO NOTHING`;
-  await prisma.conversationMember.update({ where: { conversationId_userId: { conversationId, userId: me } }, data: { lastReadAt: new Date() } });
+  await prisma.conversationMember.update({ where: { conversationId_userId: { conversationId, userId: me } }, data: { lastReadAt: new Date(), clearedAt: new Date(), pinnedAt: null, archivedAt: null } });
 }
 
 // ───────────────────────────── messages: list ─────────────────────────────

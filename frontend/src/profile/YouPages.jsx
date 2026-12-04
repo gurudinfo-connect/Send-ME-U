@@ -195,11 +195,12 @@ function ContactPage() {
 }
 
 function TermsPage() {
+  const nav = useNavigate();
   return (
     <Shell title="Terms and Privacy Policy">
       <Section>
-        <Row icon={ExternalLink} title="Terms of Service" sub="sendmeu.app/terms" onClick={() => window.open('https://sendmeu.app/terms', '_blank', 'noopener')} />
-        <Row icon={ExternalLink} title="Privacy Policy" sub="sendmeu.app/privacy" onClick={() => window.open('https://sendmeu.app/privacy', '_blank', 'noopener')} />
+        <Row icon={ExternalLink} title="Terms of Service" sub="Read the current terms" onClick={() => nav('/terms')} />
+        <Row icon={ExternalLink} title="Privacy Policy" sub="Open policy information" onClick={() => nav('/privacy')} />
       </Section>
     </Shell>
   );
@@ -352,8 +353,33 @@ function AppearancePage() {
   );
 }
 
-const PLANS = [{ id: 'monthly', name: 'Monthly', price: '₹99', per: '/ month' }, { id: 'yearly', name: 'Yearly', price: '₹799', per: '/ year', tag: 'Save 33%' }];
-const PERKS = [[Crown, 'Plus badge', 'Show a badge next to your name'], [Flame, 'Streak freeze', 'Protect a streak once a month'], [ImageIcon, 'Original-quality memories', 'No compression on uploads'], [Palette, 'Extra themes', 'More looks for chats and the app'], [Lock, 'More locked chats', 'Keep more chats in Private Space']];
+const PLANS = [
+  {
+    id: 'monthly',
+    name: 'Monthly',
+    price: '₹50',
+    per: '/ month'
+  },
+  {
+    id: 'six_months',
+    name: '6 Months',
+    price: '₹200',
+    per: '/ 6 months',
+    tag: 'Save 33%'
+  },
+  {
+    id: 'yearly',
+    name: 'Annually',
+    price: '₹360',
+    per: '/ year',
+    tag: 'Save 40%'
+  }
+];
+const PERKS = [
+  [Crown, 'Plus badge', 'Show a badge next to your name'],
+  [ImageIcon, 'Original-quality memories', 'No compression on uploads'],
+  [Palette, 'Extra themes', 'More looks for chats and the app']
+];
 function SubscriptionsPage() {
   const { plan, setPlan } = useProfile();
   const notify = useUI((s) => s.notify);

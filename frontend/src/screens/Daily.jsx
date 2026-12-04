@@ -5,8 +5,15 @@ import { BrandBar, DropMenu, PageTitle, ListSkeleton, ErrorState, useAsync } fro
 import { api } from '../services/api';
 import { useUI } from '../store';
 import { StoryMedia } from '../stories/StoryMedia';
+import Channel3DIcon from '../components/Channel3DIcons';
 
 const PV = { image: Img, link: Link2, poll: CircleHelp };
+
+// Only the four official default channels appear first. User-created channels remain accessible.
+const FEATURED_CHANNELS = ['Daily Smiles', 'Hiring', 'Classical Dance', 'Singing'];
+const REMOVED_DEFAULTS = new Set(['Action', 'Drama', 'Direction']);
+const shownChannelName = (name) => name === 'Campus Hiring Alerts' ? 'Hiring' : name;
+
 
 // Daily tab — stories from your connections + channels you follow
 export default function Daily() {
@@ -23,6 +30,14 @@ export default function Daily() {
   ];
   const mine = (stories.data || []).find((s) => s.mine);
   const others = (stories.data || []).filter((s) => !s.mine);
+  // Tolerate an older backend response until the database seed has run.
+  const visibleChannels = (channels.data || [])
+    .filter((c) => c.category !== 'Archived' && !REMOVED_DEFAULTS.has(c.name))
+    .sort((a, b) => {
+      const ai = FEATURED_CHANNELS.indexOf(shownChannelName(a.name));
+      const bi = FEATURED_CHANNELS.indexOf(shownChannelName(b.name));
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
 
   return (
     <div className="screen">
@@ -34,7 +49,7 @@ export default function Daily() {
           // my own uploaded stories (the built-in demo item doesn't count)
           const own = (mine?.items || []).filter((i) => !i.seed);
           const latest = own[own.length - 1];
-          const open = () => nav(latest ? '/stories?u=s0&new=1' : '/stories/new');
+          const open = () => nav(latest ? `/stories?u=${encodeURIComponent(mine.id)}&new=1` : '/stories/new');
           return (
             <div className={`my-story ${latest ? 'has' : ''}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open())}
               aria-label={latest ? 'View my story' : 'Add to My Story'}>
@@ -71,13 +86,18 @@ export default function Daily() {
         </div>
         {channels.loading && <div style={{ padding: '0 14px' }}><ListSkeleton n={3} /></div>}
         {channels.error && <ErrorState message={channels.error} onRetry={channels.reload} />}
-        {(channels.data || []).map((c) => {
+        {visibleChannels.map((c) => {
+          const displayName = shownChannelName(c.name);
+          const isFeatured = FEATURED_CHANNELS.includes(displayName);
           const I = PV[c.icon];
           return (
-            <button key={c.id} className="chan glass" onClick={() => notify(`${c.name} channel`)}>
-              <img className="logo" src={c.logo} alt="" />
+            <button key={c.id} className="chan glass" onClick={() => nav(`/channels/${c.id}`)}>
+              {isFeatured
+                ? <Channel3DIcon name={displayName} />
+                : c.logo ? <img className="logo" src={c.logo} alt="" />
+                : <span className="logo" style={{ display: 'grid', placeItems: 'center', fontSize: 24 }}>🎬</span>}
               <span className="meta">
-                <span className="nm" style={{ display: 'block' }}>{c.name}</span>
+                <span className="nm" style={{ display: 'block' }}>{displayName}</span>
                 <span className="cpv">{I && <I size={16} />}{c.last}</span>
               </span>
               <span className="rt"><span>{c.time}</span>{c.unread > 0 && <span className="ub">{c.unread}</span>}</span>

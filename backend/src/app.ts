@@ -22,12 +22,32 @@ import { highlightsRouter, storiesRouter } from './modules/stories';
 import { streaksRouter } from './modules/streaks';
 import { discoverRouter, socialRouter, usersRouter } from './modules/users';
 
+
 export function createApp(): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY === 'true' ? true : env.TRUST_PROXY);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false })); // the API serves JSON and media, not pages
-  app.use(cors({ origin: (o, cb) => cb(null, !o || corsOrigins.includes('*') || corsOrigins.includes(o)), credentials: true, exposedHeaders: ['X-Request-Id', 'RateLimit'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Private-Token', 'X-Request-Id'], maxAge: 600 }));
+  app.use(cors({
+  origin: (origin, callback) => {
+    const allowed =
+      !origin ||
+      (!isProd && origin === 'https://localhost') ||
+      corsOrigins.includes(origin);
+
+    callback(null, allowed);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Private-Token',
+    'X-Request-Id'
+  ],
+  exposedHeaders: ['X-Request-Id', 'RateLimit'],
+  maxAge: 600
+}));
   app.use(compression());
   if (!isTest) app.use((req, res, next) => { const t = Date.now(); res.on('finish', () => { if (req.path !== '/health' && !req.path.startsWith('/media/')) logger.info({ m: req.method, p: req.path, s: res.statusCode, ms: Date.now() - t }, 'req'); }); next(); });
 

@@ -6,21 +6,23 @@ import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Camera } fro
 import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, BrandLogo, ProfilePreview } from '../components/ui';
 import { api, USE_MOCK } from '../services/api';
 import { useUI, usePrivate, useChatPrefs, isMuted } from '../store';
+import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
 import { useStreaks } from '../streaks/hooks';
 import { StreakBadge } from '../streaks/components';
 import { streakService } from '../services/streakService';
 import SnapSheet from '../streaks/SnapSheet';
 
-function ChatRow({ c, onClick, onAvatar, streak }) {
+export function ChatRow({ c, onClick, onAvatar, onLongPress, selected = false, selectionMode = false, streak }) {
   const recent = /^\d/.test(c.time);
-  const muted = isMuted(useChatPrefs((s) => s.prefs[c.id]));
+  const muted = !!c.muted || isMuted(useChatPrefs((s) => s.prefs[c.id]));
+  const press = useChatLongPress(() => onLongPress?.(c), () => selectionMode ? onLongPress?.(c) : onClick?.());
   return (
-    <button className="chat-row" onClick={onClick}>
+    <button type="button" className={`chat-row ${selected ? 'chat-row-selected' : ''}`} aria-pressed={selected} {...press}>
       <span className="av-hit" role="button" tabIndex={0} aria-label={`View ${c.name} profile picture`}
         onPointerDown={(e) => { const r = e.currentTarget.closest('.chat-row'); r?.classList.add('av-press'); const off = () => { r?.classList.remove('av-press'); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); }; window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off); }}
         onClick={(e) => { e.stopPropagation(); onAvatar(c, e.currentTarget.querySelector('img').getBoundingClientRect()); }}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onAvatar(c, e.currentTarget.querySelector('img').getBoundingClientRect()); } }}>
-        <img className="av" src={c.avatar} alt="" decoding="async" />
+        <img className="av" src={c.avatar} alt="" decoding="async" />{selected && <span className="chat-selection-check">✓</span>}
       </span>
       <span className="meta">
         <span className="nm">{c.name}{c.heart && <span aria-label="heart">❤️</span>}{muted && <BellOff size={15} aria-label="Muted" style={{ opacity: .6 }} />}<StreakBadge s={streak} /></span>
@@ -46,10 +48,13 @@ export default function Home() {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
-  const convos = useAsync(() => api.conversations({ q }), [q]);
   const streaks = useStreaks();
   const [snap, setSnap] = useState(false);
-  const [pv, setPv] = useState(null); // contact whose profile preview is open
+  const [pv, setPv] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const convos = useAsync(() => api.conversations({ q, archived: showArchived ? 'true' : 'false' }), [q, showArchived]);
   const streakCount = streaks.items.filter((s) => s.count > 0).length;
   useEffect(() => { // in-app reminders (a real server sends these as pushes/socket events)
     if (!USE_MOCK) return undefined;
@@ -68,6 +73,30 @@ export default function Home() {
     setUnread(0);
     notify('All chats marked as read');
   };
+  const toggleSelected = (chat) => setSelectedIds(ids => ids.includes(chat.id) ? ids.filter(id => id !== chat.id) : [...ids, chat.id]);
+  const selectedChats = (convos.data || []).filter(c => selectedIds.includes(c.id));
+  const chatAction = async (action, chats) => {
+    if (chatBusy) return false;
+    setChatBusy(true);
+    try {
+      for (const chat of chats) {
+        if (action === 'archive' || action === 'unarchive') await api.updateChat(chat.id, { archived: action === 'archive' });
+        if (action === 'pin' || action === 'unpin') await api.updateChat(chat.id, { pinned: action === 'pin' });
+        if (action === 'mute' || action === 'unmute') await api.updateChat(chat.id, { muted: action === 'mute' });
+        if (action === 'delete') await api.deleteChat(chat.id);
+        if (action === 'lock' || action === 'unlock') await api.lockChat(chat.id, action === 'lock');
+      }
+      setSelectedIds([]);
+      await convos.reload();
+      notify(`${chats.length} ${chats.length === 1 ? 'chat' : 'chats'} updated`);
+      return true;
+    } catch (e) {
+      notify(e?.response?.data?.message || e?.message || 'Chat action failed');
+      await convos.reload();
+      if (action === 'lock' && e?.response?.status === 409) nav('/private');
+      return false;
+    } finally { setChatBusy(false); }
+  };
   const menuItems = [
     { key: 'group', label: 'New group', onSelect: () => nav('/chats/new?group=1') },
     { key: 'community', label: 'New community', onSelect: () => nav('/communities/new') },
@@ -77,6 +106,7 @@ export default function Home() {
     { key: 'starred', label: 'Starred', onSelect: () => nav('/starred') },
     { key: 'payments', label: 'Payments', onSelect: () => nav('/payments') },
     { key: 'readall', label: 'Read all', onSelect: readAll },
+    { key: 'archived', label: showArchived ? 'Show active chats' : 'Archived chats', onSelect: () => setShowArchived(v => !v) },
   ];
 
   const list = all.filter((c) => (filter === 'unread' ? c.unread > 0 : filter === 'favorites' ? c.favorite : filter === 'groups' ? c.kind === 'groups' : filter === 'streaks' ? (streaks.byId[c.id]?.count > 0) : true))
@@ -87,8 +117,8 @@ export default function Home() {
   return (
     <div className="screen">
       <div className="home-hero">
-      {!searching && <BrandLogo className="hero-logo" />}
-      {searching ? (
+      {!searching && selectedIds.length === 0 && <BrandLogo className="hero-logo" />}
+      {selectedIds.length > 0 ? <ChatSelectionToolbar chats={selectedChats} busy={chatBusy} onExit={() => setSelectedIds([])} onAction={chatAction} /> : searching ? (
         <div className="brand-bar">
           <label className="input" style={{ flex: 1, height: 46, borderRadius: 999, background: 'var(--glass)' }}>
             <Search size={18} />
@@ -100,31 +130,35 @@ export default function Home() {
         <BrandBar bell logo={false} onSearch={() => setSearching(true)} onMore={() => setMenu((m) => !m)} moreOpen={menu} moreMenu={<DropMenu open={menu} onClose={() => setMenu(false)} items={menuItems} label="Chats menu" />} />
       )}
 
-      <button className="private-row glass" onClick={() => nav('/private')}>
+      {selectedIds.length === 0 && <button className="private-row glass" onClick={() => nav('/private')}>
         <span className="pr-ic"><MessageSquareLock size={30} strokeWidth={1.8} /></span>
         <span className="grow">Private Space</span>
         <ChevronRight size={28} />
-      </button>
+      </button>}
       </div>
-      <hr className="hr-soft" />
+      {selectedIds.length === 0 && <hr className="hr-soft" />}
 
-      <div className="filter-row">
+      {selectedIds.length === 0 && <div className="filter-row">
         <GlassTabs label="Filter chats" items={chips} value={filter} onChange={setFilter} />
         <button className="fchip round" aria-label="New chat" onClick={() => nav('/chats/new')}><Plus size={22} strokeWidth={2.6} /></button>
-      </div>
+      </div>}
 
-      <div className="label-line">Chats</div>
+      {selectedIds.length === 0 && <div className="label-line">{showArchived ? 'Archived Chats' : 'Chats'}
+        <button type="button" className="chat-archive-toggle" onClick={() => setShowArchived(v => !v)}>
+          {showArchived ? 'Back to chats' : 'Archived'}
+        </button>
+      </div>}
       <div className="scroll" ref={scrollRef} onScroll={(e) => { homeScroll = e.currentTarget.scrollTop; }} style={{ padding: 0 }}>
         {convos.loading && <div style={{ padding: '0 18px' }}><ListSkeleton /></div>}
         {convos.error && <ErrorState message={convos.error} onRetry={convos.reload} />}
         {!convos.loading && !convos.error && list.length === 0 && <Empty title="Nothing here yet" text={q ? 'No results for your search.' : 'Start a conversation to see it here.'} />}
         <div key={filter} className="swap">
         {filter === 'streaks' && <button className="st-item" style={{ margin: '4px 18px 8px', width: 'calc(100% - 36px)' }} onClick={() => nav('/streaks')}><span className="grow"><b>Streak dashboard</b><small>Pending today, badges and recovery</small></span><ChevronRight size={18} /></button>}
-        {list.map((c) => <ChatRow key={c.id} c={c} onAvatar={(ct, r) => setPv({ ...ct, rect: r })} streak={streaks.byId[c.id]} onClick={() => nav(c.type === 'couple' ? '/private/couple' : `/chats/${c.id}`)} />)}
+        {list.map((c) => <ChatRow key={c.id} c={c} onAvatar={(ct, r) => selectedIds.length ? toggleSelected(ct) : setPv({ ...ct, rect: r })} streak={streaks.byId[c.id]} onClick={() => nav(c.type === 'couple' ? '/private/couple' : `/chats/${c.id}`)} onLongPress={toggleSelected} selected={selectedIds.includes(c.id)} selectionMode={selectedIds.length > 0} />)}
         </div>
       </div>
       <ProfilePreview contact={pv} from={pv?.rect} onClose={() => setPv(null)} />
-      <button className="snap-fab" aria-label="Send a streak photo" onClick={() => setSnap(true)}><Camera size={26} /></button>
+      {selectedIds.length === 0 && <button className="snap-fab" aria-label="Send a streak photo" onClick={() => setSnap(true)}><Camera size={26} /></button>}
       <SnapSheet open={snap} onClose={() => setSnap(false)} chats={all} streaks={streaks.byId} onSent={() => { streaks.reload(); convos.reload(); }} />
     </div>
   );

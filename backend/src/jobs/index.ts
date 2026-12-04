@@ -54,7 +54,7 @@ export async function expireMessages(now = new Date()) {
 
 /** Stories vanish for viewers at expiresAt (queries filter on it); this removes the row's files a few minutes later. */
 export async function expireStories(now = new Date()) {
-  const rows = await prisma.story.findMany({ where: { deletedAt: null, expiresAt: { lte: new Date(now.getTime() - 5 * MS.min) } }, select: { id: true, mediaKey: true, thumbUrl: true, audioKey: true }, take: 300 });
+  const rows = await prisma.story.findMany({ where: { deletedAt: null, archivedAt: null, expiresAt: { lte: new Date(now.getTime() - 5 * MS.min) } }, select: { id: true, mediaKey: true, thumbUrl: true, audioKey: true }, take: 300 });
   for (const s of rows) {
     const r = await prisma.story.updateMany({ where: { id: s.id, deletedAt: null }, data: { deletedAt: now } });
     if (r.count) await storyMediaCleanup([s.mediaKey, s.thumbUrl, s.audioKey]); // highlights, memories, drafts and chats that point at the file keep it

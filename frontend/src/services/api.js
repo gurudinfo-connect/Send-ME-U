@@ -8,7 +8,15 @@ import { randomId } from '../callEvents/logic';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api/v1';
 // Demo mode is ON unless explicitly turned off (VITE_USE_MOCK=false) - so a deploy without env vars still works instead of calling localhost
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+if (import.meta.env.PROD && USE_MOCK) throw new Error('Production build must not enable mock mode');
+// Kept only in memory: never persist the short-lived Private Space access token.
+let privateAccessToken = null;
+export const privateSession = {
+  set: (token) => { privateAccessToken = token || null; },
+  clear: () => { privateAccessToken = null; },
+  has: () => !!privateAccessToken,
+};
 const TOKEN_KEY = 'smu_token';
 const REFRESH_KEY = 'smu_refresh';
 
@@ -39,13 +47,14 @@ export const http = axios.create({ baseURL: API_BASE, timeout: 15000 });
 http.interceptors.request.use((cfg) => {
   const t = tokenStore.get();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  if (privateAccessToken) cfg.headers['X-Private-Token'] = privateAccessToken;
   return cfg;
 });
 http.interceptors.response.use(
   (r) => r,
   async (err) => {
     const cfg = err.config;
-    const isAuthCall = /\/auth\/(login|register|refresh)/.test(cfg?.url || '');
+    const isAuthCall = /\/auth\/(login|register|refresh|google|firebase-phone)(?:$|[/?])/.test(cfg?.url || '');
     if (err.response?.status === 401 && tokenStore.get() && cfg && !cfg._retried && !isAuthCall && tokenStore.getRefresh()) {
       cfg._retried = true;
       try { const t = await refreshSession(); cfg.headers.Authorization = `Bearer ${t}`; return http(cfg); } catch { /* fall through to sign-out */ }
@@ -165,6 +174,28 @@ const multipart = { headers: { 'Content-Type': 'multipart/form-data' } };
 
 export const api = {
   // auth
+    googleLogin: (idToken, consent) => {
+    if (USE_MOCK) {
+      return Promise.reject(
+        new Error('Disable demo mode to use Google sign-in')
+      );
+    }
+
+    return http.post('/auth/google', { idToken, ...consent })
+      .then((r) => r.data);
+  },
+
+  // Firebase Phone OTP login
+  firebasePhoneLogin: (idToken, consent) => {
+    if (USE_MOCK) {
+      return Promise.reject(
+        new Error('Disable demo mode for Firebase Phone login')
+      );
+    }
+
+    return http.post('/auth/firebase-phone', { idToken, ...consent })
+      .then((r) => r.data);
+  },
   login: (b) => call(() => http.post('/auth/login', b), () => {
     if (b.password === 'wrong') throw { message: 'Invalid credentials' };
     return { token: 'demo-token', user: db.me };
@@ -179,8 +210,15 @@ export const api = {
   // chats
   conversations: (params) => call(() => http.get('/conversations', { params }), () => {
     const q = (params?.q || '').toLowerCase();
-    return db.conversations.filter((c) => c.name.toLowerCase().includes(q));
+    return db.conversations.filter((c) => c.name.toLowerCase().includes(q)
+      && (!!c.locked === (params?.locked === 'true'))
+      && (params?.archived === undefined || !!c.archived === (params.archived === 'true')));
   }),
+  updateChat: (id, data) => call(() => http.patch(`/conversations/${id}`, data), () => { const c = db.conversations.find(x => x.id === id); if (c) Object.assign(c, data); return c; }),
+  deleteChat: (id) => call(() => http.delete(`/conversations/${id}`), () => { db.conversations = db.conversations.filter(c => c.id !== id); return { ok: true }; }),
+  privateStatus: () => call(() => http.get('/private/status'), () => ({ pinSet: false })),
+  privateSetup: (pin) => call(() => http.post('/private/setup', { pin }), () => ({ token: 'demo-private' })),
+  privateUnlock: (pin) => call(() => http.post('/private/unlock', { pin }), () => ({ token: 'demo-private' })),
   createConversation: (b) => call(() => http.post('/conversations', b), () => {
     const c = { id: uid(), type: b.group ? 'group' : 'direct', name: b.name, avatar: b.avatar, last: 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages' };
     db.conversations.unshift(c); return c;
@@ -270,6 +308,23 @@ export const api = {
   // follow requests I have received (server only: the demo has no incoming requests)
   followRequests: () => call(() => http.get('/follow-requests'), () => []),
   respondFollowRequest: (id, accept) => call(() => (accept ? http.post(`/follow-requests/${id}/accept`) : http.delete(`/follow-requests/${id}`)), () => ({ ok: true })),
+  createPost: async ({ file, caption = '', tags = [] }) => {
+  if (!file) throw new Error('Choose an image or video');
+
+  const data = new FormData();
+  data.append('media', file);
+  data.append('caption', caption);
+
+  tags.slice(0, 10).forEach(id => {
+    data.append('tags', id);
+  });
+
+  const response = await http.post('/posts', data, {
+    timeout: 120000
+  });
+
+  return response.data;
+},
   // post interactions
   likePost: (id) => call(() => http.post(`/posts/${id}/like`), () => { const p = findPost(id); postState.liked[id] = true; keepPosts(); return { liked: true, likes: postView(p).likes }; }),
   unlikePost: (id) => call(() => http.delete(`/posts/${id}/like`), () => { const p = findPost(id); postState.liked[id] = false; keepPosts(); return { liked: false, likes: postView(p).likes }; }),
@@ -291,10 +346,27 @@ export const api = {
   addFriend: (id) => call(() => http.post(`/friends/${id}`), () => ({ requested: true })),
   // stories
   stories: () => call(() => http.get('/stories'), () => db.stories),
+  storySettings: () => call(() => http.get('/stories/settings'), () => ({ hiddenIds: [], closeFriendsIds: [] })),
+  saveStorySettings: (values) => call(() => http.put('/stories/settings', values), () => values),
+  archivedStories: () => call(() => http.get('/stories/archive'), () => []),
+  archiveStory: (id) => call(() => http.post(`/stories/${id}/archive`), () => {
+    const mine = db.stories.find(s => s.mine); if (mine) mine.items = mine.items.filter(i => i.id !== id);
+    return { ok: true };
+  }),
+  deleteStory: (id) => call(() => http.delete(`/stories/${id}`), () => {
+    const mine = db.stories.find(s => s.mine); if (mine) mine.items = mine.items.filter(i => i.id !== id);
+    return { ok: true };
+  }),
   // p = { file, caption, mentions, filter, transform, overlay:{strokes,items}, audio:{blob,name,artist,start}, audience:{id,ids} }
   // Media is uploaded untouched; edits (filter / crop / drawing / text / stickers) travel as JSON so the viewer renders them at any size.
   createStory: (p) => call(() => {
-    const f = form({ media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start } }) });
+    const audience = p.audience || { id: 'contacts', ids: [] };
+    const opts = audience.id === 'close'
+      ? { privacy: 'selected', audienceIds: JSON.stringify(p.closeFriendsIds || []) }
+      : audience.id === 'public' ? { privacy: 'everyone' }
+      : audience.id === 'except' ? { privacy: 'followers', excludedIds: JSON.stringify(audience.ids || []) }
+      : { privacy: 'followers' };
+    const f = form({ ...opts, media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start } }) });
     return http.post('/stories', f, multipart);
   }, () => {
     const mine = db.stories[0];
@@ -361,6 +433,31 @@ export const api = {
   deleteMedia: (id) => call(() => http.delete(`/memories/${id}`), () => { db.media = db.media.filter((m) => m.id !== id); return { ok: true }; }),
   // daily / timeline / calls / private space
   channels: () => call(() => http.get('/channels'), () => db.channels),
+  channelClips: (id, before) => call(
+    () => http.get(`/channels/${encodeURIComponent(id)}/clips`, { params: { limit: 20, ...(before ? { before } : {}) } }),
+    () => ({ items: [], nextBefore: null })
+  ),
+  deleteChannelClip: (id, clipId) => call(() => http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`), () => ({ ok: true })),
+  uploadChannelClip: (id, file, { title = '', caption = '' } = {}) => call(
+    () => http.post(`/channels/${encodeURIComponent(id)}/clips`, form({ media: file, title, caption }), { ...multipart, timeout: 120000 }),
+    () => { throw new Error('Channel clip uploads require the real backend (VITE_USE_MOCK=false)'); }
+  ),
+  likeChannelClip: (id, clipId, liked) => call(
+    () => liked ? http.put(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/like`) : http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/like`),
+    () => ({ liked, count: 0 })
+  ),
+  channelClipComments: (id, clipId) => call(
+    () => http.get(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/comments`),
+    () => ({ items: [] })
+  ),
+  commentChannelClip: (id, clipId, body) => call(
+    () => http.post(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/comments`, { body }),
+    () => { throw new Error('Channel clip comments require the backend'); }
+  ),
+  deleteChannelClipComment: (id, clipId, commentId) => call(
+    () => http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/comments/${encodeURIComponent(commentId)}`),
+    () => ({ ok: true })
+  ),
   createChannel: (b) => call(() => http.post('/channels', b), () => {
     const c = { id: uid(), icon: null, last: 'Channel created', time: 'now', unread: 0, ...b }; db.channels.unshift(c); return c;
   }),
@@ -381,7 +478,7 @@ export const api = {
   deletePlace: (id) => call(() => http.delete(`/places/${id}`), () => { db.places = db.places.filter((l) => l.id !== id); keepPlaces(); return { ok: true }; }),
   notifications: () => call(() => http.get('/notifications'), () => [...callEventService.notifications(), ...coupleService.notifications(), ...db.notifications]),
   // scheduled calls ("call events"): /call-events, because /events is the couple calendar. Rules: src/callEvents/logic.js, server: backend/src/callEvents
-  ceList: () => call(() => http.get('/call-events'), () => callEventService.list()),
+  ceList: (scope) => call(() => http.get('/call-events', scope ? { params: { scope } } : undefined), () => callEventService.list()),
   ceGet: (id) => call(() => http.get(`/call-events/${id}`), () => callEventService.get(id)),
   ceByLink: (meetingId) => call(() => http.get(`/call-events/link/${meetingId}`), () => callEventService.byMeeting(meetingId)),
   ceDraftId: () => randomId(),

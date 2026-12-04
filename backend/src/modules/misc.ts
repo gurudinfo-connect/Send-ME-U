@@ -113,7 +113,7 @@ miscRouter.delete('/places/:id', validate({ params: idParam }), wrap(async (req,
 
 const chDto = (c: any, following: boolean, count: number) => ({ id: c.id, name: c.name, logo: toUrl(c.logoUrl), icon: 'image', last: c.lastPost, time: c.lastPostAt, unread: 0, about: c.about, category: c.category, following, followers: count, mine: false });
 miscRouter.get('/channels', wrap(async (req, res) => {
-  const rows = await prisma.channel.findMany({ include: { _count: { select: { followers: true } }, followers: { where: { userId: req.user.id }, select: { userId: true } } }, orderBy: { createdAt: 'desc' }, take: 100 });
+  const rows = await prisma.channel.findMany({ where: { category: { not: 'Archived' } }, include: { _count: { select: { followers: true } }, followers: { where: { userId: req.user.id }, select: { userId: true } } }, orderBy: { createdAt: 'desc' }, take: 100 });
   res.json(rows.map((c) => ({ ...chDto(c, c.followers.length > 0, c._count.followers), mine: c.ownerId === req.user.id })));
 }));
 miscRouter.post('/channels', validate({ body: z.object({ name: z.string().trim().min(2).max(60), about: z.string().max(300).default(''), category: z.string().max(30).default('General') }) }), wrap(async (req, res) => {
@@ -126,6 +126,106 @@ miscRouter.post('/channels/:id/follow', validate({ params: idParam }), wrap(asyn
   res.json({ following: true });
 }));
 miscRouter.delete('/channels/:id/follow', validate({ params: idParam }), wrap(async (req, res) => { await prisma.channelFollower.deleteMany({ where: { channelId: req.params.id, userId: req.user.id } }); res.json({ following: false }); }));
+
+// Featured channels accept clips from logged-in members. Other channels are owner-only.
+const featuredNames = new Set(['Daily Smiles', 'Hiring', 'Classical Dance', 'Singing']);
+const clipDto = (clip: any) => ({
+  id: clip.id, channelId: clip.channelId, title: clip.title, caption: clip.caption,
+  mediaUrl: toUrl(clip.mediaKey), thumbnailUrl: toUrl(clip.thumbKey),
+  durationMs: clip.durationMs, createdAt: clip.createdAt,
+  author: { id: clip.author.id, name: clip.author.fullName || clip.author.username, handle: clip.author.username },
+  likeCount: clip._count?.likes ?? 0,
+  commentCount: clip._count?.comments ?? 0,
+  liked: Array.isArray(clip.likes) && clip.likes.length > 0,
+});
+miscRouter.get('/channels/:id/clips', validate({ params: idParam, query: z.object({ limit: z.coerce.number().int().min(1).max(30).default(20), before: z.string().datetime().optional() }) }), wrap(async (req, res) => {
+  const ch = await prisma.channel.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!ch) throw notFound('Channel not found');
+  const { limit, before } = (req as any).validQuery;
+  const rows = await prisma.channelClip.findMany({
+    where: { channelId: ch.id, deletedAt: null, ...(before ? { createdAt: { lt: new Date(before) } } : {}) },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1,
+    include: {
+      author: { select: { id: true, fullName: true, username: true } },
+      likes: { where: { userId: req.user.id }, select: { userId: true } },
+      _count: { select: { likes: true, comments: { where: { deletedAt: null } } } },
+    },
+  });
+  const more = rows.length > limit;
+  const items = rows.slice(0, limit);
+  res.json({ items: items.map(clipDto), nextBefore: more ? items[items.length - 1].createdAt.toISOString() : null });
+}));
+miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimiter, upload.single('media'), wrap(async (req, res) => {
+  const ch = await prisma.channel.findUnique({ where: { id: req.params.id }, select: { id: true, name: true, category: true, ownerId: true, owner: { select: { role: true } } } });
+  if (!ch) throw notFound('Channel not found');
+  if (ch.category === 'Archived') throw new HttpError(403, 'This channel is no longer accepting clips', 'forbidden');
+  const featured = ch.category === 'Featured' && featuredNames.has(ch.name) && ch.owner.role === 'ADMIN';
+  if (!featured && ch.ownerId !== req.user.id) throw new HttpError(403, 'Only the channel owner can add clips', 'forbidden');
+  if (!req.file) throw bad('Choose a video clip');
+  const title = String(req.body.title || '').trim().slice(0, 100);
+  const caption = String(req.body.caption || '').trim().slice(0, 500);
+  const saved = await saveUpload(req.file, { folder: 'channel-clips', accept: ['video'], thumb: 480, maxVideoSec: 180 });
+  const clip = await prisma.channelClip.create({
+    data: { channelId: ch.id, authorId: req.user.id, title, caption, mediaKey: saved.key, thumbKey: saved.thumbKey, durationMs: saved.durationMs || null },
+    include: { author: { select: { id: true, fullName: true, username: true } } },
+  });
+  await prisma.channel.update({ where: { id: ch.id }, data: { lastPost: title || 'New clip', lastPostAt: clip.createdAt } });
+  res.status(201).json(clipDto(clip));
+}));
+miscRouter.delete('/channels/:id/clips/:clipId', validate({ params: z.object({ id: uuid, clipId: uuid }) }), wrap(async (req, res) => {
+  const clip = await prisma.channelClip.findFirst({ where: { id: req.params.clipId, channelId: req.params.id, deletedAt: null }, include: { channel: { select: { ownerId: true } } } });
+  if (!clip) throw notFound('Clip not found');
+  if (clip.authorId !== req.user.id && clip.channel.ownerId !== req.user.id) throw new HttpError(403, 'Cannot remove this clip', 'forbidden');
+  await prisma.channelClip.update({ where: { id: clip.id }, data: { deletedAt: new Date() } });
+  res.json({ ok: true });
+}));
+
+// Channel reel engagement: authenticated, tied to live clips only.
+const clipParams = z.object({ id: uuid, clipId: uuid });
+const existingClip = async (id: string, clipId: string) => {
+  const clip = await prisma.channelClip.findFirst({ where: { id: clipId, channelId: id, deletedAt: null }, select: { id: true } });
+  if (!clip) throw notFound('Clip not found');
+  return clip;
+};
+miscRouter.put('/channels/:id/clips/:clipId/like', validate({ params: clipParams }), wrap(async (req, res) => {
+  await existingClip(req.params.id, req.params.clipId);
+  await prisma.channelClipLike.upsert({
+    where: { clipId_userId: { clipId: req.params.clipId, userId: req.user.id } },
+    create: { clipId: req.params.clipId, userId: req.user.id }, update: {},
+  });
+  res.json({ liked: true, count: await prisma.channelClipLike.count({ where: { clipId: req.params.clipId } }) });
+}));
+miscRouter.delete('/channels/:id/clips/:clipId/like', validate({ params: clipParams }), wrap(async (req, res) => {
+  await existingClip(req.params.id, req.params.clipId);
+  await prisma.channelClipLike.deleteMany({ where: { clipId: req.params.clipId, userId: req.user.id } });
+  res.json({ liked: false, count: await prisma.channelClipLike.count({ where: { clipId: req.params.clipId } }) });
+}));
+miscRouter.get('/channels/:id/clips/:clipId/comments', validate({ params: clipParams, query: z.object({ limit: z.coerce.number().int().min(1).max(50).default(30) }) }), wrap(async (req, res) => {
+  await existingClip(req.params.id, req.params.clipId);
+  const rows = await prisma.channelClipComment.findMany({
+    where: { clipId: req.params.clipId, deletedAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: (req as any).validQuery.limit,
+    include: { user: { select: { id: true, username: true, fullName: true } } },
+  });
+  res.json({ items: rows.reverse().map(c => ({ id: c.id, body: c.body, createdAt: c.createdAt, author: { id: c.user.id, handle: c.user.username, name: c.user.fullName || c.user.username } })) });
+}));
+miscRouter.post('/channels/:id/clips/:clipId/comments', validate({ params: clipParams, body: z.object({ body: z.string().trim().min(1).max(500) }) }), wrap(async (req, res) => {
+  await existingClip(req.params.id, req.params.clipId);
+  const c = await prisma.channelClipComment.create({
+    data: { clipId: req.params.clipId, userId: req.user.id, body: req.body.body },
+    include: { user: { select: { id: true, username: true, fullName: true } } },
+  });
+  res.status(201).json({ id: c.id, body: c.body, createdAt: c.createdAt, author: { id: c.user.id, handle: c.user.username, name: c.user.fullName || c.user.username } });
+}));
+miscRouter.delete('/channels/:id/clips/:clipId/comments/:commentId', validate({ params: z.object({ id: uuid, clipId: uuid, commentId: uuid }) }), wrap(async (req, res) => {
+  await existingClip(req.params.id, req.params.clipId);
+  const row = await prisma.channelClipComment.findFirst({ where: { id: req.params.commentId, clipId: req.params.clipId, deletedAt: null } });
+  if (!row) throw notFound('Comment not found');
+  if (row.userId !== req.user.id) throw new HttpError(403, 'Cannot remove this comment', 'forbidden');
+  await prisma.channelClipComment.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
+  res.json({ ok: true });
+}));
 
 // ───────────────────────────── notifications ─────────────────────────────
 
@@ -154,11 +254,14 @@ miscRouter.get('/timeline/activity', wrap(async (req, res) => {
   if (!following.length) return res.json([]);
   const [posts, stories] = await Promise.all([
     prisma.post.findMany({ where: { userId: { in: following }, deletedAt: null, createdAt: { gt: new Date(Date.now() - 7 * 864e5) } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 30 }),
-    prisma.story.findMany({ where: { userId: { in: following }, deletedAt: null, expiresAt: { gt: new Date() }, privacy: { in: ['EVERYONE', 'FOLLOWERS'] } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 30 }),
+    prisma.story.findMany({ where: { userId: { in: following }, deletedAt: null, archivedAt: null, expiresAt: { gt: new Date() }, privacy: { in: ['EVERYONE', 'FOLLOWERS'] } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 30 }),
   ]);
+  const privacySettings = await prisma.storyPrivacySettings.findMany({ where: { userId: { in: following } }, select: { userId: true, hiddenIds: true } });
+  const hiddenByOwner = new Map(privacySettings.map(p => [p.userId, p.hiddenIds]));
+  const visibleStories = stories.filter(s => !s.excludedIds.includes(me) && !(hiddenByOwner.get(s.userId) || []).includes(me));
   const items = [
     ...posts.map((p) => ({ ...card(p.user), id: `p-${p.id}`, kind: 'post', userId: p.userId, text: p.mediaType === 'video' ? 'shared a new reel' : 'shared a new photo', thumb: toUrl(p.posterUrl || p.mediaUrl), createdAt: p.createdAt })),
-    ...stories.map((s) => ({ ...card(s.user), id: `s-${s.id}`, kind: 'story', userId: s.userId, text: 'added to their story', thumb: toUrl(s.thumbUrl || s.mediaUrl), createdAt: s.createdAt })),
+    ...visibleStories.map((s) => ({ ...card(s.user), id: `s-${s.id}`, kind: 'story', userId: s.userId, text: 'added to their story', thumb: toUrl(s.thumbUrl || s.mediaUrl), createdAt: s.createdAt })),
   ].sort((a, b) => +b.createdAt - +a.createdAt).slice(0, 50);
   res.json(items.map((i) => ({ ...i, ago: ago(i.createdAt) })));
 }));

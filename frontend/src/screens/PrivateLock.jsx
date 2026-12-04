@@ -3,6 +3,7 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Lock, ShieldCheck, Fingerprint, ScanFace } from 'lucide-react';
 import { BrandLogo, Button, TextField, Modal, Toggle, ErrorBox, useGoBack } from '../components/ui';
 import { useAuth, useUI, usePrivate } from '../store';
+import { api, errMsg, privateSession } from '../services/api';
 import { lockConfig, setPassword, verifyPassword, disableLock, clearLock, biometricAvailable, biometricLabel, isIOS, enrollBiometric, verifyBiometric, disableBiometric } from '../services/privateLock';
 
 const MIN = 4;
@@ -34,6 +35,7 @@ function LockScreen({ mode }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
   const bio = useBiometric();
   const [useBio, setUseBio] = useState(false);
   const bioOn = mode === 'unlock' && !!lockConfig()?.bio && bio.ok;
@@ -46,7 +48,15 @@ function LockScreen({ mode }) {
     if (mode === 'setup') {
       if (pw.length < MIN) return bad(`Use at least ${MIN} characters`);
       if (pw !== pw2) return bad('Passwords do not match');
-      setBusy(true); await setPassword(pw);
+      if (!/^\d{4,8}$/.test(pw)) return bad('Use a 4–8 digit PIN for Private Space');
+      setBusy(true);
+      try {
+        const status = await api.privateStatus();
+        const result = status.pinSet ? await api.privateUnlock(pw) : await api.privateSetup(pw);
+        privateSession.set(result.token);
+        if (result.recoveryCode) setRecoveryCode(result.recoveryCode);
+        await setPassword(pw);
+      } catch (e) { setBusy(false); return bad(errMsg(e)); }
       let msg = 'Private Space lock is on';
       if (useBio && bio.ok) msg = (await enrollBiometric()) ? `Private Space lock is on — ${bio.label} unlock enabled` : `Lock is on, but ${bio.label} couldn’t be set up`;
       setBusy(false);
@@ -57,6 +67,13 @@ function LockScreen({ mode }) {
     if (wait > 0) return bad(`Too many attempts. Try again in ${Math.ceil(wait / 1000)}s`);
     setBusy(true); const ok = await verifyPassword(pw); setBusy(false);
     if (ok) {
+      try {
+        const status = await api.privateStatus();
+        if (!status.pinSet && !/^\d{4,8}$/.test(pw)) return bad('Existing local password must be replaced with a 4–8 digit PIN to sync locked chats');
+        const session = status.pinSet ? await api.privateUnlock(pw) : await api.privateSetup(pw);
+        privateSession.set(session.token);
+        if (session.recoveryCode) setRecoveryCode(session.recoveryCode);
+      } catch (e) { return bad(errMsg(e)); }
       fails.current.n = 0;
       if (useBio && bio.ok && !lockConfig()?.bio) { const done = await enrollBiometric(); notify(done ? `${bio.label} unlock is on` : `Couldn’t set up ${bio.label}`); usePrivate.getState().refresh(); }
       usePrivate.getState().unlock(); return;
@@ -67,7 +84,7 @@ function LockScreen({ mode }) {
   };
   const bioUnlock = async (silent) => {
     setErr(''); setBusy(true); const ok = await verifyBiometric(); setBusy(false);
-    if (ok) usePrivate.getState().unlock(); else if (!silent) setErr(`${bio.label} didn’t unlock. Enter your password instead.`);
+    if (ok && privateSession.has()) usePrivate.getState().unlock(); else if (ok) setErr('Enter your PIN to authorize locked chat access'); else if (!silent) setErr(`${bio.label} didn’t unlock. Enter your password instead.`);
   };
   useEffect(() => { if (bioOn) bioUnlock(true); }, [bioOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const reset = () => { clearLock(); usePrivate.getState().lock(); logout(); nav('/login', { replace: true }); };
@@ -100,6 +117,11 @@ function LockScreen({ mode }) {
         {bioOn && <Button type="button" variant="outline" onClick={() => bioUnlock(false)}><bio.Icon size={20} /> Use {bio.label}</Button>}
         {mode === 'unlock' && <button type="button" className="plock-forgot" onClick={() => setForgot(true)}>Forgot password?</button>}
       </form>
+      <Modal open={!!recoveryCode} onClose={() => setRecoveryCode('')} title="Save your recovery code">
+        <p className="muted">This code is shown only once. Store it somewhere safe before continuing.</p>
+        <code style={{ display:'block', padding:16, overflowWrap:'anywhere', fontSize:18, userSelect:'all' }}>{recoveryCode}</code>
+        <Button type="button" onClick={() => setRecoveryCode('')}>I have saved my code</Button>
+      </Modal>
       <Modal open={forgot} onClose={() => setForgot(false)} title="Reset Private Space lock?">
         <p className="muted" style={{ marginBottom: 16 }}>To keep your space safe, you’ll be signed out. Sign in again with your account and you can create a new Private Space password.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}><Button variant="outline" onClick={() => setForgot(false)}>Cancel</Button><Button variant="danger" onClick={reset}>Sign out & reset</Button></div>

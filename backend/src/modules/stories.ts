@@ -19,14 +19,17 @@ storiesRouter.use(requireAuth);
 const TTL_MS = 24 * MS.hour;
 const L2T = { photo: 'PHOTO', video: 'VIDEO', text: 'TEXT' } as const;
 const ago = (d: Date) => { const m = Math.floor((Date.now() - d.getTime()) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`; };
-const active = (): Prisma.StoryWhereInput => ({ deletedAt: null, expiresAt: { gt: new Date() } });
+const active = (): Prisma.StoryWhereInput => ({ deletedAt: null, archivedAt: null, expiresAt: { gt: new Date() } });
 
 type StoryRow = Prisma.StoryGetPayload<{ include: { viewers: { select: { viewerId: true } }; reactions: { select: { userId: true; emoji: true } } } }>;
 
 /** The audience rules. Returns true when `viewerId` may see this story. */
-async function canSee(viewerId: string, s: { userId: string; privacy: string; audienceIds: string[] }): Promise<boolean> {
+async function canSee(viewerId: string, s: { userId: string; privacy: string; audienceIds: string[]; excludedIds: string[] }): Promise<boolean> {
   if (s.userId === viewerId) return true;
   if (await isBlockedBetween(viewerId, s.userId)) return false;
+  if (s.excludedIds.includes(viewerId)) return false;
+  const prefs = await prisma.storyPrivacySettings.findUnique({ where: { userId: s.userId }, select: { hiddenIds: true } });
+  if (prefs?.hiddenIds.includes(viewerId)) return false;
   const follows = !!(await prisma.follow.findUnique({ where: { followerId_followeeId: { followerId: viewerId, followeeId: s.userId } } }));
   switch (s.privacy) {
     case 'EVERYONE': { const owner = await prisma.user.findUnique({ where: { id: s.userId }, select: { isPrivate: true } }); return !owner?.isPrivate || follows; }
@@ -40,7 +43,7 @@ async function canSee(viewerId: string, s: { userId: string; privacy: string; au
 const itemDto = (s: StoryRow, me: string) => ({
   id: s.id, type: s.type.toLowerCase(), src: toUrl(s.mediaUrl), thumb: toUrl(s.thumbUrl), text: s.textContent ?? undefined, bg: s.bgColor ?? undefined, caption: s.caption ?? undefined,
   meta: s.meta ?? undefined, audio: toUrl(s.audioUrl), audioMeta: s.audioMeta ?? undefined, ago: ago(s.createdAt), createdAt: s.createdAt, expiresAt: s.expiresAt,
-  privacy: s.privacy.toLowerCase(), seen: s.userId === me ? true : s.viewers.some((v) => v.viewerId === me), liked: s.reactions.some((r) => r.userId === me),
+  privacy: s.privacy.toLowerCase(), archivedAt: s.archivedAt ?? undefined, seen: s.userId === me ? true : s.viewers.some((v) => v.viewerId === me), liked: s.reactions.some((r) => r.userId === me),
   reaction: s.reactions.find((r) => r.userId === me)?.emoji, ...(s.userId === me ? { viewCount: s.viewers.length, reactionCount: s.reactions.length } : {}),
 });
 
@@ -74,6 +77,31 @@ async function feed(me: string) {
 }
 storiesRouter.get('/', wrap(async (req, res) => { res.json(await feed(req.user.id)); }));
 
+// ── owner story privacy preferences ──
+const storySettingsDto = (p: { hiddenIds: string[]; closeFriendsIds: string[] } | null) => ({
+  hiddenIds: p?.hiddenIds ?? [], closeFriendsIds: p?.closeFriendsIds ?? [],
+});
+storiesRouter.get('/settings', wrap(async (req, res) => {
+  res.json(storySettingsDto(await prisma.storyPrivacySettings.findUnique({ where: { userId: req.user.id } })));
+}));
+storiesRouter.put('/settings', validate({ body: z.object({
+  hiddenIds: z.array(uuid).max(500), closeFriendsIds: z.array(uuid).max(500),
+}) }), wrap(async (req, res) => {
+  const { hiddenIds, closeFriendsIds } = req.body;
+  const ids = [...new Set([...hiddenIds, ...closeFriendsIds])];
+  const valid = await prisma.user.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true } });
+  if (valid.length !== ids.length || ids.includes(req.user.id)) throw bad('Invalid audience member');
+  const p = await prisma.storyPrivacySettings.upsert({ where: { userId: req.user.id },
+    create: { userId: req.user.id, hiddenIds, closeFriendsIds }, update: { hiddenIds, closeFriendsIds } });
+  res.json(storySettingsDto(p));
+}));
+// All manually archived stories are private; old archived media stays available to the owner.
+storiesRouter.get('/archive', wrap(async (req, res) => {
+  const rows = await prisma.story.findMany({ where: { userId: req.user.id, deletedAt: null, archivedAt: { not: null } },
+    include: { viewers: { select: { viewerId: true } }, reactions: { select: { userId: true, emoji: true } } },
+    orderBy: { archivedAt: 'desc' }, take: 200 });
+  res.json(rows.map(s => itemDto(s, req.user.id)));
+}));
 // ── drafts (before /:id) ──
 const draftPayload = z.object({ caption: z.string().max(500).optional(), type: z.enum(['photo', 'video', 'text']).optional(), text: z.string().max(700).optional(), bg: z.string().max(40).optional(), privacy: z.enum(['everyone', 'followers', 'selected', 'couple']).optional(), audienceIds: z.array(uuid).max(500).optional(), meta: z.record(z.any()).optional() }).passthrough();
 const parseJson = (v: unknown) => { if (typeof v !== 'string') return v ?? {}; try { return JSON.parse(v); } catch { throw bad('Invalid editor data'); } };
@@ -122,7 +150,7 @@ highlightsRouter.delete('/:id', validate({ params: idParam }), wrap(async (req, 
 // ── publish ──
 const publishBody = z.object({
   type: z.enum(['photo', 'video', 'text']).optional(), caption: z.string().max(500).optional(), text: z.string().max(700).optional(), bg: z.string().max(40).optional(),
-  privacy: z.enum(['everyone', 'followers', 'selected', 'couple']).optional(), audienceIds: z.any().optional(), mentionIds: z.any().optional(), meta: z.any().optional(), audioMeta: z.any().optional(),
+  privacy: z.enum(['everyone', 'followers', 'selected', 'couple']).optional(), audienceIds: z.any().optional(), excludedIds: z.any().optional(), mentionIds: z.any().optional(), meta: z.any().optional(), audioMeta: z.any().optional(),
   trimStart: z.coerce.number().min(0).max(3600).optional(), trimEnd: z.coerce.number().min(0).max(3600).optional(), draftId: uuid.optional(), audioUrl: z.string().max(500).optional(),
 });
 const uuidList = (v: unknown, max = 500): string[] => { const arr = typeof v === 'string' ? (parseJson(v) as any) : v; if (arr == null || arr === '') return []; if (!Array.isArray(arr)) throw bad('Invalid list'); return arr.map(String).filter((x) => z.string().uuid().safeParse(x).success).slice(0, max); };
@@ -137,7 +165,8 @@ storiesRouter.post('/', uploadLimiter, upload.fields([{ name: 'media', maxCount:
   if (privacy === 'COUPLE' && !(await prisma.coupleConnection.findFirst({ where: { status: 'ACTIVE', OR: [{ inviterId: me }, { inviteeId: me }] } }))) throw bad('Connect with your partner to share couple-only stories');
   const meta = parseJson(b.meta); if (JSON.stringify(meta).length > 40_000) throw bad('Editor data is too large');
   let data: Prisma.StoryUncheckedCreateInput;
-  const base = { userId: me, privacy, audienceIds, mentionIds: uuidList(b.mentionIds, 20), meta: meta as Prisma.InputJsonValue, caption: b.caption || null, expiresAt: new Date(Date.now() + TTL_MS) };
+  const excludedIds = uuidList(b.excludedIds);
+  const base = { userId: me, privacy, audienceIds, excludedIds, mentionIds: uuidList(b.mentionIds, 20), meta: meta as Prisma.InputJsonValue, caption: b.caption || null, expiresAt: new Date(Date.now() + TTL_MS) };
   if (!mediaFile) {
     if (b.type && b.type !== 'text') throw bad('Choose a photo or video');
     if (!b.text?.trim()) throw bad('Write something or choose a photo or video');
@@ -173,6 +202,12 @@ storiesRouter.post('/:id/view', validate({ params: idParam }), wrap(async (req, 
   }
   res.json({ ok: true });
 }));
+storiesRouter.post('/:id/archive', validate({ params: idParam }), wrap(async (req, res) => {
+  const s = await prisma.story.findFirst({ where: { id: req.params.id, userId: req.user.id, deletedAt: null } });
+  if (!s) throw notFound('Story not found');
+  await prisma.story.update({ where: { id: s.id }, data: { archivedAt: new Date() } });
+  res.json({ ok: true });
+}));
 storiesRouter.delete('/:id', validate({ params: idParam }), wrap(async (req, res) => {
   const s = await prisma.story.findFirst({ where: { id: req.params.id, userId: req.user.id, deletedAt: null } });
   if (!s) throw notFound('Story not found');
@@ -189,7 +224,7 @@ export async function storyMediaCleanup(keys: (string | null)[]) {
       prisma.storyHighlightItem.count({ where: { OR: [{ mediaUrl: k }, { thumbUrl: k }] } }),
       prisma.messageAttachment.count({ where: { OR: [{ storageKey: k }, { thumbUrl: k }] } }),
       prisma.storyDraft.count({ where: { mediaUrl: k } }),
-      prisma.story.count({ where: { deletedAt: null, expiresAt: { gt: new Date() }, OR: [{ mediaKey: k }, { thumbUrl: k }, { audioKey: k }] } }),
+      prisma.story.count({ where: { deletedAt: null, OR: [{ mediaKey: k }, { thumbUrl: k }, { audioKey: k }] } }),
     ]);
     if (m + h + a + d + own === 0) await removeObject(k);
   }

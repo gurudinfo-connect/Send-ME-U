@@ -1376,7 +1376,39 @@ button.yp-row:active { background: var(--lav); }
 .sub-hero.inv { background: linear-gradient(135deg, #ff8a00, #ff4d6d); }
 .sub-hero::after { content: ''; position: absolute; right: -30px; top: -30px; width: 130px; height: 130px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .35), transparent 70%); animation: yh-drift 8s ease-in-out infinite; }
 .sub-hero h2 { font-size: 22px; } .sub-hero p { font-size: 14px; opacity: .92; line-height: 1.4; }
-.sub-plans { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; margin-bottom: 14px; }
+.sub-plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  margin-bottom: 18px;
+}
+
+.sub-plan {
+  min-width: 0;
+}
+
+@media (max-width: 390px) {
+  .sub-plans {
+    gap: 7px;
+  }
+
+  .sub-plan {
+    padding: 14px 9px;
+  }
+
+  .sub-plan b {
+    font-size: 21px;
+  }
+
+  .sub-plan span {
+    font-size: 12px;
+  }
+
+  .sub-plan small {
+    font-size: 11px;
+  }
+}
 .sub-plan { position: relative; display: grid; justify-items: start; gap: 2px; padding: 16px 14px; border-radius: 18px; border: 2px solid var(--line); text-align: left; color: var(--ink); transition: border-color .2s, transform .25s var(--spring); }
 .sub-plan.on { border-color: #6d4cf0; background: var(--lav); }
 .sub-plan:active { transform: scale(.97); }
@@ -1886,11 +1918,11 @@ div.my-story { cursor: pointer; }
 .up-row .avr { margin-top: 2px; }
 .up-row .sub { display: block; }
 .up-row .up-who { font-size: 13.5px; }
-.up-join { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 9px 20px; border: 0; border-radius: 999px; background: #12c25a; color: #04170c; font-size: 15px; font-weight: 600; cursor: pointer; transition: transform .2s; }
+.up-join { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 9px 20px; border: 0; border-radius: 999px; background: var(--blue-primary); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: transform .2s; }
 .up-join:active { transform: scale(.95); }
 
 /* ---------------- Scheduled calls: events list, create/edit, add guests, details, call room ---------------- */
-:root { --go: #12c25a; --go-ink: #04170c; --go-soft: rgba(18, 194, 90, .16); }
+:root { --go: #2563eb; --go-ink: #ffffff; --go-soft: rgba(37, 99, 235, .14); --blue-primary: #2563eb; --blue-dark: #1d4ed8; --blue-light: #dbeafe; --blue-soft: #eff6ff; }
 .ev-fab { position: absolute; right: 18px; bottom: 22px; z-index: 6; min-width: 62px; height: 62px; border-radius: 20px; border: 0; display: grid; place-items: center; background: var(--go); color: var(--go-ink); box-shadow: 0 10px 24px rgba(0, 0, 0, .28); cursor: pointer; transition: transform .25s var(--spring); }
 .ev-fab:active { transform: scale(.94); }
 .ev-fab.pill { padding: 0 24px; font-size: 16px; font-weight: 600; height: 56px; }
@@ -2024,7 +2056,7 @@ button.ef-row { cursor: pointer; }
 
 /* Calls: single Upcoming card + More */
 .up-more { padding: 10px 22px; border: 0; border-radius: 999px; background: var(--cream-soft); color: var(--ink); font-size: 15px; font-weight: 500; cursor: pointer; }
-.up-card { margin: 4px 12px 0; padding: 16px 16px 16px 14px; border-radius: 28px; background: rgba(18, 194, 90, .2); cursor: pointer; }
+.up-card { margin: 4px 12px 0; padding: 16px 16px 16px 14px; border-radius: 28px; background: var(--blue-light); cursor: pointer; }
 .up-card + .call-row::before { display: none; }
 .up-av { position: relative; overflow: visible; }
 .up-badge { position: absolute; right: -6px; bottom: -4px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--ink-2); border: 2px solid transparent; }
@@ -2179,3 +2211,269 @@ button.ef-row { cursor: pointer; }
 .mp-btn { flex: 1; min-width: 0; height: 38px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); background: rgba(127, 127, 160, .18); border: 1px solid rgba(127, 127, 160, .22); }
 .mp-btn:active { transform: scale(.97); }
 @media (max-width: 340px) { .my-pro .avr.mp-av { width: 66px; height: 66px; } .mp-stats b { font-size: 17px; } }
+
+
+/* ---------------- Blue action theme (replaces the green accents) + Upcoming cards + login autofill ---------------- */
+.ev-fab, .ev-join, .up-join, .ag-link-ic, .ed-invite, .ed-mini.go, .cr-req button.go { background: var(--blue-primary); color: #fff; }
+.ev-fab:hover, .ev-join:hover, .up-join:hover, .ed-invite:hover { background: var(--blue-dark); }
+.ev-fab:focus-visible, .up-join:focus-visible, .ev-join:focus-visible { outline: 3px solid rgba(37, 99, 235, .45); outline-offset: 2px; }
+.ag-check { color: #fff; }
+.up-card { background: var(--blue-light); }
+.up-card .nm, .up-card .up-who { color: #111827; }
+.up-card .sub { color: #475569; }
+.up-card .up-badge { background: #fff; color: var(--blue-primary); }
+.up-join .lucide, .ev-fab .lucide { color: #fff; }
+[data-theme='dark'] .up-card { background: rgba(37, 99, 235, .22); }
+[data-theme='dark'] .up-card .nm, [data-theme='dark'] .up-card .up-who { color: #f1f5f9; }
+[data-theme='dark'] .up-card .sub { color: #cbd5e1; }
+[data-theme='dark'] .up-card .up-badge { background: #0f172a; color: #93c5fd; }
+.ef-link { color: var(--blue-primary); }
+[data-theme='dark'] .ef-link { color: #60a5fa; }
+.ev-new-ic { background: var(--blue-soft); color: var(--blue-primary); }
+[data-theme='dark'] .ev-new-ic { background: rgba(37, 99, 235, .25); color: #93c5fd; }
+
+/* Login inputs: no white strips, text/placeholder per theme, no browser autofill paint */
+.auth-dark .input input, .auth-light .input input { background: transparent !important; }
+:root:not([data-theme='dark']) .auth-dark .input, :root:not([data-theme='dark']) .auth-light .input { background: var(--card); }
+:root:not([data-theme='dark']) .auth-dark .input input, :root:not([data-theme='dark']) .auth-light .input input { color: #000; caret-color: #000; }
+:root:not([data-theme='dark']) .auth-dark .input input::placeholder, :root:not([data-theme='dark']) .auth-light .input input::placeholder { color: #6b7280; }
+[data-theme='dark'] .auth-dark .input, [data-theme='dark'] .auth-light .input { background: #0f0f11; }
+[data-theme='dark'] .auth-dark .input input, [data-theme='dark'] .auth-light .input input { color: #fff; caret-color: #fff; }
+[data-theme='dark'] .auth-dark .input input::placeholder, [data-theme='dark'] .auth-light .input input::placeholder { color: #9ca3af; opacity: 1; }
+[data-theme='dark'] .auth-dark .input svg, [data-theme='dark'] .auth-light .input svg { color: #d1d5db; }
+.auth-dark .input input:-webkit-autofill, .auth-light .input input:-webkit-autofill,
+.auth-dark .input input:-webkit-autofill:hover, .auth-light .input input:-webkit-autofill:hover,
+.auth-dark .input input:-webkit-autofill:focus, .auth-light .input input:-webkit-autofill:focus,
+.auth-dark .input input:-webkit-autofill:active, .auth-light .input input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px var(--card) inset !important; box-shadow: 0 0 0 1000px var(--card) inset !important;
+  -webkit-text-fill-color: #000 !important; caret-color: #000; transition: background-color 600000s 0s, color 600000s 0s;
+}
+[data-theme='dark'] .auth-dark .input input:-webkit-autofill, [data-theme='dark'] .auth-light .input input:-webkit-autofill,
+[data-theme='dark'] .auth-dark .input input:-webkit-autofill:hover, [data-theme='dark'] .auth-light .input input:-webkit-autofill:hover,
+[data-theme='dark'] .auth-dark .input input:-webkit-autofill:focus, [data-theme='dark'] .auth-light .input input:-webkit-autofill:focus,
+[data-theme='dark'] .auth-dark .input input:-webkit-autofill:active, [data-theme='dark'] .auth-light .input input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #0f0f11 inset !important; box-shadow: 0 0 0 1000px #0f0f11 inset !important;
+  -webkit-text-fill-color: #fff !important; caret-color: #fff;
+}
+
+/* Call + Schedule buttons: identical look; hover / focus / press blinks to blue */
+.qa-row .qa, .qa-row .qa.on { color: var(--ink); }
+.qa-row .qa.on svg { fill: none; }
+.qa-row .qa:hover .qa-ic, .qa-row .qa:focus-visible .qa-ic, .qa-row .qa:active .qa-ic { background: var(--blue-primary); color: #fff; border-color: var(--blue-primary); animation: qa-blink .7s ease-in-out 2; }
+.qa-row .qa:hover .qa-lb, .qa-row .qa:focus-visible .qa-lb { color: var(--blue-primary); }
+[data-theme='dark'] .qa-row .qa:hover .qa-lb, [data-theme='dark'] .qa-row .qa:focus-visible .qa-lb { color: #60a5fa; }
+@keyframes qa-blink { 0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); } 50% { box-shadow: 0 0 0 8px rgba(37, 99, 235, .35); } }
+@media (prefers-reduced-motion: reduce) { .qa-row .qa:hover .qa-ic { animation: none; } }
+
+/* Phone OTP input — light theme */
+:root,
+:root[data-theme="light"] {
+  --phone-input-bg: #ffffff;
+  --phone-input-text: #111111;
+  --phone-input-border: #cccccc;
+}
+
+/* Phone OTP input — dark theme */
+:root[data-theme="dark"] {
+  --phone-input-bg: #000000;
+  --phone-input-text: #ffffff;
+  --phone-input-border: #555555;
+}
+
+/* Placeholder visibility */
+input[type="tel"]::placeholder {
+  color: #888888;
+  opacity: 1;
+}
+
+:root[data-theme="dark"] input[type="tel"]::placeholder {
+  color: #aaaaaa;
+}
+
+/* Send ME/U Phone Authentication Inputs */
+
+/* Light theme */
+:root,
+:root[data-theme="light"] {
+  --phone-input-bg: #ffffff;
+  --phone-input-text: #111111;
+  --phone-input-border: #cccccc;
+}
+
+/* Dark theme */
+:root[data-theme="dark"] {
+  --phone-input-bg: #000000;
+  --phone-input-text: #ffffff;
+  --phone-input-border: #555555;
+}
+
+.phone-auth-input {
+  width: 100%;
+  padding: 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  font-size: 16px;
+  background-color: var(--phone-input-bg);
+  color: var(--phone-input-text);
+  border: 1px solid var(--phone-input-border);
+}
+
+.phone-auth-input::placeholder {
+  color: #888888;
+  opacity: 1;
+}
+
+:root[data-theme="dark"] .phone-auth-input::placeholder {
+  color: #aaaaaa;
+}
+
+.phone-auth-input:focus {
+  outline: 2px solid #328fff;
+  outline-offset: 1px;
+}
+
+/* =============================================
+   SEND ME/U — MOBILE SAFE AREA CORRECTIONS
+   Android and iOS
+   ============================================= */
+
+/* Screen already handles the top safe area.
+   Do not add it again inside ordinary headers. */
+
+.screen .brand-bar {
+  padding-top: 8px;
+}
+
+.screen .home-hero .hero-logo {
+  top: 14px;
+}
+
+/* Conversation header */
+.screen.chat-bg > .chat-head.cv-head {
+  padding-top: 10px;
+  padding-bottom: 8px;
+}
+
+/* Other regular page headers */
+.screen .prof-head {
+  padding-top: 10px;
+}
+
+.screen .ps-bar {
+  padding-top: 10px;
+}
+
+.screen .ci-top {
+  padding-top: 8px;
+}
+
+/* Personal Timeline profile header */
+.screen.timeline-me-screen .timeline-me-header {
+  padding-top: 10px;
+  min-height: 56px;
+}
+
+/* Maintain consistent alignment for chat action icons */
+.screen.chat-bg .cv-circle,
+.screen.chat-bg .cv-actions {
+  flex-shrink: 0;
+}
+
+/* Keep content usable on narrow phones */
+.screen {
+  min-width: 0;
+}
+
+.scroll {
+  min-height: 0;
+  overscroll-behavior-y: contain;
+}
+
+/* Responsive adjustments */
+@media (max-width: 390px) {
+  .screen .brand-bar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .screen.chat-bg > .chat-head.cv-head {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 6px;
+  }
+}
+
+@media (max-height: 700px) {
+  .screen .brand-bar {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .screen.chat-bg > .chat-head.cv-head {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+}
+
+/* Reduce excessive top spacing in the You screen */
+.screen.yh .yh-hero {
+  padding-top: 52px;
+}
+
+/* Keep the collapsing header below the status-bar area */
+.screen.yh .yh-bar {
+  top: var(--safe-top);
+}
+
+/* Chat long-press menu: phone-safe and reduced-motion friendly */
+.chat-actions-backdrop { position:fixed; inset:0; z-index:10050; background:rgba(4,8,22,.56); display:flex; align-items:flex-end; justify-content:center; }
+.chat-actions-sheet { width:100%; max-width:560px; box-sizing:border-box; border-radius:24px 24px 0 0; padding:20px 18px calc(24px + env(safe-area-inset-bottom, 0px)); background:var(--card, #fff); color:var(--ink, #171b2b); box-shadow:0 -12px 40px rgba(0,0,0,.18); animation:chatSheetIn .18s ease-out both; }
+.chat-actions-title { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; font-size:19px; }
+.chat-actions-title button { border:0; background:transparent; color:inherit; padding:8px; }
+.chat-actions-sheet > button { display:flex; align-items:center; gap:14px; width:100%; padding:15px 12px; background:transparent; color:inherit; border:0; border-bottom:1px solid var(--line, #e7e7ee); font-size:16px; text-align:left; }
+.chat-actions-sheet .danger { color:#e14451; }
+.chat-actions-sheet p { line-height:1.5; color:var(--muted, #666); }
+.chat-actions-confirm { display:flex; gap:10px; }
+.chat-actions-confirm button { flex:1; padding:13px; border-radius:12px; border:1px solid var(--line, #ddd); background:var(--glass, #f6f6fb); color:var(--ink, #171b2b); }
+.chat-actions-confirm .danger { color:white; background:#d93647; border:0; }
+.chat-archive-toggle { margin-left:auto; border:0; background:transparent; color:var(--blue, #215dff); font-size:13px; padding:8px; }
+.chat-lock-tabs { display:flex; gap:10px; padding:8px 16px; }
+.chat-lock-tabs button { border:1px solid var(--line,#ddd); border-radius:20px; background:var(--glass,#fff); color:var(--ink,#171b2b); padding:9px 16px; }
+.chat-lock-tabs button[aria-pressed="true"] { background:var(--blue,#225aff); color:white; }
+.chat-row { touch-action:pan-y; -webkit-user-select:none; user-select:none; }
+@keyframes chatSheetIn { from { opacity:.7; transform:translateY(18px); } }
+/* Minimize compositing and blur on page transitions on slower mobile phones. */
+.page.tab-next,.page.tab-prev,.page.push,.page.back,.page.fade { animation-duration:.16s; }
+@media (prefers-reduced-motion:reduce) { .chat-actions-sheet,.page.tab-next,.page.tab-prev,.page.push,.page.back,.page.fade { animation:none !important; } }
+
+/* GPU-friendly app navigation: opacity and translation only, never filter blur. */
+@keyframes smuQuickNext { from { opacity:.7; transform:translate3d(12px,0,0); } to { opacity:1; transform:translate3d(0,0,0); } }
+@keyframes smuQuickPrev { from { opacity:.7; transform:translate3d(-12px,0,0); } to { opacity:1; transform:translate3d(0,0,0); } }
+@keyframes smuQuickFade { from { opacity:.7; } to { opacity:1; } }
+.page.tab-next,.page.push { animation:smuQuickNext .16s ease-out both; }
+.page.tab-prev,.page.back { animation:smuQuickPrev .16s ease-out both; }
+.page.fade { animation:smuQuickFade .13s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .page.tab-next,.page.tab-prev,.page.push,.page.back,.page.fade { animation:none !important; } }
+
+/* Select chat by holding for 3 seconds; no dropdown sheet. */
+.chat-row { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:pan-y; position:relative; }
+.chat-row-selected, .chat-row-selected:hover { background:rgba(38,103,246,.17) !important; box-shadow:inset 3px 0 #2867f6; }
+.chat-row-selected .nm { color:var(--ink, #171b2b); }
+.chat-selected-avatar, .chat-row .av-hit { position:relative; }
+.chat-selection-check { position:absolute; right:-3px; bottom:0; width:19px; height:19px; border-radius:50%; color:white; background:#2563eb; display:grid; place-items:center; font-size:12px; font-weight:700; border:2px solid var(--card,#fff); }
+.chat-selection-toolbar { display:flex; align-items:center; gap:5px; width:100%; box-sizing:border-box; min-height:56px; padding:6px 10px; color:var(--ink,#171b2b); background:var(--card,#fff); border-bottom:1px solid var(--line,#ececf4); }
+.chat-selection-toolbar > strong { font-size:19px; min-width:20px; font-weight:600; }
+.chat-selection-toolbar button { color:inherit; background:transparent; border:0; display:grid; place-items:center; width:37px; height:42px; flex:none; border-radius:10px; padding:0; }
+.chat-selection-toolbar button:active { background:rgba(38,103,246,.13); }
+.chat-selection-toolbar button:disabled { opacity:.4; }
+.chat-selection-tools { display:flex; flex:1; min-width:0; align-items:center; justify-content:flex-end; gap:clamp(0px,1vw,7px); }
+.chat-select-confirm-backdrop { position:fixed; inset:0; z-index:12000; background:rgba(0,0,0,.6); display:grid; place-items:center; padding:18px; }
+.chat-select-confirm { width:100%; max-width:420px; background:var(--card,#fff); color:var(--ink,#171b2b); border-radius:18px; padding:22px; box-sizing:border-box; box-shadow:0 10px 40px rgba(0,0,0,.24); }
+.chat-select-confirm h3 { margin:0 0 12px; font-size:20px; }
+.chat-select-confirm p { color:var(--muted,#687087); line-height:1.5; font-size:14px; }
+.chat-select-confirm-buttons { display:flex; gap:10px; margin-top:22px; }
+.chat-select-confirm-buttons button { flex:1; border:1px solid var(--line,#dfe3ef); border-radius:12px; padding:12px 6px; color:var(--ink,#171b2b); background:var(--glass,#f5f7ff); }
+.chat-select-confirm-buttons .danger { background:#db354c; color:white; border:0; }
+@media(max-width:370px){.chat-selection-toolbar{padding:5px 6px;gap:2px}.chat-selection-toolbar button{width:34px}.chat-selection-tools{gap:0}}
+@media(prefers-reduced-motion:reduce){.chat-row-selected{transition:none}}

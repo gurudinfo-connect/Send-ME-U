@@ -316,8 +316,10 @@ const guestIdsSchema = z.array(z.string().max(64)).max(250).optional();
 
 callEventsRouter.get('/', wrap(async (req, res) => {
   const me = req.user.id;
+  // ?scope=upcoming (Schedule page): only live/future events that are not cancelled. Default keeps the previous behaviour (today onward).
+  const upcoming = req.query.scope === 'upcoming';
   const rows = await prisma.callEvent.findMany({
-    where: { endsAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) }, OR: [{ hostId: me }, { guests: { some: { userId: me, response: { not: 'REMOVED' } } } }] },
+    where: { ...(upcoming ? { status: { not: 'cancelled' }, endsAt: { gt: new Date() } } : { endsAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } }), OR: [{ hostId: me }, { guests: { some: { userId: me, response: { not: 'REMOVED' } } } }] },
     orderBy: { startsAt: 'asc' }, take: 200, include: evInclude,
   });
   res.json({ data: rows.map((e) => shape(e, me)) });

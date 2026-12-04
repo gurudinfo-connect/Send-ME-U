@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+
+import {
+  sendWebPhoneOtp,
+  verifyWebPhoneOtp,
+  resetWebPhoneOtp
+} from '../services/webPhoneAuth';import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,6 +13,9 @@ import { Mail, Lock, User, Phone, ChevronRight, ChevronLeft } from 'lucide-react
 import { Logo, Button, TextField, ErrorBox, AppHeader } from '../components/ui';
 import { useAuth, useUI } from '../store';
 import { api, errMsg } from '../services/api';
+import { getGoogleFirebaseIdToken } from '../services/googleAuth';
+import { sendNativePhoneOtp, verifyNativePhoneOtp } from '../services/phoneAuth';
+import { TERMS_VERSION } from '../legal/termsContent';
 
 const idRule = z.string().min(1, 'Email or phone is required').refine((v) => /^\S+@\S+\.\S+$/.test(v) || /^\+?[0-9]{8,15}$/.test(v.replace(/[\s-]/g, '')), 'Enter a valid email or phone number');
 const pwRule = z.string().min(8, 'At least 8 characters');
@@ -15,45 +24,326 @@ const loginSchema = z.object({ identifier: idRule, password: z.string().min(1, '
 const signupSchema = z.object({ name: z.string().min(2, 'Enter your full name'), identifier: idRule, password: pwRule, confirm: z.string(), terms: z.literal(true, { errorMap: () => ({ message: 'Please accept the Terms & Conditions and Privacy Policy' }) }) })
   .refine((d) => d.password === d.confirm, { path: ['confirm'], message: 'Passwords do not match' });
 
-const SocialRow = () => {
+const SocialRow = ({ termsAccepted }) => {
   const notify = useUI((s) => s.notify);
-  const soon = (n) => () => notify(`${n} sign-in is not configured yet`);
+  const nav = useNavigate();
+  const loginWithGoogle = useAuth((s) => s.loginWithGoogle);
+  const [busy, setBusy] = useState(false);
+  const googleSignIn = async () => {
+    if (busy) return;
+    if (!termsAccepted) return notify('Accept the Terms & Conditions and Privacy Policy to continue');
+    setBusy(true);
+    try {
+      const idToken = await getGoogleFirebaseIdToken();
+      await loginWithGoogle(idToken, { termsAccepted: true, termsVersion: TERMS_VERSION });
+      nav('/home', { replace: true });
+    } catch (error) { notify(errMsg(error)); }
+    finally { setBusy(false); }
+  };
   return (
     <div className="social-row">
-      <button className="social" aria-label="Continue with Google" onClick={soon('Google')}><svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4-13.5-9.7l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg></button>
-      <button className="social" aria-label="Continue with Apple" onClick={soon('Apple')}><svg width="24" height="26" viewBox="0 0 22 24" fill="currentColor"><path d="M16.365 1.43c0 1.14-.46 2.23-1.21 3.03-.78.83-2.06 1.47-3.1 1.39-.13-1.1.42-2.25 1.15-3 .8-.84 2.18-1.45 3.16-1.42zM20.5 17.3c-.55 1.27-.82 1.83-1.53 2.95-.99 1.56-2.38 3.5-4.1 3.52-1.53.02-1.93-1-4.01-.99-2.08.01-2.52 1.01-4.05.99-1.72-.02-3.04-1.77-4.03-3.33C-.01 16.1-.3 11.4 1.4 8.8c1.2-1.84 3.1-2.92 4.88-2.92 1.81 0 2.95 1 4.45 1 1.45 0 2.33-1 4.43-1 1.58 0 3.26.86 4.46 2.35-3.92 2.15-3.28 7.75.88 9.07z"/></svg></button>
-      <button className="social" aria-label="Continue with phone" onClick={soon('Phone')}><Phone size={24} fill="currentColor" /></button>
+      <button className="social" type="button" disabled={busy || !termsAccepted} aria-label="Continue with Google" onClick={googleSignIn}><svg width="26" height="26" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4-13.5-9.7l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg></button>
     </div>
   );
 };
+
+function PhoneLogin({ termsAccepted }) {
+  const nav = useNavigate();
+  const loginWithPhone = useAuth((s) => s.loginWithPhone);
+
+  const [phone, setPhone] = useState('+91');
+  const [otp, setOtp] = useState('');
+  const [verificationId, setVerificationId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const cleanupRef = useRef(null);
+  const completedRef = useRef(false);
+  const consentRef = useRef(termsAccepted);
+  consentRef.current = termsAccepted;
+
+  useEffect(() => {
+  return () => {
+    cleanupRef.current?.();
+
+    if (!Capacitor.isNativePlatform()) {
+      resetWebPhoneOtp();
+    }
+  };
+}, []);
+
+  const completeLogin = async (idToken) => {
+    if (!consentRef.current) { setError('Accept the terms to continue'); setBusy(false); return; }
+    if (completedRef.current) return;
+    completedRef.current = true;
+
+    try {
+      await loginWithPhone(idToken, { termsAccepted: true, termsVersion: TERMS_VERSION });
+      await cleanupRef.current?.();
+      cleanupRef.current = null;
+      nav('/home', { replace: true });
+    } catch (err) {
+      completedRef.current = false;
+      setError(err.message || 'Phone login failed');
+      setBusy(false);
+    }
+  };
+
+  
+    const sendOtp = async () => {
+      if (busy) return;
+      if (!termsAccepted) { setError('Accept the Terms & Conditions and Privacy Policy to continue'); return; }
+
+      setError('');
+      setBusy(true);
+      setVerificationId('');
+      completedRef.current = false;
+
+      try {
+        await cleanupRef.current?.();
+        cleanupRef.current = null;
+
+        const number = phone.trim();
+
+        if (Capacitor.isNativePlatform()) {
+          // Android and iOS
+          const cleanup = await sendNativePhoneOtp(number, {
+            onCodeSent: (id) => {
+              setVerificationId(id);
+              setBusy(false);
+            },
+
+            onVerified: completeLogin,
+
+            onError: (err) => {
+              setError(err.message || 'Verification failed');
+              setBusy(false);
+            }
+          });
+
+          cleanupRef.current = cleanup;
+        } else {
+          // Chrome, Edge, Firefox and other browsers
+          await sendWebPhoneOtp(number);
+
+          setVerificationId('web');
+          setBusy(false);
+        }
+      } catch (err) {
+        setError(err.message || 'Unable to send OTP');
+        setBusy(false);
+      }
+    };
+
+    
+
+
+
+  
+  const verifyOtp = async () => {
+    if (busy || !verificationId) return;
+    if (!termsAccepted) { setError('Accept the terms first'); return; }
+
+    setError('');
+    setBusy(true);
+
+    try {
+      let idToken;
+
+      if (Capacitor.isNativePlatform()) {
+        idToken = await verifyNativePhoneOtp(
+          verificationId,
+          otp.trim()
+        );
+      } else {
+        idToken = await verifyWebPhoneOtp(otp.trim());
+      }
+
+      await completeLogin(idToken);
+    } catch (err) {
+      setError(err.message || 'Incorrect OTP');
+      completedRef.current = false;
+      setBusy(false);
+    }
+  };
+
+
+  return (
+    <div className="phone-otp-section">
+      <h3 style={{ textAlign: 'center' }}>
+        Continue with Phone
+      </h3>
+
+      {error && (
+        <p role="alert" style={{ color: '#ff7777' }}>
+          {error}
+        </p>
+      )}
+
+      <input
+        className="phone-auth-input"
+        type="tel"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        disabled={busy || Boolean(verificationId)}
+        placeholder="+919876543210"
+        autoComplete="tel"
+        style={{
+          width: '100%',
+          padding: 14,
+          borderRadius: 10,
+          marginBottom: 12,
+          backgroundColor: 'var(--phone-input-bg)',
+          color: 'var(--phone-input-text)',
+          border: '1px solid var(--phone-input-border)',
+          outlineColor: '#328fff',
+          fontSize: 16,
+          boxSizing: 'border-box'
+        }}
+      />
+        <div
+            id="phone-recaptcha-container"
+            className="phone-recaptcha-container"
+          />
+      {!verificationId ? (
+        <button
+          type="button"
+          onClick={sendOtp}
+          disabled={busy || !termsAccepted}
+          className="btn-signup"
+        >
+          {busy ? 'Sending...' : 'Send OTP'}
+        </button>
+      ) : (
+        <>
+          <input
+            className="phone-auth-input"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={otp}
+            onChange={(e) =>
+              setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
+            }
+            placeholder="Enter 6-digit OTP"
+            maxLength={6}
+            style={{
+              width: '100%',
+              padding: 14,
+              borderRadius: 10,
+              marginBottom: 12,
+              backgroundColor: 'var(--phone-input-bg)',
+              color: 'var(--phone-input-text)',
+              border: '1px solid var(--phone-input-border)',
+              outlineColor: '#328fff',
+              fontSize: 16,
+              boxSizing: 'border-box'
+            }}
+          />
+
+          <button
+            type="button"
+            className="btn-signup"
+            disabled={busy || otp.length !== 6 || !termsAccepted}
+            onClick={verifyOtp}
+          >
+            {busy ? 'Verifying...' : 'Verify OTP & Login'}
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              await cleanupRef.current?.();
+              cleanupRef.current = null;
+              setVerificationId('');
+              setOtp('');
+              setError('');
+            }}
+            style={{ marginTop: 12 }}
+          >
+            Change Phone Number
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 
 export function Login() {
   const nav = useNavigate();
   const loc = useLocation();
   const login = useAuth((s) => s.login);
   const [error, setError] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(loginSchema), defaultValues: { remember: true } });
   const submit = async (v) => {
     setError('');
-    try { await login({ identifier: v.identifier, password: v.password }, v.remember); nav(loc.state?.from || '/home', { replace: true }); }
+    if (!termsAccepted) { setError('Please accept the Terms & Conditions and Privacy Policy'); return; }
+    try { await login({ identifier: v.identifier, password: v.password, termsAccepted: true, termsVersion: TERMS_VERSION }, v.remember); nav(loc.state?.from || '/home', { replace: true }); }
     catch (e) { setError(errMsg(e)); }
   };
   return (
-    <div className="screen auth-dark" style={{ padding: '0 24px calc(20px + var(--safe-bottom))', overflowY: 'auto' }}>
-      <div className="center" style={{ marginTop: 22 }}><Logo size={150} tagline /></div>
+     <div
+          className="screen auth-dark"
+          style={{
+            padding: 'calc(56px + var(--safe-top, 0px)) 20px calc(24px + var(--safe-bottom, 0px))',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            width: '100%',
+            minHeight: 0
+          }}
+        >
+     <div
+  className="center auth-logo-area"
+  style={{ marginTop: 0, marginBottom: 12 }}
+>
+  <Logo size={150} tagline />
+</div>
       <form onSubmit={handleSubmit(submit)} noValidate style={{ marginTop: 26 }}>
         <ErrorBox>{error}</ErrorBox>
         <TextField dark icon={Mail} placeholder="Email or Phone" autoComplete="username" reg={register('identifier')} error={errors.identifier?.message} />
         <TextField dark icon={Lock} type="password" placeholder="Password" autoComplete="current-password" reg={register('password')} error={errors.password?.message} />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '6px 2px 22px' }}>
-          <label className="check"><input type="checkbox" {...register('remember')} /> Remember me</label>
-          <Link to="/forgot-password" className="link" style={{ fontSize: 15 }}>Forgot password?</Link>
-        </div>
-        <Button variant="login" type="submit" loading={isSubmitting}>Login</Button>
+        <div
+  style={{
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 12,
+    width: '100%'
+  }}
+>
+  <Link
+    to="/forgot-password"
+    className="link"
+    style={{ fontSize: 15, textAlign: 'center' }}
+  >
+    Forgot password?
+  </Link>
+</div>
+        <label className="smu-terms-consent">
+          <input type="checkbox" checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} />
+          <span>I have read and agree to the <Link to="/terms" onClick={e => e.stopPropagation()}>Terms &amp; Conditions</Link> and <Link to="/privacy" onClick={e => e.stopPropagation()}>Privacy Policy</Link>.</span>
+        </label>
+        <Button variant="login" type="submit" disabled={!termsAccepted} loading={isSubmitting}>Login</Button>
       </form>
-      <div className="divider" style={{ margin: '24px 0 16px' }}>or continue with</div>
-      <SocialRow />
-      <p className="center" style={{ fontSize: 17, marginTop: 'auto', paddingTop: 22 }}>Don’t have an account? <Link className="link" to="/signup">Sign up</Link></p>
+            <div className="divider" style={{ margin: '24px 0 16px' }}>
+        or continue with
+      </div>
+
+      <SocialRow termsAccepted={termsAccepted} />
+      <PhoneLogin termsAccepted={termsAccepted} />
+
+      <p className="center" style={{
+        fontSize: 17,
+        marginTop: 'auto',
+        paddingTop: 22
+      }}>
+        Don’t have an account?{' '}
+        <Link className="link" to="/signup">
+          Sign up
+        </Link>
+      </p>
     </div>
   );
 }
@@ -62,10 +352,10 @@ export function SignUp() {
   const nav = useNavigate();
   const signup = useAuth((s) => s.signup);
   const [error, setError] = useState('');
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(signupSchema), defaultValues: { terms: true } });
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(signupSchema), defaultValues: { terms: false } });
   const submit = async (v) => {
     setError('');
-    try { await signup({ name: v.name, identifier: v.identifier, password: v.password }); nav('/home', { replace: true }); }
+    try { await signup({ name: v.name, identifier: v.identifier, password: v.password, termsAccepted: v.terms, termsVersion: TERMS_VERSION }); nav('/home', { replace: true }); }
     catch (e) { setError(errMsg(e)); }
   };
   return (
@@ -85,7 +375,7 @@ export function SignUp() {
         <TextField icon={Mail} placeholder="Email or Phone" autoComplete="username" reg={register('identifier')} error={errors.identifier?.message} />
         <TextField icon={Lock} type="password" placeholder="Password" autoComplete="new-password" reg={register('password')} error={errors.password?.message} />
         <TextField icon={Lock} type="password" placeholder="Confirm Password" autoComplete="new-password" reg={register('confirm')} error={errors.confirm?.message} />
-        <label className="check-box"><input type="checkbox" {...register('terms')} /><span>I agree to the <span className="lk">Terms &amp; Conditions</span> and <span className="lk">Privacy Policy</span></span></label>
+        <div className="smu-terms-consent"><input id="signup-terms" type="checkbox" {...register('terms')} /><label htmlFor="signup-terms">I agree to the <Link to="/terms">Terms &amp; Conditions</Link> and <Link to="/privacy">Privacy Policy</Link>.</label></div>
         {errors.terms && <p className="err" style={{ marginTop: -12, marginBottom: 12 }}>{errors.terms.message}</p>}
         <button className="btn-signup" type="submit" disabled={isSubmitting}>Sign Up<ChevronRight size={26} /></button>
       </form>
