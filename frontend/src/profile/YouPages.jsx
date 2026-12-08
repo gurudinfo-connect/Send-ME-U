@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
   Check, Copy, Share2, Mail, MessageCircle, MessageSquare, Plus, Trash2, Crown, Flame, Image as ImageIcon, Palette, Lock,
   Sparkles, RefreshCw, ShieldCheck, Delete, Search, Pencil, AlertTriangle, ExternalLink, Ban, Smartphone,
+  FileText, Flag, Headphones, Info, Download, Users, UserRound, EyeOff, Send,
 } from 'lucide-react';
 import { AppHeader, Avatar, Button, Empty, ListSkeleton, Modal, TextField, Toggle, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
@@ -180,7 +181,7 @@ function ContactPage() {
   const send = () => {
     if (msg.trim().length < 5) return notify('Tell us a little more');
     const body = `${msg.trim()}\n\n—\n${user?.name || ''} (${user?.handle || ''})\nSend ME/U ${APP_VERSION}\n${navigator.userAgent}`;
-    window.location.href = `mailto:support@sendmeu.app?subject=${encodeURIComponent(`[${topic}] Send ME/U`)}&body=${encodeURIComponent(body)}`;
+    window.location.href = `mailto:support@aiyyaarglobalsolutions.com?subject=${encodeURIComponent(`[${topic}] Send ME/U`)}&body=${encodeURIComponent(body)}`;
   };
   return (
     <Shell title="Contact us">
@@ -546,7 +547,129 @@ function UpdatesPage() {
   );
 }
 
+/* ---------- settings structure & support ---------- */
+function SettingsHub() {
+  const nav = useNavigate();
+  const account = [
+    [UserRound, 'Account Information', '/you/account'],
+    [ShieldCheck, 'Privacy & Security', '/you/privacy'],
+    [Ban, 'Blocked Accounts', '/you/blocked'],
+    [Smartphone, 'App Permissions', '/you/permissions'],
+    [Download, 'Export Profile & Settings', '/you/account'],
+  ];
+  const legal = [
+    [FileText, 'Terms of Service', '/terms'],
+    [ShieldCheck, 'Privacy Policy', '/privacy'],
+    [Users, 'Community Guidelines', '/you/community-guidelines'],
+    [Flag, 'Report a Problem', '/you/report-problem'],
+    [Headphones, 'Help & Grievance Support', '/you/grievance'],
+    [Info, 'About Send ME/U', '/you/about'],
+  ];
+  return <Shell title="Settings">
+    <Section h="ACCOUNT & PRIVACY">{account.map(([Icon, title, to]) =>
+      <Row key={title} icon={Icon} title={title} onClick={() => nav(to)} />)}</Section>
+    <Section h="LEGAL & SUPPORT">{legal.map(([Icon, title, to]) =>
+      <Row key={title} icon={Icon} title={title} onClick={() => nav(to)} />)}</Section>
+    <Section><Row icon={Trash2} danger title="Delete My Account" onClick={() => nav('/you/delete-account')} /></Section>
+  </Shell>;
+}
+
+function SupportForm() {
+  const { page } = useParams();
+  const type = page === 'feedback' ? 'FEEDBACK' : page === 'grievance' ? 'GRIEVANCE' : 'PROBLEM';
+  const nav = useNavigate();
+  const notify = useUI((st) => st.notify);
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (subject.trim().length < 5 || description.trim().length < 15) {
+      setError('Enter a subject of at least 5 characters and details of at least 15 characters.'); return;
+    }
+    setBusy(true);
+    try {
+      await api.createSupportTicket({ category: type, subject: subject.trim(), description: description.trim() });
+      notify('Submitted successfully');
+      nav('/you/support-requests', { replace: true });
+    } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+  };
+  return <Shell title={type === 'FEEDBACK' ? 'Send Feedback' : type === 'GRIEVANCE' ? 'Privacy & Grievance Request' : 'Report a Problem'}>
+    <p className="yp-note">Your message is stored in your Send ME/U support requests. Never include passwords, OTPs or authentication tokens.</p>
+    <form onSubmit={submit} className="smu-support-form">
+      <label htmlFor="support-subject">Subject</label>
+      <input id="support-subject" required minLength={5} maxLength={120} value={subject} onChange={e => setSubject(e.target.value)} placeholder="Briefly describe the issue" />
+      <label htmlFor="support-description">Details</label>
+      <textarea id="support-description" required minLength={15} maxLength={3000} rows={7} value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe what happened or suggest an improvement" />
+      {error && <p role="alert" className="error-box">{error}</p>}
+      <Button type="submit" loading={busy} disabled={busy || subject.trim().length < 5 || description.trim().length < 15}><Send size={18}/> Submit</Button>
+    </form>
+  </Shell>;
+}
+
+function SupportRequests() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api.supportTickets().then(data => { if (alive) setItems(data.items || []); })
+      .catch(e => { if (alive) setError(errMsg(e)); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+  return <Shell title="My Support Requests">
+    {loading && <p className="yp-note">Loading support requests…</p>}
+    {error && <p className="error-box" role="alert">{error}</p>}
+    {!loading && !error && !items.length && <p className="yp-note">You haven't submitted any requests yet.</p>}
+    {items.map(ticket => <section className="yp-card smu-support-ticket" key={ticket.id}>
+      <div className="smu-support-ticket-head"><b>{ticket.subject}</b><span>{ticket.status}</span></div>
+      <small>{ticket.category.toLowerCase().replaceAll('_',' ')} · {new Date(ticket.createdAt).toLocaleDateString()}</small>
+      <p>{ticket.description}</p>
+    </section>)}
+  </Shell>;
+}
+
+function CommunityGuidelines() {
+  return <Shell title="Community Guidelines">
+    <div className="yp-card"><b>Safety and respectful use</b><p>These rules summarize the manager-provided Terms of Service working draft. They need final review before publication.</p></div>
+    <Section h="Respect other people">
+      <p className="yp-note">Do not threaten, harass, bully, impersonate, scam or share another person's private information without authorization.</p>
+    </Section>
+    <Section h="Share responsibly">
+      <p className="yp-note">Only upload videos, music, stories and other material you have permission to share. No spam, automated scraping, malware or unlawful content.</p>
+    </Section>
+    <Section h="Protect children">
+      <p className="yp-note">Child exploitation and grooming are prohibited. Age and parental safeguards must be verified before enabling child accounts.</p>
+    </Section>
+    <Section h="Reports">
+      <p className="yp-note">Use in-app reporting for abusive content or Report a Problem under Help & Feedback for technical issues.</p>
+    </Section>
+  </Shell>;
+}
+
+function AboutPage() {
+  const nav = useNavigate();
+  return <Shell title="About Send ME/U">
+    <div className="yp-card"><h2>Send ME/U</h2><p>Chat • Share • Be Real</p><p>Version {APP_VERSION}</p><p>Service provider: AIYYAAR GLOBAL SOLUTIONS LLP, India.</p></div>
+    <Section><Row icon={FileText} title="Terms of Service" onClick={() => nav('/terms')} />
+      <Row icon={ShieldCheck} title="Privacy Policy" onClick={() => nav('/privacy')} />
+      <Row icon={Headphones} title="Help & Feedback" onClick={() => nav('/you/help')} /></Section>
+  </Shell>;
+}
+
+function PermissionsPage() {
+  return <Shell title="App Permissions"><Section>
+    <p className="yp-note">Send ME/U may request Camera, Microphone, Notifications and Location access when you use those features. Grant only the permissions you choose.</p>
+    <p className="yp-note">To review or revoke access, open your phone's Settings → Apps → Send ME/U → Permissions. In a web browser, use Site settings.</p>
+    <p className="yp-note">Changing these permissions may affect calls, media recording and location sharing.</p>
+  </Section></Shell>;
+}
+
 const CUSTOM = {
+  settingsHub: SettingsHub, supportForm: SupportForm, supportRequests: SupportRequests, guidelines: CommunityGuidelines, about: AboutPage, permissions: PermissionsPage,
   faq: FaqPage, contact: ContactPage, terms: TermsPage, changeNumber: ChangeNumber, deleteAccount: DeleteAccount, blocked: BlockedPage,
   lists: ListsPage, appearance: AppearancePage, subscriptions: SubscriptionsPage, parental: ParentalPage, language: LanguagePage,
   invite: InvitePage, updates: UpdatesPage,

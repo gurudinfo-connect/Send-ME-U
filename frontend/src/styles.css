@@ -1301,3 +1301,15 @@ ul { list-style: none; }
 .smu-legal-section {margin:21px 0}.smu-legal-section h3 {font-size:16px;margin:0 0 8px}.smu-legal-section p {margin:8px 0;white-space:pre-wrap;font-size:14px}
 .smu-legal-back {display:block;text-align:center;padding:13px;border-radius:12px;background:#1e5ef5;color:white;text-decoration:none}
 .smu-legal-end {display:flex;align-items:center;gap:8px;font-size:13px;color:#60697c}
+
+/* Help & Feedback forms / support request history */
+.smu-support-form { display:flex; flex-direction:column; gap:12px; margin:16px 0 28px; }
+.smu-support-form label { font-weight:600; font-size:14px; color:var(--text,inherit); }
+.smu-support-form input, .smu-support-form textarea { box-sizing:border-box; width:100%; background:var(--surface,#fff); color:var(--text,#171b2b); border:1px solid var(--border,#d6dcec); border-radius:12px; padding:12px 14px; font:inherit; }
+.smu-support-form textarea { resize:vertical; }
+.smu-support-form input:focus-visible, .smu-support-form textarea:focus-visible { outline:2px solid #3673ff; outline-offset:2px; }
+.smu-support-ticket { margin:12px 0; overflow-wrap:anywhere; }
+.smu-support-ticket-head { display:flex; justify-content:space-between; gap:12px; }
+.smu-support-ticket-head span { font-size:12px; font-weight:600; color:#3975ed; }
+.smu-support-ticket small { color:var(--muted,#8990a1); }
+@media(prefers-reduced-motion:reduce) { .smu-support-form *, .smu-support-ticket * { transition:none!important; } }

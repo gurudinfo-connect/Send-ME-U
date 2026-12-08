@@ -204,6 +204,8 @@ export const api = {
   forgot: (b) => call(() => http.post('/auth/forgot-password', b), () => ({ ok: true })),
   reset: (b) => call(() => http.post('/auth/reset-password', b), () => ({ ok: true })),
   me: () => call(() => http.get('/users/me'), () => db.me),
+  createSupportTicket: (body) => call(() => http.post('/support/tickets', body), () => ({ id: `demo-${Date.now()}`, ...body, status: 'OPEN' })),
+  supportTickets: () => call(() => http.get('/support/tickets'), () => ({ items: [] })),
   deleteMe: () => call(() => http.delete('/users/me'), () => ({ ok: true })),
   updateMe: (b) => call(() => http.put('/users/me', b), () => Object.assign(db.me, b)),
   uploadAvatar: (file) => call(() => http.post('/users/me/avatar', form({ avatar: file }), multipart), () => { db.me.avatar = URL.createObjectURL(file); return db.me; }),
