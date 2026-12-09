@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BadgeCheck, Bookmark, Check, Heart, MessageCircle, Play, Send, UserPlus } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Bookmark, Check, Heart, MessageCircle, Play, Pause, Send, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 import { Empty, ErrorState, ListSkeleton, Modal, clearAsyncCache, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
@@ -59,7 +59,10 @@ export function PostGrid({ items, onOpen }) {
       {items.map((p) => (
         <button key={p.id} role="listitem" className={`pf-tile ${p.type === 'video' ? 'reel' : ''}`} onClick={() => onOpen(p)}
           aria-label={`${p.type === 'video' ? 'Video' : 'Photo'} by ${p.owner.name}: ${p.caption || 'no caption'}`}>
-          <img src={p.type === 'video' ? p.poster : p.src} alt="" loading="lazy" />
+          {p.type === 'video' ? (
+            p.poster ? <img src={p.poster} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; const v = e.currentTarget.nextElementSibling; if (v?.tagName === 'VIDEO') v.style.display = 'block'; }} /> : null
+          ) : <img src={p.src} alt="" loading="lazy" />}
+          {p.type === 'video' && <video className="pf-reel-thumb-video" src={p.video || p.src || undefined} muted playsInline preload="metadata" aria-hidden="true" style={p.poster ? { display: 'none' } : undefined} />}
           {p.type === 'video' && <span className="pf-badge"><Play size={13} fill="currentColor" />{p.duration}</span>}
           <span className="pf-hover"><i><Heart size={15} fill="currentColor" />{fmtCount(p.likes)}</i><i><MessageCircle size={15} fill="currentColor" />{fmtCount(p.comments)}</i></span>
         </button>
@@ -68,8 +71,179 @@ export function PostGrid({ items, onOpen }) {
   );
 }
 
+
+// ---- Instagram-style profile reels. Swipe the viewer (not the whole profile). -----------------------
+function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner }) {
+  const notify = useUI(s => s.notify);
+  const list = reels?.length ? reels : [initial];
+  const [index, setIndex] = useState(() => Math.max(0, list.findIndex(p => p.id === initial.id)));
+  const [patches, setPatches] = useState({});
+  const [muted, setMuted] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [mediaError, setMediaError] = useState(false);
+  const videoRef = useRef(null);
+  const touchStart = useRef(null);
+  const wheelAt = useRef(0);
+  const busy = useRef(false);
+  const base = list[Math.min(index, list.length - 1)] || initial;
+  const post = { ...base, ...(patches[base.id] || {}) };
+  const src = post.video || post.src; // Backend intentionally sends video URL in `video`, not `src`.
+  const comments = useAsync(() => api.postComments(post.id), [post.id]);
+
+  useEffect(() => {
+    const onKey = e => {
+      if (e.key === 'Escape') { if (commentOpen) setCommentOpen(false); else onClose(); }
+      if (!commentOpen && e.key === 'ArrowDown') step(1);
+      if (!commentOpen && e.key === 'ArrowUp') step(-1);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [commentOpen, index, list.length, onClose]);
+
+  useEffect(() => {
+    setMediaError(!src);
+    setPaused(false);
+    const el = videoRef.current;
+    if (!el || !src) return;
+    el.currentTime = 0;
+    el.muted = muted;
+    el.play().catch(() => setPaused(true));
+    const onVisibility = () => {
+      if (document.hidden) el.pause();
+      else if (!paused) el.play().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { document.removeEventListener('visibilitychange', onVisibility); el.pause(); };
+  }, [post.id, src]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (commentOpen) el.pause();
+    else if (!paused && !document.hidden) el.play().catch(() => {});
+  }, [commentOpen]);
+
+  const step = direction => {
+    if (commentOpen) return;
+    setIndex(i => Math.max(0, Math.min(list.length - 1, i + direction)));
+  };
+  const patchPost = patch => {
+    setPatches(old => ({ ...old, [post.id]: { ...old[post.id], ...patch } }));
+    onChange?.({ ...post, ...patch });
+  };
+  const like = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    const was = !!post.liked;
+    patchPost({ liked: !was, likes: Math.max(0, Number(post.likes || 0) + (was ? -1 : 1)) });
+    try {
+      const r = await (was ? api.unlikePost(post.id) : api.likePost(post.id));
+      patchPost({ liked: r.liked, likes: r.likes });
+    } catch (e) { patchPost({ liked: was, likes: post.likes }); notify(errMsg(e)); }
+    finally { busy.current = false; }
+  };
+  const save = async () => {
+    const was = !!post.saved;
+    patchPost({ saved: !was });
+    try { await (was ? api.unsavePost(post.id) : api.savePost(post.id)); }
+    catch (e) { patchPost({ saved: was }); notify(errMsg(e)); }
+  };
+  const share = async () => {
+    const message = await shareLink({ title: `${post.owner.name} on Send ME/U`, url: postLink(post.id) });
+    if (message) notify(message);
+  };
+  const sendComment = async e => {
+    e.preventDefault();
+    const body = text.trim(); if (!body || sending) return;
+    setSending(true);
+    try {
+      const c = await api.commentPost(post.id, body);
+      comments.setData(prev => [...(prev || []), c]);
+      patchPost({ comments: Number(post.comments || 0) + 1 });
+      setText('');
+    } catch (e) { notify(errMsg(e)); }
+    finally { setSending(false); }
+  };
+  const togglePlay = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (el.paused) el.play().then(() => setPaused(false)).catch(() => {});
+    else { el.pause(); setPaused(true); }
+  };
+
+  return (
+    <div className="smu-reels-viewer" role="dialog" aria-modal="true" aria-label="Reels viewer">
+      <div className="smu-reels-header">
+        <button type="button" aria-label="Back" onClick={onClose}><ArrowLeft size={25}/></button>
+        <strong>Reels</strong>
+        <span>{index + 1} / {list.length}</span>
+      </div>
+      <div className="smu-reels-stage"
+        onTouchStart={e => { touchStart.current = { y: e.touches[0].clientY, x: e.touches[0].clientX }; }}
+        onTouchEnd={e => {
+          if (!touchStart.current || commentOpen) return;
+          const dy = e.changedTouches[0].clientY - touchStart.current.y;
+          const dx = e.changedTouches[0].clientX - touchStart.current.x;
+          touchStart.current = null;
+          if (Math.abs(dy) > 55 && Math.abs(dy) > Math.abs(dx) * 1.3) step(dy < 0 ? 1 : -1);
+        }}
+        onWheel={e => {
+          if (Math.abs(e.deltaY) < 20 || Date.now() - wheelAt.current < 500 || commentOpen) return;
+          wheelAt.current = Date.now(); step(e.deltaY > 0 ? 1 : -1);
+        }}
+      >
+        {src ? (
+          <video key={post.id} ref={videoRef} className="smu-reels-video" src={src}
+            poster={post.poster || undefined} autoPlay muted={muted} loop playsInline preload="auto"
+            onError={() => setMediaError(true)} onClick={togglePlay} aria-label="Tap to pause or play reel" />
+        ) : (
+          <div className="smu-reels-error" role="alert">Video unavailable. Check the media URL, storage, and uploaded file.</div>
+        )}
+        {mediaError && <div className="smu-reels-error" role="alert">Video cannot be loaded. Check Render media storage or the signed URL.</div>}
+        {paused && !mediaError && <button className="smu-reels-centerplay" aria-label="Play reel" onClick={togglePlay}><Play size={36} fill="currentColor"/></button>}
+        <div className="smu-reels-meta">
+          <button className="smu-reels-owner" onClick={() => onOpenOwner?.(post.owner)}>@{post.owner.handle?.replace(/^@/, '') || post.owner.name}</button>
+          {post.caption && <p>{post.caption}</p>}
+          <small>Swipe up for next reel</small>
+        </div>
+        <div className="smu-reels-actions">
+          <button aria-label={post.liked ? 'Unlike reel' : 'Like reel'} onClick={like}><Heart size={29} fill={post.liked ? '#ff486a' : 'none'} color={post.liked ? '#ff486a' : 'white'}/><small>{post.likes || 0}</small></button>
+          <button aria-label="Comments" onClick={() => setCommentOpen(true)}><MessageCircle size={29}/><small>{post.comments || 0}</small></button>
+          <button aria-label="Share reel" onClick={share}><Send size={29}/></button>
+          <button aria-label={post.saved ? 'Unsave reel' : 'Save reel'} onClick={save}><Bookmark size={29} fill={post.saved ? 'white' : 'none'}/></button>
+          <button aria-label={muted ? 'Unmute reel' : 'Mute reel'} onClick={() => { setMuted(m => !m); if (videoRef.current) videoRef.current.muted = !muted; }}>{muted ? <VolumeX size={27}/> : <Volume2 size={27}/>}</button>
+          <button aria-label={paused ? 'Play reel' : 'Pause reel'} onClick={togglePlay}>{paused ? <Play size={27}/> : <Pause size={27}/>}</button>
+        </div>
+      </div>
+      {commentOpen && (
+        <div className="smu-reels-comment-backdrop" onClick={() => setCommentOpen(false)}>
+          <section className="smu-reels-comment-sheet" role="dialog" aria-label="Reel comments" onClick={e => e.stopPropagation()}>
+            <header><strong>Comments ({post.comments || 0})</strong><button aria-label="Close comments" onClick={() => setCommentOpen(false)}><X size={22}/></button></header>
+            <div className="smu-reels-comments">
+              {comments.loading && !comments.data && <p>Loading comments…</p>}
+              {comments.error && <p>{comments.error}</p>}
+              {(comments.data || []).map(c => <p key={c.id}><strong>{c.name}</strong> {c.text}</p>)}
+              {!comments.loading && !comments.error && !(comments.data || []).length && <p>No comments yet.</p>}
+            </div>
+            <form onSubmit={sendComment}><input placeholder="Add a comment…" maxLength={500} value={text} onChange={e => setText(e.target.value)}/><button disabled={!text.trim() || sending}>Post</button></form>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---- full post / video viewer --------------------------------------------------------------------------------------
-export function PostViewer({ post: initial, onClose, onChange, onOpenOwner }) {
+export function PostViewer({ post, reels = [], onClose, onChange, onOpenOwner }) {
+  return post.type === 'video'
+    ? <ReelViewer initial={post} reels={reels} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} />
+    : <PhotoViewer initial={post} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} />;
+}
+
+function PhotoViewer({ initial, onClose, onChange, onOpenOwner }) {
   const notify = useUI((s) => s.notify);
   const [post, setPost] = useState(initial);
   const [text, setText] = useState('');

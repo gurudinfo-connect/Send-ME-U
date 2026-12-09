@@ -144,7 +144,7 @@ export default function PersonProfile() {
       </div>
 
       {sheet && <PeopleSheet title={sheet === 'followers' ? 'Followers' : 'Following'} userId={id} kind={sheet} onClose={() => setSheet(null)} onOpen={openPerson} />}
-      {viewing && <PostViewer post={viewing} onClose={() => setViewing(null)} onChange={patchPost} onOpenOwner={(o) => (o.id === id ? setViewing(null) : openPerson(o))} />}
+      {viewing && <PostViewer post={viewing} reels={(content.data?.items || []).filter(p => p.type === 'video')} onClose={() => setViewing(null)} onChange={patchPost} onOpenOwner={(o) => (o.id === id ? setViewing(null) : openPerson(o))} />}
       <Modal open={confirm} onClose={() => !working && setConfirm(false)} title={`Block ${p?.name || ''}?`}>
         <p className="muted" style={{ marginBottom: 14 }}>They won’t be able to find your profile, follow you or message you. You can unblock them later from their profile.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

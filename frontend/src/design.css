@@ -2477,3 +2477,40 @@ input[type="tel"]::placeholder {
 .chat-select-confirm-buttons .danger { background:#db354c; color:white; border:0; }
 @media(max-width:370px){.chat-selection-toolbar{padding:5px 6px;gap:2px}.chat-selection-toolbar button{width:34px}.chat-selection-tools{gap:0}}
 @media(prefers-reduced-motion:reduce){.chat-row-selected{transition:none}}
+
+/* Send ME/U profile Reels: full-viewport, swipeable player */
+.pf-tile.reel .pf-reel-thumb-video { width:100%; height:100%; display:block; object-fit:cover; pointer-events:none; }
+.smu-reels-viewer { position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; background:#050507; color:#fff; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
+.smu-reels-header { display:flex; align-items:center; gap:16px; padding:8px 16px; min-height:54px; flex-shrink:0; }
+.smu-reels-header strong { font-size:19px; }
+.smu-reels-header span { margin-left:auto; font-size:12px; color:#bbb; }
+.smu-reels-header button { color:#fff; background:none; border:0; padding:5px; }
+.smu-reels-stage { flex:1; min-height:0; position:relative; overflow:hidden; touch-action:pan-y; background:#000; }
+.smu-reels-video { width:100%; height:100%; object-fit:contain; display:block; }
+.smu-reels-error { position:absolute; top:45%; width:100%; text-align:center; padding:20px; color:#ddd; }
+.smu-reels-centerplay { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:50%; width:72px; height:72px; color:white; background:#0008; display:grid; place-items:center; }
+.smu-reels-meta { position:absolute; bottom:24px; left:16px; right:80px; z-index:2; text-shadow:0 1px 5px #000; pointer-events:none; }
+.smu-reels-meta p { margin:8px 0; font-size:14px; overflow-wrap:anywhere; }
+.smu-reels-meta small { color:#ddd; }
+.smu-reels-owner { color:#fff; background:none; border:0; font-weight:700; font-size:16px; padding:0; text-shadow:inherit; pointer-events:auto; }
+.smu-reels-actions { position:absolute; right:10px; bottom:30px; display:flex; flex-direction:column; align-items:center; gap:19px; z-index:3; }
+.smu-reels-actions button { display:flex; flex-direction:column; align-items:center; gap:2px; color:#fff; text-shadow:0 1px 5px #000; }
+.smu-reels-actions button small { font-size:12px; }
+.smu-reels-comment-backdrop { position:absolute; inset:0; z-index:4; background:#0009; display:flex; align-items:flex-end; }
+.smu-reels-comment-sheet { background:#fff; color:#191a22; width:100%; max-height:72%; display:flex; flex-direction:column; border-radius:20px 20px 0 0; padding-bottom:env(safe-area-inset-bottom,0px); }
+.smu-reels-comment-sheet header { display:flex; justify-content:space-between; align-items:center; padding:16px; border-bottom:1px solid #ddd; }
+.smu-reels-comments { flex:1; min-height:0; overflow-y:auto; padding:12px 16px; }
+.smu-reels-comment-sheet form { display:flex; gap:10px; padding:12px; border-top:1px solid #ddd; }
+.smu-reels-comment-sheet input { flex:1; min-width:0; border-radius:20px; border:1px solid #ddd; padding:10px; }
+.smu-reels-comment-sheet form button { color:#205cf2; font-weight:700; }
+@media(prefers-reduced-motion:reduce){ .smu-reels-viewer, .smu-reels-viewer * { animation:none!important; transition:none!important; } }
+
+/* Draft legal-document library: intentionally only accessible in development. */
+.smu-review-warning { padding: 14px; border: 1px solid #d49a48; border-radius: 14px; background: rgba(249, 180, 65, .10); color: var(--text, inherit); margin: 0 0 20px; }
+.smu-review-warning p { margin: 8px 0 0; font-size: 13px; line-height: 1.5; }
+.smu-review-search { display:block; width:100%; min-width:0; padding:12px; margin: 8px 0 12px; color:inherit; background:var(--card, transparent); border:1px solid var(--line, #bcbec6); border-radius:12px; }
+.smu-review-entry { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; text-align:left; padding:12px 4px; color:inherit; border:0; border-bottom:1px solid var(--line, rgba(130,130,130,.2)); background:none; cursor:pointer; }
+.smu-review-entry:focus-visible, .smu-review-back:focus-visible { outline:2px solid #3269eb; outline-offset:2px; }
+.smu-review-entry span:first-child { overflow-wrap:anywhere; }
+.smu-review-paragraph { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; font-size:14px; }
+.smu-review-back { padding:10px 4px; border:0; background:none; color:#4874eb; cursor:pointer; }

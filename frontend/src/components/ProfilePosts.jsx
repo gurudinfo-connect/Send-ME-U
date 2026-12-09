@@ -54,6 +54,13 @@ export default function ProfilePosts() {
     return () => URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
+  // Hooks must run at component top level, never inside openCamera.
+  useEffect(() => {
+    if (!cameraOpen || !videoRef.current || !streamRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+    videoRef.current.play().catch(() => {});
+  }, [cameraOpen, cameraError]);
+
   useEffect(() => {
     if (!user?.id) return;
 
@@ -137,12 +144,6 @@ export default function ProfilePosts() {
     // Browser: use live camera preview
     setCameraOpen(true);
 
-    useEffect(() => {
-  if (cameraOpen && videoRef.current && streamRef.current) {
-    videoRef.current.srcObject = streamRef.current;
-    videoRef.current.play().catch(() => {});
-  }
-}, [cameraOpen, cameraError]);
 
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -263,12 +264,47 @@ export default function ProfilePosts() {
     setTags([]);
   };
 
+  // A video can have no server-generated poster if ffmpeg is absent.
+  // Capture one client-side frame so new reels still show in the profile grid.
+  const makeReelPoster = async videoFile => {
+    if (!videoFile?.type?.startsWith('video/')) return null;
+    const objectUrl = URL.createObjectURL(videoFile);
+    const el = document.createElement('video');
+    el.preload = 'auto';
+    el.muted = true;
+    el.playsInline = true;
+    try {
+      el.src = objectUrl;
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Poster extraction timed out')), 6000);
+        el.onloadeddata = () => {
+          clearTimeout(timer);
+          if (el.duration > 0.4) { el.currentTime = 0.35; }
+          else resolve();
+        };
+        el.onseeked = () => { clearTimeout(timer); resolve(); };
+        el.onerror = () => { clearTimeout(timer); reject(new Error('Video preview unavailable')); };
+        el.load();
+      });
+      if (!el.videoWidth || !el.videoHeight) return null;
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 720 / Math.max(el.videoWidth, el.videoHeight));
+      canvas.width = Math.round(el.videoWidth * scale);
+      canvas.height = Math.round(el.videoHeight * scale);
+      canvas.getContext('2d').drawImage(el, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.78));
+      return blob ? new File([blob], 'reel-poster.jpg', { type: 'image/jpeg' }) : null;
+    } catch { return null; }
+    finally { el.pause(); el.removeAttribute('src'); el.load(); URL.revokeObjectURL(objectUrl); }
+  };
+
   const publish = async () => {
     if (!file || posting) return;
 
     setPosting(true);
     try {
-      await api.createPost({ file, caption, tags });
+      const poster = createType === 'reel' ? await makeReelPoster(file) : null;
+      await api.createPost({ file, poster, caption, tags });
       const targetTab = createType === 'reel' ? 'reels' : 'posts';
 
       closeCreator();
@@ -340,6 +376,7 @@ export default function ProfilePosts() {
       {viewing && (
         <PostViewer
           post={viewing}
+          reels={items.filter(p => p.type === 'video')}
           onClose={() => setViewing(null)}
           onChange={updateViewedPost}
           onOpenOwner={() => setViewing(null)}

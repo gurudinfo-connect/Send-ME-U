@@ -242,3 +242,29 @@ adminRouter.get('/audit-logs', adminOnly, validate({ query: page.extend({ action
   const [total, rows] = await Promise.all([prisma.auditLog.count({ where }), prisma.auditLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit, skip: offset, include: { actor: { select: { id: true, username: true } } } })]);
   res.json({ total, items: rows.map((a) => ({ id: a.id, action: a.action, actor: a.actor, targetType: a.targetType, targetId: a.targetId, ip: a.ip, meta: a.meta, createdAt: a.createdAt })) });
 }));
+
+// Help & Feedback queue: only MODERATOR/ADMIN roles can view and triage tickets.
+adminRouter.get('/support-tickets', validate({ query: page }), wrap(async (req, res) => {
+  const { limit, offset } = q<{ limit: number; offset: number }>(req);
+  const [total, tickets] = await Promise.all([
+    prisma.supportTicket.count(),
+    prisma.supportTicket.findMany({
+      take: limit, skip: offset, orderBy: { createdAt: 'desc' },
+      select: { id: true, category: true, subject: true, description: true, status: true, createdAt: true,
+        user: { select: { id: true, username: true } } },
+    }),
+  ]);
+  res.json({ total, items: tickets });
+}));
+
+adminRouter.patch('/support-tickets/:id', validate({
+  params: idParam,
+  body: z.object({ status: z.enum(['OPEN', 'REVIEWING', 'RESOLVED', 'CLOSED']) }).strict(),
+}), wrap(async (req, res) => {
+  const ticket = await prisma.supportTicket.update({
+    where: { id: req.params.id }, data: { status: req.body.status },
+    select: { id: true, status: true, updatedAt: true },
+  }).catch((err: any) => { if (err.code === 'P2025') throw notFound('Support ticket not found'); throw err; });
+  await audit(req.user.id, 'admin.support.status', { type: 'support_ticket', id: ticket.id }, { status: ticket.status }, req.ip);
+  res.json(ticket);
+}));

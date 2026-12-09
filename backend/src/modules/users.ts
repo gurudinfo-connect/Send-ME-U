@@ -240,7 +240,7 @@ usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 
 // ── posts on a profile ──
 export const postDto = (p: any, me: string, extra: { liked?: boolean; saved?: boolean }) => ({
-  id: p.id, userId: p.userId, type: p.mediaType, src: p.mediaType === 'image' ? toUrl(p.mediaUrl) : null, poster: toUrl(p.posterUrl || (p.mediaType === 'image' ? p.mediaUrl : null)),
+  id: p.id, userId: p.userId, type: p.mediaType, src: toUrl(p.mediaUrl), poster: toUrl(p.posterUrl || (p.mediaType === 'image' ? p.mediaUrl : null)),
   video: p.mediaType === 'video' ? toUrl(p.mediaUrl) : undefined, duration: mmss(p.durationS), caption: p.caption, createdAt: p.createdAt,
   likes: p._count?.likes ?? 0, liked: !!extra.liked, saved: !!extra.saved, comments: p._count?.comments ?? 0,
   owner: card(p.user),

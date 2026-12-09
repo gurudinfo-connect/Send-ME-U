@@ -560,6 +560,7 @@ function SettingsHub() {
   const legal = [
     [FileText, 'Terms of Service', '/terms'],
     [ShieldCheck, 'Privacy Policy', '/privacy'],
+    ...(import.meta.env.DEV ? [[FileText, 'Legal documents (review drafts)', '/you/legal-review']] : []),
     [Users, 'Community Guidelines', '/you/community-guidelines'],
     [Flag, 'Report a Problem', '/you/report-problem'],
     [Headphones, 'Help & Grievance Support', '/you/grievance'],
@@ -571,6 +572,49 @@ function SettingsHub() {
     <Section h="LEGAL & SUPPORT">{legal.map(([Icon, title, to]) =>
       <Row key={title} icon={Icon} title={title} onClick={() => nav(to)} />)}</Section>
     <Section><Row icon={Trash2} danger title="Delete My Account" onClick={() => nav('/you/delete-account')} /></Section>
+  </Shell>;
+}
+
+/** Development review only. The supplied 23 documents explicitly prohibit publication until approved. */
+function LegalReviewLibrary() {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [reviewDocuments, setReviewDocuments] = useState([]);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    let active = true;
+    import('../legal/reviewDocuments').then(mod => { if (active) setReviewDocuments(mod.REVIEW_DOCUMENTS); });
+    return () => { active = false; };
+  }, []);
+  if (!import.meta.env.DEV) return <Navigate to="/you/help" replace />;
+  const matching = reviewDocuments.filter(d => `${d.title} ${d.category}`.toLowerCase().includes(query.toLowerCase().trim()));
+  const groups = [...new Set(matching.map(d => d.category))];
+  const current = selected ? reviewDocuments.find(d => d.id === selected) : null;
+  return <Shell title="Legal document review">
+    <div className="smu-review-warning" role="note">
+      <strong>UNAPPROVED WORKING DRAFTS — NOT FOR PUBLICATION</strong>
+      <p>These 23 documents are version 0.1 with an unconfirmed effective date. They are for authorized development review only and are not the app's accepted Terms or Privacy Policy.</p>
+      <p>Legal review is required before publishing, updating consent versions or activating feature-specific terms.</p>
+    </div>
+    {current ? <>
+      <button type="button" className="smu-review-back" onClick={() => setSelected(null)}>← All documents</button>
+      <h2>{current.title}</h2>
+      <p className="yp-note">Category: {current.category} · Document {current.id} / 23</p>
+      {current.paragraphs.map((paragraph, index) =>
+        <p className="smu-review-paragraph" key={`${current.id}-${index}`}>{paragraph}</p>)}
+    </> : <>
+      <label htmlFor="smu-review-search">Search review drafts</label>
+      <input id="smu-review-search" className="smu-review-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by policy or topic" />
+      <p className="yp-note">{matching.length} draft documents · not visible in production builds</p>
+      {groups.map(group => <section className="yp-sec" key={group}>
+        <h3 className="yp-h">{group}</h3>
+        {matching.filter(d => d.category === group).map(doc =>
+          <button key={doc.id} type="button" className="smu-review-entry" onClick={() => setSelected(doc.id)}>
+            <span>{doc.title}</span><span aria-hidden="true">›</span>
+          </button>)}
+      </section>)}
+      {!matching.length && <p className="yp-note">No matching documents.</p>}
+    </>}
   </Shell>;
 }
 
@@ -669,7 +713,7 @@ function PermissionsPage() {
 }
 
 const CUSTOM = {
-  settingsHub: SettingsHub, supportForm: SupportForm, supportRequests: SupportRequests, guidelines: CommunityGuidelines, about: AboutPage, permissions: PermissionsPage,
+  legalReview: LegalReviewLibrary, settingsHub: SettingsHub, supportForm: SupportForm, supportRequests: SupportRequests, guidelines: CommunityGuidelines, about: AboutPage, permissions: PermissionsPage,
   faq: FaqPage, contact: ContactPage, terms: TermsPage, changeNumber: ChangeNumber, deleteAccount: DeleteAccount, blocked: BlockedPage,
   lists: ListsPage, appearance: AppearancePage, subscriptions: SubscriptionsPage, parental: ParentalPage, language: LanguagePage,
   invite: InvitePage, updates: UpdatesPage,

@@ -63,13 +63,15 @@ export function createApp(): Express {
     const key = String((req.params as any)[0] || '');
     const exp = Number(req.query.exp); const sig = String(req.query.sig || '');
     if (!key || key.includes('..') || !verifySigned(key, exp, sig)) { res.status(403).json({ error: { code: 'forbidden', message: 'This link has expired' }, message: 'This link has expired' }); return; }
-    const obj = await readObject(key);
+    const requestedRange = /^bytes=(?:\d*-\d*)$/.test(String(req.headers.range || '')) ? String(req.headers.range) : undefined;
+    const obj = await readObject(key, env.STORAGE_DRIVER === 's3' ? requestedRange : undefined);
     if (!obj) { res.status(404).json({ error: { code: 'not_found', message: 'Not found' }, message: 'Not found' }); return; }
     res.setHeader('Content-Type', obj.mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', `private, max-age=${Math.max(60, Math.min(env.MEDIA_URL_TTL, Math.floor(exp - Date.now() / 1000)))}`);
     res.setHeader('Accept-Ranges', 'bytes');
+    if (obj.contentRange) { res.status(206); res.setHeader('Content-Range', obj.contentRange); }
     const stream = obj.stream as any;
     if (Buffer.isBuffer(stream)) { res.end(stream); return; }
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));

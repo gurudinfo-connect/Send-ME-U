@@ -152,13 +152,13 @@ export function verifySigned(key: string, exp: number, sig: string) {
   return good.length === sig.length && crypto.timingSafeEqual(Buffer.from(good), Buffer.from(sig));
 }
 
-export async function readObject(key: string): Promise<{ stream: NodeJS.ReadableStream | Buffer; size?: number; mime: string } | null> {
+export async function readObject(key: string, requestedRange?: string): Promise<{ stream: NodeJS.ReadableStream | Buffer; size?: number; mime: string; contentRange?: string } | null> {
   const mime = mimeFromKey(key);
   if (env.STORAGE_DRIVER === 's3') {
     const { GetObjectCommand } = await import('@aws-sdk/client-s3');
     try {
-      const r = await (await s3Client()).send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
-      return { stream: r.Body as NodeJS.ReadableStream, size: r.ContentLength, mime: r.ContentType || mime };
+      const r = await (await s3Client()).send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: key, ...(requestedRange ? { Range: requestedRange } : {}) }));
+      return { stream: r.Body as NodeJS.ReadableStream, size: r.ContentLength, mime: r.ContentType || mime, contentRange: r.ContentRange };
     } catch { return null; }
   }
   const file = path.join(root, key);

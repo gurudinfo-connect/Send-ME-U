@@ -310,11 +310,12 @@ export const api = {
   // follow requests I have received (server only: the demo has no incoming requests)
   followRequests: () => call(() => http.get('/follow-requests'), () => []),
   respondFollowRequest: (id, accept) => call(() => (accept ? http.post(`/follow-requests/${id}/accept`) : http.delete(`/follow-requests/${id}`)), () => ({ ok: true })),
-  createPost: async ({ file, caption = '', tags = [] }) => {
+  createPost: async ({ file, poster = null, caption = '', tags = [] }) => {
   if (!file) throw new Error('Choose an image or video');
 
   const data = new FormData();
   data.append('media', file);
+  if (poster) data.append('poster', poster);
   data.append('caption', caption);
 
   tags.slice(0, 10).forEach(id => {

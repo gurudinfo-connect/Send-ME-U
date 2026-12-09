@@ -164,6 +164,7 @@ model User {
   devices  Device[]
   otpCodes OtpCode[]
   legalAcceptances LegalAcceptance[]
+  supportTickets SupportTicket[]
 
   followers       Follow[]        @relation("followee")
   following       Follow[]        @relation("follower")
@@ -1387,4 +1388,20 @@ model LegalAcceptance {
   method String @db.VarChar(32)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, version])
+}
+
+// Requests created from Help & Feedback; only the author or authorized support staff may view them.
+model SupportTicket {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  category    String   @db.VarChar(32)
+  subject     String   @db.VarChar(120)
+  description String   @db.Text
+  status      String   @default("OPEN") @db.VarChar(24)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("support_tickets")
 }

@@ -57,9 +57,21 @@ export const env = parsed.data;
 export const isProd = env.NODE_ENV === 'production';
 export const isTest = env.NODE_ENV === 'test';
 if (isProd) {
+  const issues: string[] = [];
   if (/replace-with|change-me/i.test(env.JWT_ACCESS_SECRET) || env.EXPOSE_DEV_OTP) {
+    issues.push('Replace the example JWT secret and disable EXPOSE_DEV_OTP.');
+  }
+  // Never allow the local-development OTP pepper or default admin password in production.
+  // These defaults are retained above so existing local developer environments still work.
+  if (env.OTP_PEPPER === 'dev-otp-pepper' || env.OTP_PEPPER.length < 16) {
+    issues.push('Set OTP_PEPPER to a unique, random secret (at least 16 characters).');
+  }
+  if (env.ADMIN_PASSWORD === 'ChangeMe!12345' || env.ADMIN_PASSWORD.length < 12) {
+    issues.push('Set ADMIN_PASSWORD to a strong, unique value (at least 12 characters).');
+  }
+  if (issues.length) {
     // eslint-disable-next-line no-console
-    console.error('Refusing to start in production with the example JWT secret or EXPOSE_DEV_OTP enabled.');
+    console.error('Unsafe production configuration:\n' + issues.map(issue => ` - ${issue}`).join('\n'));
     process.exit(1);
   }
 }
