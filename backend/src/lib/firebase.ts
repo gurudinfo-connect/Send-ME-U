@@ -5,7 +5,7 @@ import {
 } from 'firebase-admin/app';
 
 import { getAuth } from 'firebase-admin/auth';
-import { env, isProd } from '../config/env';
+import { env } from '../config/env';
 
 export async function verifyFirebaseToken(token: string) {
   if (!env.FIREBASE_PROJECT_ID) {
@@ -19,8 +19,8 @@ export async function verifyFirebaseToken(token: string) {
     });
   }
 
-  // Local development: verify the token without an extra
-  // authenticated revocation check.
-  // Production: always check for revoked tokens.
-  return getAuth().verifyIdToken(token, isProd);
+  // Temporary testing configuration:
+  // Verify signature, expiry, audience and issuer.
+  // Does not check whether the token was revoked.
+  return getAuth().verifyIdToken(token, false);
 }
