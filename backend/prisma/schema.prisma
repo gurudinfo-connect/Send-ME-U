@@ -163,8 +163,6 @@ model User {
   sessions UserSession[]
   devices  Device[]
   otpCodes OtpCode[]
-  legalAcceptances LegalAcceptance[]
-  supportTickets SupportTicket[]
 
   followers       Follow[]        @relation("followee")
   following       Follow[]        @relation("follower")
@@ -539,7 +537,6 @@ model ConversationMember {
   lastReadAt     DateTime   @default(now())
   pinnedAt       DateTime?
   archivedAt     DateTime?
-  clearedAt      DateTime?  // chat deleted for this user; show again after a new message
   mutedUntil     DateTime?  // year 9999 = always
   favorite       Boolean    @default(false)
   wallpaper      String?
@@ -1377,31 +1374,4 @@ model ExternalIdentity {
   createdAt DateTime @default(now())
   @@unique([provider, subject])
   @@unique([userId, provider])
-}
-
-// Explicit per-user acceptance audit for the supplied terms draft.
-model LegalAcceptance {
-  id String @id @default(uuid()) @db.Uuid
-  userId String @db.Uuid
-  version String @db.VarChar(64)
-  acceptedAt DateTime @default(now())
-  method String @db.VarChar(32)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@index([userId, version])
-}
-
-// Requests created from Help & Feedback; only the author or authorized support staff may view them.
-model SupportTicket {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @db.Uuid
-  category    String   @db.VarChar(32)
-  subject     String   @db.VarChar(120)
-  description String   @db.Text
-  status      String   @default("OPEN") @db.VarChar(24)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@index([userId, createdAt])
-  @@index([status, createdAt])
-  @@map("support_tickets")
 }
