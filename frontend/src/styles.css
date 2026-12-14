@@ -1313,3 +1313,9 @@ ul { list-style: none; }
 .smu-support-ticket-head span { font-size:12px; font-weight:600; color:#3975ed; }
 .smu-support-ticket small { color:var(--muted,#8990a1); }
 @media(prefers-reduced-motion:reduce) { .smu-support-form *, .smu-support-ticket * { transition:none!important; } }
+
+/* Daily channel discovery and empty/error states */
+.channel-empty-state { padding:18px; margin:8px 14px; border:1px solid #e3e8f6; border-radius:16px; text-align:center; background:var(--card,#fff); }
+.channel-empty-state p { margin:0 0 12px; }
+.channel-empty-state button, .chclips-empty button { background:#195df3; color:white; border:0; padding:10px 14px; border-radius:20px; margin:4px; }
+.chreels-video { touch-action:pan-y; }

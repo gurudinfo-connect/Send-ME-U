@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Video, UploadCloud, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Pause, Send } from 'lucide-react';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
+import { clearAsyncCache } from '../components/ui';
 
 // A single active player: videos outside the viewport must never continue playing.
 export default function ChannelClips() {
@@ -19,6 +20,7 @@ export default function ChannelClips() {
   const [nextBefore, setNextBefore] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [active, setActive] = useState(null);
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
@@ -36,6 +38,7 @@ export default function ChannelClips() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [channels, feed] = await Promise.all([api.channels(), api.channelClips(id)]);
       const found = channels.find(c => String(c.id) === String(id));
@@ -48,7 +51,7 @@ export default function ChannelClips() {
       pausedManually.current = false;
       setPaused(false);
       feedRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-    } catch (e) { notify(errMsg(e)); }
+    } catch (e) { setLoadError(errMsg(e)); setClips([]); }
     finally { setLoading(false); }
   }, [id, notify]);
   useEffect(() => { load(); }, [load]);
@@ -147,6 +150,7 @@ export default function ChannelClips() {
     try {
       await api.uploadChannelClip(id, selected, { title, caption });
       setSelected(null); setTitle(''); setCaption('');
+      clearAsyncCache();
       await load();
       notify('Clip published');
     } catch (e) { notify(errMsg(e)); }
@@ -157,6 +161,7 @@ export default function ChannelClips() {
     setRemoving(clip.id);
     try {
       await api.deleteChannelClip(id, clip.id);
+      clearAsyncCache();
       setClips(items => items.filter(item => item.id !== clip.id));
       if (active === clip.id) setActive(clips.find(item => item.id !== clip.id)?.id || null);
       notify('Clip removed');
@@ -211,8 +216,9 @@ export default function ChannelClips() {
       <input ref={inputRef} type="file" accept="video/*" hidden onChange={onFile} />
       <main className="chreels-feed" ref={feedRef} aria-label="Channel reels">
         {loading && <div className="chclips-empty">Loading clips...</div>}
-        {!loading && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap Add Clip to share the first video.</p></div>}
-        {clips.map(clip => (
+        {!loading && loadError && <div className="chclips-empty" role="alert"><h3>Unable to load channel</h3><p>{loadError}</p><button type="button" onClick={load}>Retry</button></div>}
+        {!loading && !loadError && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap Add Clip to share the first video.</p></div>}
+        {!loadError && clips.map(clip => (
           <article className="chreels-item" data-clip-id={clip.id} key={clip.id} aria-label={`Clip by ${clip.author?.name || 'Member'}`}>
             <video
               className="chreels-video"
@@ -220,7 +226,7 @@ export default function ChannelClips() {
               src={clip.mediaUrl || undefined}
               poster={clip.thumbnailUrl || undefined}
               muted={muted}
-              loop playsInline autoPlay={clip.id === active}
+              loop playsInline autoPlay={clip.id === active} disablePictureInPicture
               preload={clip.id === active ? 'auto' : 'metadata'}
               onClick={togglePlayback}
               onPause={() => { if (clip.id === active && !commentClip && !menu && !selected) setPaused(true); }}

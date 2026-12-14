@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
+import InstallPrompt from './components/InstallPrompt';
 import './styles.css';
 import './design.css';
 import { useUI, applyTheme, applyA11y } from './store';
@@ -25,6 +26,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <App />
+      <InstallPrompt />
     </BrowserRouter>
   </React.StrictMode>,
 );

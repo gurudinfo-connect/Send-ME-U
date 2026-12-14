@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Phone, Video, Trash2, Check, CalendarClock, Megaphone } from 'lucide-react';
-import { AppHeader, Avatar, Button, TextField, Modal, Toggle, Empty, ErrorState, ListSkeleton, useAsync } from '../components/ui';
+import { AppHeader, Avatar, Button, TextField, Modal, Toggle, Empty, ErrorState, ListSkeleton, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
 
@@ -20,7 +20,7 @@ export function CreateChannel() {
     e.preventDefault();
     if (f.name.trim().length < 3) return setErr('Give your channel a name (at least 3 characters)');
     setBusy(true); setErr('');
-    try { await api.createChannel({ name: f.name.trim(), about: f.about.trim(), category: f.category, logo: f.logo, isPublic: f.isPublic, last: f.about.trim() || 'Channel created' }); notify('Channel created'); nav('/daily', { replace: true }); }
+    try { await api.createChannel({ name: f.name.trim(), about: f.about.trim(), category: f.category, logo: f.logo, isPublic: f.isPublic, last: f.about.trim() || 'Channel created' }); clearAsyncCache(); notify('Channel created'); nav('/daily', { replace: true }); }
     catch (e2) { setErr(errMsg(e2)); } finally { setBusy(false); }
   };
   return (

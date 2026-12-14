@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Eye, Camera, Pencil, ArrowRight, Image as Img, Link2, CircleHelp, Search } from 'lucide-react';
 import { BrandBar, DropMenu, PageTitle, ListSkeleton, ErrorState, useAsync } from '../components/ui';
@@ -6,7 +6,6 @@ import { api } from '../services/api';
 import { useUI } from '../store';
 import { StoryMedia } from '../stories/StoryMedia';
 import Channel3DIcon from '../components/Channel3DIcons';
-import { timeAgo } from '../profile/relations';
 
 const PV = { image: Img, link: Link2, poll: CircleHelp };
 
@@ -14,8 +13,6 @@ const PV = { image: Img, link: Link2, poll: CircleHelp };
 const FEATURED_CHANNELS = ['Daily Smiles', 'Hiring', 'Classical Dance', 'Singing'];
 const REMOVED_DEFAULTS = new Set(['Action', 'Drama', 'Direction']);
 const shownChannelName = (name) => name === 'Campus Hiring Alerts' ? 'Hiring' : name;
-// The API sends an ISO timestamp (lastPostAt); show it as "2d ago". Non-ISO demo strings are shown as they are.
-const channelTime = (t) => (t && /^\d{4}-\d{2}-\d{2}T/.test(String(t)) && !Number.isNaN(new Date(t).getTime())) ? timeAgo(t) : (t || '');
 
 
 // Daily tab — stories from your connections + channels you follow
@@ -25,6 +22,11 @@ export default function Daily() {
   const stories = useAsync(() => api.stories(), []);
   const channels = useAsync(() => api.channels(), []);
   const [menu, setMenu] = useState(false);
+  const [exploring, setExploring] = useState(false);
+  const [channelQuery, setChannelQuery] = useState('');
+  // Refresh on return from channel creation or upload; do not rely on the stale shared cache.
+  useEffect(() => { channels.reload(); }, []);
+
   const menuItems = [
     { key: 'channel', label: 'Create channel', onSelect: () => nav('/channels/new') },
     { key: 'status', label: 'Status privacy', onSelect: () => nav('/settings/status-privacy') },
@@ -41,6 +43,8 @@ export default function Daily() {
       const bi = FEATURED_CHANNELS.indexOf(shownChannelName(b.name));
       return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
     });
+
+  const displayedChannels = visibleChannels.filter((c) => !exploring || (c.name + ' ' + (c.about || '')).toLowerCase().includes(channelQuery.trim().toLowerCase()));
 
   return (
     <div className="screen">
@@ -85,11 +89,14 @@ export default function Daily() {
 
         <div className="sec-head">
           <div><h2>Channels</h2><p>Follow updates, news &amp; more</p></div>
-          <button className="pill-cta" onClick={() => notify('Channel directory is coming soon')}>Explore <ArrowRight size={17} /></button>
+          <button className="pill-cta" onClick={() => { setExploring((value) => !value); setChannelQuery(''); }} aria-expanded={exploring}>{exploring ? 'Close' : 'Explore'} <ArrowRight size={17} /></button>
         </div>
+        {exploring && <div style={{padding:'0 15px 12px'}}><label className="input" style={{display:'flex',gap:8,alignItems:'center'}}><Search size={18}/><input aria-label="Search channels" placeholder="Find a channel" value={channelQuery} onChange={e => setChannelQuery(e.target.value)}/></label></div>}
         {channels.loading && <div style={{ padding: '0 14px' }}><ListSkeleton n={3} /></div>}
         {channels.error && <ErrorState message={channels.error} onRetry={channels.reload} />}
-        {visibleChannels.map((c) => {
+        {!channels.loading && !channels.error && visibleChannels.length === 0 && <div className="channel-empty-state"><p>No channels are available yet.</p><button type="button" onClick={() => channels.reload()}>Refresh channels</button><button type="button" onClick={() => nav('/channels/new')}>Create channel</button></div>}
+        {!channels.loading && !channels.error && exploring && visibleChannels.length > 0 && displayedChannels.length === 0 && <p style={{padding:'0 18px'}}>No channels match your search.</p>}
+        {displayedChannels.map((c) => {
           const displayName = shownChannelName(c.name);
           const isFeatured = FEATURED_CHANNELS.includes(displayName);
           const I = PV[c.icon];
@@ -103,7 +110,7 @@ export default function Daily() {
                 <span className="nm" style={{ display: 'block' }}>{displayName}</span>
                 <span className="cpv">{I && <I size={16} />}{c.last}</span>
               </span>
-              <span className="rt"><span>{channelTime(c.time)}</span>{c.unread > 0 && <span className="ub">{c.unread}</span>}</span>
+              <span className="rt"><span>{c.time}</span>{c.unread > 0 && <span className="ub">{c.unread}</span>}</span>
             </button>
           );
         })}
