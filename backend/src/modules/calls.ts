@@ -295,7 +295,7 @@ async function evNotify(userId: string, actorId: string, title: string, eventId:
   await notify({ userId, actorId, type: 'EVENT', title, data: { eventId, kind } });
 }
 async function existingUsers(ids: string[], me: string) {
-  const uniq = [...new Set(ids.filter((x) => z.string().uuid().safeParse(x).success && x !== me))];
+  const uniq = [...new Set(ids.filter((x) => z.guid().safeParse(x).success && x !== me))];
   if (!uniq.length) return [];
   const blocked = new Set(await blockedIds(me));
   return (await prisma.user.findMany({ where: { id: { in: uniq }, status: 'ACTIVE' }, select: { id: true } })).map((u) => u.id).filter((id) => !blocked.has(id));

@@ -20,7 +20,7 @@ const password = z.string().min(8, 'At least 8 characters').max(128).refine((p) 
 const identifier = z.string().trim().min(3).max(120);
 // Keep this in sync with frontend/src/legal/termsContent.js.
 const TERMS_VERSION = '2026-11-23-draft';
-const consentFields = { termsAccepted: z.literal(true, { errorMap: () => ({ message: 'Please accept the Terms & Conditions' }) }), termsVersion: z.literal(TERMS_VERSION) };
+const consentFields = { termsAccepted: z.literal(true, { error: 'Please accept the Terms & Conditions' }), termsVersion: z.literal(TERMS_VERSION) };
 async function recordConsent(userId: string, method: string) {
   await prisma.legalAcceptance.create({ data: { userId, method, version: TERMS_VERSION } });
 }
@@ -416,7 +416,7 @@ authRouter.get('/sessions', requireAuth, wrap(async (req, res) => {
   const rows = await prisma.userSession.findMany({ where: { userId: req.user.id, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { lastActiveAt: 'desc' } });
   res.json(rows.map((s) => ({ id: s.id, deviceName: s.deviceName, platform: s.platform, userAgent: s.userAgent, ip: s.ip, createdAt: s.createdAt, lastActiveAt: s.lastActiveAt, current: s.id === req.user.sessionId })));
 }));
-authRouter.delete('/sessions/:id', requireAuth, validate({ params: z.object({ id: z.string().uuid() }) }), wrap(async (req, res) => {
+authRouter.delete('/sessions/:id', requireAuth, validate({ params: z.object({ id: z.guid() }) }), wrap(async (req, res) => {
   const s = await prisma.userSession.findFirst({ where: { id: req.params.id, userId: req.user.id }, select: { id: true } });
   if (!s) throw new HttpError(404, 'Session not found');
   await revokeSession(s.id);

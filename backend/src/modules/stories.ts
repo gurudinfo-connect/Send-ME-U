@@ -103,7 +103,7 @@ storiesRouter.get('/archive', wrap(async (req, res) => {
   res.json(rows.map(s => itemDto(s, req.user.id)));
 }));
 // ── drafts (before /:id) ──
-const draftPayload = z.object({ caption: z.string().max(500).optional(), type: z.enum(['photo', 'video', 'text']).optional(), text: z.string().max(700).optional(), bg: z.string().max(40).optional(), privacy: z.enum(['everyone', 'followers', 'selected', 'couple']).optional(), audienceIds: z.array(uuid).max(500).optional(), meta: z.record(z.any()).optional() }).passthrough();
+const draftPayload = z.object({ caption: z.string().max(500).optional(), type: z.enum(['photo', 'video', 'text']).optional(), text: z.string().max(700).optional(), bg: z.string().max(40).optional(), privacy: z.enum(['everyone', 'followers', 'selected', 'couple']).optional(), audienceIds: z.array(uuid).max(500).optional(), meta: z.record(z.string(), z.any()).optional() }).passthrough();
 const parseJson = (v: unknown) => { if (typeof v !== 'string') return v ?? {}; try { return JSON.parse(v); } catch { throw bad('Invalid editor data'); } };
 const draftDto = (d: any) => ({ id: d.id, media: toUrl(d.mediaUrl), payload: d.payload, updatedAt: d.updatedAt, createdAt: d.createdAt });
 storiesRouter.get('/drafts', wrap(async (req, res) => { res.json((await prisma.storyDraft.findMany({ where: { userId: req.user.id }, orderBy: { updatedAt: 'desc' }, take: 20 })).map(draftDto)); }));
@@ -153,7 +153,7 @@ const publishBody = z.object({
   privacy: z.enum(['everyone', 'followers', 'selected', 'couple']).optional(), audienceIds: z.any().optional(), excludedIds: z.any().optional(), mentionIds: z.any().optional(), meta: z.any().optional(), audioMeta: z.any().optional(),
   trimStart: z.coerce.number().min(0).max(3600).optional(), trimEnd: z.coerce.number().min(0).max(3600).optional(), draftId: uuid.optional(), audioUrl: z.string().max(500).optional(),
 });
-const uuidList = (v: unknown, max = 500): string[] => { const arr = typeof v === 'string' ? (parseJson(v) as any) : v; if (arr == null || arr === '') return []; if (!Array.isArray(arr)) throw bad('Invalid list'); return arr.map(String).filter((x) => z.string().uuid().safeParse(x).success).slice(0, max); };
+const uuidList = (v: unknown, max = 500): string[] => { const arr = typeof v === 'string' ? (parseJson(v) as any) : v; if (arr == null || arr === '') return []; if (!Array.isArray(arr)) throw bad('Invalid list'); return arr.map(String).filter((x) => z.guid().safeParse(x).success).slice(0, max); };
 storiesRouter.post('/', uploadLimiter, upload.fields([{ name: 'media', maxCount: 1 }, { name: 'file', maxCount: 1 }, { name: 'audio', maxCount: 1 }]), wrap(async (req, res) => {
   const b = publishBody.parse(req.body); const files = req.files as Record<string, Express.Multer.File[]> | undefined;
   const me = req.user.id;

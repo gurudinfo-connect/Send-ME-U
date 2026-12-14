@@ -1,4 +1,4 @@
-import { Router, Request } from 'express';
+﻿import { Router, Request } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { env } from '../config/env';
@@ -136,7 +136,8 @@ privateRouter.post('/lock', validate({ body: z.object({ conversationId: uuid }) 
 privateRouter.post('/remove', validate({ body: z.object({ conversationId: uuid }) }), wrap(async (req, res) => { await setLocked(req, req.body.conversationId, false); res.json({ locked: false }); }));
 privateRouter.get('/chats', wrap(async (req, res) => {
   if (!hasPrivateAccess(req)) throw new HttpError(423, 'Private Space is locked', 'locked');
-  const { listConversations } = await import('./chat');
+  const { listConversations } = await import('./chat.js');
   res.json(await listConversations(req.user.id, { onlyLocked: true }));
 }));
 void bad;
+

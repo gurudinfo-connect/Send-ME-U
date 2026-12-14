@@ -25,9 +25,9 @@ function allow(s: Socket, key: string, limit: number, windowMs: number) {
 type Ack = (r: { ok: boolean; error?: string; [k: string]: unknown }) => void;
 const ack = (cb: unknown): Ack => (typeof cb === 'function' ? (cb as Ack) : () => {});
 const fail = (cb: Ack, error: string) => cb({ ok: false, error });
-const idSchema = z.object({ conversationId: z.string().uuid(), privateToken: z.string().max(2000).optional() });
-const callIdSchema = z.object({ callId: z.string().uuid() });
-const signalSchema = z.object({ callId: z.string().uuid(), type: z.enum(['offer', 'answer', 'candidate', 'renegotiate', 'media']), data: z.unknown() });
+const idSchema = z.object({ conversationId: z.guid(), privateToken: z.string().max(2000).optional() });
+const callIdSchema = z.object({ callId: z.guid() });
+const signalSchema = z.object({ callId: z.guid(), type: z.enum(['offer', 'answer', 'candidate', 'renegotiate', 'media']), data: z.unknown() });
 
 export function initSockets(http: HttpServer) {
   const io = new Server(http, {
@@ -104,7 +104,7 @@ export function initSockets(http: HttpServer) {
     // ── presence: respects the other person's "show online status" setting
     socket.on('presence:get', async (raw: unknown, cb?: unknown) => {
       const a = ack(cb);
-      const p = z.object({ userIds: z.array(z.string().uuid()).max(100) }).safeParse(raw); if (!p.success) return fail(a, 'Invalid request');
+      const p = z.object({ userIds: z.array(z.guid()).max(100) }).safeParse(raw); if (!p.success) return fail(a, 'Invalid request');
       if (!allow(socket, 'presence', 20, 60_000)) return fail(a, 'Slow down');
       const hidden = new Set((await prisma.userSettings.findMany({ where: { userId: { in: p.data.userIds }, showOnlineStatus: false }, select: { userId: true } })).map((x) => x.userId));
       const blocks = await prisma.blockedUser.findMany({ where: { OR: [{ blockerId: user.id, blockedId: { in: p.data.userIds } }, { blockedId: user.id, blockerId: { in: p.data.userIds } }] }, select: { blockerId: true, blockedId: true } });

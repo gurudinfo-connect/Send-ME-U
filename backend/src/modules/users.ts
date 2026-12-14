@@ -398,7 +398,7 @@ socialRouter.post('/posts', uploadLimiter, upload.fields([{ name: 'media', maxCo
   let poster = saved.thumbKey;
   if (saved.kind === 'video' && files.poster?.[0]) poster = (await saveUpload(files.poster[0], { folder: 'posts', accept: ['image'], maxDim: 1080 })).key;
   const caption = String(req.body.caption || '').slice(0, 2200);
-  const tagIds: string[] = [].concat(req.body.tags || []).map(String).filter((t) => z.string().uuid().safeParse(t).success && t !== req.user.id).slice(0, 10);
+  const tagIds: string[] = [].concat(req.body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== req.user.id).slice(0, 10);
   const post = await prisma.post.create({ data: { userId: req.user.id, mediaType: saved.kind === 'video' ? 'video' : 'image', mediaUrl: saved.key, posterUrl: poster, durationS: Number(req.body.durationS) || null, caption, tags: { create: tagIds.map((userId) => ({ userId })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
   res.status(201).json(postDto(post, req.user.id, {}));
 }));

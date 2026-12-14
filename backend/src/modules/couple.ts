@@ -1,4 +1,4 @@
-import { NextFunction, Request, Response, Router } from 'express';
+﻿import { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma, Prisma, Tx } from '../lib/db';
 import { HttpError, bad, conflict, forbidden, notFound } from '../lib/errors';
@@ -58,7 +58,7 @@ export function nextAnnual(d: Date, from = new Date()) {
 coupleRouter.get('/', wrap(async (req, res) => { res.json(await coupleView(req.user.id)); }));
 coupleRouter.get('/profile', wrap(async (req, res) => { res.json(await coupleView(req.user.id)); })); // spec alias
 
-// ── invitations ──
+// â”€â”€ invitations â”€â”€
 const pairLock = (tx: Tx, a: string, b: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${[a, b].sort().join('|')}, 0)), pg_advisory_xact_lock(hashtextextended(${'couple-user:' + a}, 0)), pg_advisory_xact_lock(hashtextextended(${'couple-user:' + b}, 0))`;
 coupleRouter.post('/invite', validate({ body: z.object({ userId: uuid.optional(), handle: z.string().max(40).optional(), email: z.string().email().optional(), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), anniversary: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }) }), wrap(async (req, res) => {
   const me = req.user.id; const b = req.body;
@@ -77,7 +77,7 @@ coupleRouter.post('/invite', validate({ body: z.object({ userId: uuid.optional()
     return tx.coupleConnection.create({ data: { inviterId: me, inviteeId: target.id, startDate: toDate(b.startDate), anniversary: toDate(b.anniversary) } });
   });
   const inviter = await prisma.user.findUniqueOrThrow({ where: { id: me } });
-  await notify({ userId: target.id, actorId: me, type: 'COUPLE_INVITE', title: 'Couple invitation 💞', body: `${inviter.fullName} invited you to connect as a couple`, data: { inviteId: invite.id } });
+  await notify({ userId: target.id, actorId: me, type: 'COUPLE_INVITE', title: 'Couple invitation ðŸ’ž', body: `${inviter.fullName} invited you to connect as a couple`, data: { inviteId: invite.id } });
   emitToUsers([me, target.id], 'couple:updated', { id: invite.id });
   res.status(201).json({ sent: true, id: invite.id });
 }));
@@ -108,7 +108,7 @@ const decide = (accept: boolean) => wrap(async (req, res) => {
     return tx.coupleConnection.update({ where: { id: invite.id }, data: { status: 'ACTIVE', respondedAt: new Date(), startDate: invite.startDate ?? new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`), conversationId: conv.id } });
   });
   const mine = await prisma.user.findUniqueOrThrow({ where: { id: me } });
-  await notify({ userId: invite.inviterId, actorId: me, type: 'COUPLE_UPDATE', title: 'You’re connected 💞', body: `${mine.fullName} accepted your invitation`, data: { coupleId: couple.id, conversationId: couple.conversationId } });
+  await notify({ userId: invite.inviterId, actorId: me, type: 'COUPLE_UPDATE', title: 'Youâ€™re connected ðŸ’ž', body: `${mine.fullName} accepted your invitation`, data: { coupleId: couple.id, conversationId: couple.conversationId } });
   emitToUsers([me, invite.inviterId], 'couple:updated', { id: couple.id });
   res.json({ ok: true, status: 'active', couple: await coupleView(me) });
 });
@@ -147,16 +147,16 @@ coupleRouter.put('/', needCouple, validate({ body: z.object({ coupleName: z.stri
   res.json(await coupleView(req.user.id));
 }));
 
-// ── love notes: a message of type LOVE_NOTE in the couple chat ──
+// â”€â”€ love notes: a message of type LOVE_NOTE in the couple chat â”€â”€
 coupleRouter.post('/love-note', needCouple, validate({ body: z.object({ text: z.string().trim().min(1).max(1000) }) }), wrap(async (req, res) => {
   if (!req.couple.conversationId) throw bad('No couple chat found');
   const r = await sendMessage({ conversationId: req.couple.conversationId, senderId: req.user.id, type: 'LOVE_NOTE', text: req.body.text });
-  const { emitToUser } = await import('../lib/realtime');
+  const { emitToUser } = await import('../lib/realtime.js');
   for (const uid of r.memberIds) emitToUser(uid, 'message:new', messageDto(r.message, uid, r.memberIds));
   res.status(201).json(messageDto(r.message, req.user.id, r.memberIds));
 }));
 
-// ── journal & bucket list ──
+// â”€â”€ journal & bucket list â”€â”€
 coupleRouter.get('/journal', needCouple, wrap(async (req, res) => {
   const rows = await prisma.coupleJournal.findMany({ where: { coupleId: req.couple.id }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 200 });
   res.json(rows.map((j) => ({ id: j.id, title: j.title, body: j.body, text: j.body, date: fmtDate(j.date), mine: j.authorId === req.user.id })));
@@ -183,7 +183,7 @@ coupleRouter.patch('/goals/:id/toggle', needCouple, validate({ params: idParam }
 }));
 coupleRouter.delete('/goals/:id', needCouple, validate({ params: idParam }), wrap(async (req, res) => { await prisma.coupleGoal.deleteMany({ where: { id: req.params.id, coupleId: req.couple.id } }); res.json({ ok: true }); }));
 
-// ── appointments (booking rules shared with the client; DB exclusion constraints are the last line of defence) ──
+// â”€â”€ appointments (booking rules shared with the client; DB exclusion constraints are the last line of defence) â”€â”€
 const clean = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max);
 const apptDto = (a: any) => ({ id: a.id, couple_id: a.coupleId, created_by: a.createdById, title: a.title, location: a.location, start_time: a.startTime.toISOString(), end_time: a.endTime.toISOString(), notes: a.notes, visibility: a.visibility, status: a.status, rev: a.rev, created_at: a.createdAt.toISOString(), updated_at: a.updatedAt.toISOString() });
 const availDto = (b: any) => ({ id: b.id, user_id: b.userId, couple_id: b.coupleId, start_time: b.startTime.toISOString(), end_time: b.endTime.toISOString(), availability_type: b.type });
@@ -275,7 +275,7 @@ coupleRouter.delete('/appointments/:id', needCouple, validate({ params: idParam 
   res.json({ ok: true });
 }));
 
-// ── availability (own blocks only) + mutual free slots ──
+// â”€â”€ availability (own blocks only) + mutual free slots â”€â”€
 const blockBody = (b: any) => {
   if (!['busy', 'available'].includes(b.availability_type)) throw new HttpError(400, 'Choose busy or available', 'bad_type');
   const v = validateRange(b.start_time, b.end_time, { maxHours: 24 });
@@ -312,7 +312,7 @@ coupleRouter.get('/slots', needCouple, wrap(async (req, res) => {
   res.json(mutualAvailability({ from: +from, to: +to, slotMinutes: Number(req.query.minutes) || 30, notBefore: req.query.notBefore ? ms(String(req.query.notBefore)) : null, me: side(req.couple.me), partner: side(req.couple.partner) })); // free/busy shape only, never titles
 }));
 
-// ── live location (consent-based, expiring, latest position only) ──
+// â”€â”€ live location (consent-based, expiring, latest position only) â”€â”€
 const sessDto = (s: any) => s && ({ id: s.id, user_id: s.userId, couple_id: s.coupleId, is_active: s.isActive, expires_at: s.expiresAt?.toISOString() ?? null, started_at: s.startedAt.toISOString(), stopped_at: s.stoppedAt?.toISOString() ?? null });
 const locDto = (l: any) => l && ({ user_id: l.userId, couple_id: l.coupleId, latitude: l.latitude, longitude: l.longitude, accuracy: l.accuracy, updated_at: l.updatedAt.toISOString() });
 const activeSession = (userId: string) => prisma.locationSession.findFirst({ where: { userId, isActive: true } });
@@ -359,14 +359,15 @@ coupleRouter.post('/location/request', needCouple, wrap(async (req, res) => {
   res.json({ sent: true });
 }));
 
-// ── shared calendar (spec: GET/POST /couple/calendar) — same data as /events ──
+// â”€â”€ shared calendar (spec: GET/POST /couple/calendar) â€” same data as /events â”€â”€
 coupleRouter.get('/calendar', needCouple, wrap(async (req, res) => {
-  const { listEvents } = await import('./misc');
+  const { listEvents } = await import('./misc.js');
   res.json(await listEvents(req.user.id));
 }));
 coupleRouter.post('/calendar', needCouple, wrap(async (req, res) => {
-  const { createEvent } = await import('./misc');
+  const { createEvent } = await import('./misc.js');
   res.status(201).json(await createEvent(req.user.id, { ...req.body, shared: true }));
 }));
 
 void forbidden; void blockedIds; void Prisma;
+

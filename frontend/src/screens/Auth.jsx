@@ -21,7 +21,7 @@ const idRule = z.string().min(1, 'Email or phone is required').refine((v) => /^\
 const pwRule = z.string().min(8, 'At least 8 characters');
 
 const loginSchema = z.object({ identifier: idRule, password: z.string().min(1, 'Password is required'), remember: z.boolean().optional() });
-const signupSchema = z.object({ name: z.string().min(2, 'Enter your full name'), identifier: idRule, password: pwRule, confirm: z.string(), terms: z.literal(true, { errorMap: () => ({ message: 'Please accept the Terms & Conditions and Privacy Policy' }) }) })
+const signupSchema = z.object({ name: z.string().min(2, 'Enter your full name'), identifier: idRule, password: pwRule, confirm: z.string(), terms: z.literal(true, { error: 'Please accept the Terms & Conditions and Privacy Policy' }) })
   .refine((d) => d.password === d.confirm, { path: ['confirm'], message: 'Passwords do not match' });
 
 const SocialRow = ({ termsAccepted }) => {

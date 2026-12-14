@@ -426,7 +426,7 @@ chatRouter.post('/:id/messages', sendLimiter, validate({ params: idParam, body: 
 }));
 
 chatRouter.post('/:id/media', uploadLimiter, sendLimiter, upload.single('file'), wrap(async (req, res) => {
-  const id = req.params.id; z.string().uuid().parse(id);
+  const id = req.params.id; z.guid().parse(id);
   await requireMember(req.user.id, id); await assertConversationAccessible(req, id);
   if (!req.file) throw bad('Choose a file to send');
   const hint = String(req.body.type || '');

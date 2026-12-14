@@ -23,7 +23,7 @@ export const validate = (spec: { body?: ZodTypeAny; query?: ZodTypeAny; params?:
 };
 export const q = <T = any>(req: Request): T => (req as any).validQuery as T;
 
-export const uuid = z.string().uuid('must be a valid id');
+export const uuid = z.guid('must be a valid id');
 export const idParam = z.object({ id: uuid });
 export const page = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
