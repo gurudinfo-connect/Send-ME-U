@@ -441,6 +441,8 @@ model Post {
   durationS  Int?
   caption    String    @default("")
   deletedAt  DateTime?
+  archivedAt DateTime?  // owner archived it: hidden from everyone else and from their own grid, listed in their Archive tab
+  lockedAt   DateTime?  // owner locked it: stays on their own profile with a lock badge, invisible to everyone else
   createdAt  DateTime  @default(now())
 
   user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)

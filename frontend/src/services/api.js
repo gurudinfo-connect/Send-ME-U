@@ -382,6 +382,13 @@ export const api = {
   unlikePost: (id) => call(() => http.delete(`/posts/${id}/like`), () => { const p = findPost(id); postState.liked[id] = false; keepPosts(); return { liked: false, likes: postView(p).likes }; }),
   savePost: (id) => call(() => http.post(`/posts/${id}/save`), () => { findPost(id); postState.saved[id] = true; keepPosts(); return { saved: true }; }),
   unsavePost: (id) => call(() => http.delete(`/posts/${id}/save`), () => { findPost(id); delete postState.saved[id]; keepPosts(); return { saved: false }; }),
+  // manage my own post / reel (owner only) + report someone else's
+  deletePost: (id) => call(() => http.delete(`/posts/${id}`), () => ({ ok: true })),
+  archivePost: (id) => call(() => http.post(`/posts/${id}/archive`), () => ({ ok: true, archived: true })),
+  unarchivePost: (id) => call(() => http.delete(`/posts/${id}/archive`), () => ({ ok: true, archived: false })),
+  lockPost: (id) => call(() => http.post(`/posts/${id}/lock`), () => ({ ok: true, locked: true })),
+  unlockPost: (id) => call(() => http.delete(`/posts/${id}/lock`), () => ({ ok: true, locked: false })),
+  reportPost: (id, reason, details = '') => call(() => http.post('/reports', { targetType: 'post', targetId: id, reason, details }), () => ({ ok: true })),
   postComments: (id) => call(() => http.get(`/posts/${id}/comments`), () => {
     const p = findPost(id);
     return [...p.comments, ...(postState.comments[id] || [])].sort((a, b) => new Date(a.at) - new Date(b.at));

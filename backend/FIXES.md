@@ -19,3 +19,9 @@
 - New setting `MAX_VIDEO_UPLOAD_MB` (default **200**). Video routes (channel clips, stories, posts, chat media, memories) use it; photos and avatars still use `MAX_UPLOAD_MB` (50). The "too large" message now states both limits.
 - Video compression may run up to 7 minutes before falling back to storing the original.
 - If you run behind nginx / a load balancer, raise its body limit as well, e.g. nginx `client_max_body_size 250m;` and a long `proxy_read_timeout`, otherwise it rejects big uploads before they reach the app.
+
+## Post / reel management (this build)
+* New columns `posts.archivedAt` and `posts.lockedAt` (migration `20261215000000_post_archive_lock`, applied by `prisma migrate deploy` on deploy).
+* `POST|DELETE /posts/:id/archive`, `POST|DELETE /posts/:id/lock` (owner only). `DELETE /posts/:id` now also deletes the files from storage. Report uses the existing `POST /reports` with `targetType: "post"`.
+* Archived and locked posts are hidden from everyone but the owner (profile grid, tagged tab, activity feed, likes/comments/save, counts). `GET /users/me/posts?tab=archived` lists my archive.
+* **Photos/reels that show as broken are files that were wiped by a redeploy** (`STORAGE_DRIVER=local` on Render). Set `STORAGE_DRIVER=s3` + `S3_*` (Cloudflare R2 / AWS S3 / Backblaze B2) or mount a persistent disk at `UPLOAD_DIR`. Files already wiped cannot be recovered; delete those posts and upload again.

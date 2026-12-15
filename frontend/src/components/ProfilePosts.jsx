@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Camera, Video, Images, Clapperboard, Tag, X } from 'lucide-react';
+import { Plus, Camera, Video, Images, Clapperboard, Tag, X, Archive } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { useAuth, useUI } from '../store';
 import { api, errMsg } from '../services/api';
@@ -10,7 +10,8 @@ import { clearAsyncCache } from './ui';
 const TABS = [
   ['posts', 'Posts', Images],
   ['reels', 'Reels', Clapperboard],
-  ['tagged', 'Tagged', Tag]
+  ['tagged', 'Tagged', Tag],
+  ['archived', 'Archive', Archive]
 ];
 
 export default function ProfilePosts() {
@@ -321,6 +322,12 @@ export default function ProfilePosts() {
     }
   };
 
+  // deleted, archived or restored: it leaves the list I am looking at
+  const removePost = gone => {
+    clearAsyncCache();
+    setItems(old => old.filter(p => p.id !== gone.id));
+  };
+
   const updateViewedPost = updated => {
     setItems(old => old.map(p =>
       p.id === updated.id ? { ...p, ...updated } : p
@@ -368,7 +375,9 @@ export default function ProfilePosts() {
               ? 'No posts yet'
               : tab === 'reels'
                 ? 'No reels yet'
-                : 'Posts you are tagged in will appear here'}
+                : tab === 'archived'
+                  ? 'Posts and reels you archive are kept here. Only you can see them.'
+                  : 'Posts you are tagged in will appear here'}
           </p>
         )}
       </div>
@@ -379,6 +388,7 @@ export default function ProfilePosts() {
           reels={items.filter(p => p.type === 'video')}
           onClose={() => setViewing(null)}
           onChange={updateViewedPost}
+          onRemove={removePost}
           onOpenOwner={() => setViewing(null)}
         />
       )}

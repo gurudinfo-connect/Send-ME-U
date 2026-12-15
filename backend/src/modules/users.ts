@@ -23,7 +23,7 @@ const mmss = (s?: number | null) => (s == null ? null : `${Math.floor(s / 60)}:$
 async function myDto(userId: string) {
   const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: userInclude });
   const [posts, friends, albums, couple] = await Promise.all([
-    prisma.post.count({ where: { userId, deletedAt: null } }),
+    prisma.post.count({ where: { userId, deletedAt: null, archivedAt: null } }),
     prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM follows a JOIN follows b ON a."followerId" = b."followeeId" AND a."followeeId" = b."followerId" WHERE a."followerId" = ${userId}::uuid`,
     prisma.coupleMemory.groupBy({ by: ['album'], where: { ownerId: userId, deletedAt: null } }),
     prisma.coupleConnection.findFirst({ where: { status: 'ACTIVE', OR: [{ inviterId: userId }, { inviteeId: userId }] }, select: { inviterId: true, inviteeId: true } }),
@@ -232,7 +232,7 @@ const profileOf = wrap(async (req, res) => {
   const iBlocked = await prisma.blockedUser.findUnique({ where: { blockerId_blockedId: { blockerId: me, blockedId: id } } });
   if (iBlocked) return res.json({ id: target.id, name: target.fullName, handle: `@${target.username}`, avatar: toAvatarUrl(target.profile?.avatarUrl), blocked: true });
   const [row] = await personRows(me, [target]);
-  const posts = await prisma.post.count({ where: { userId: id, deletedAt: null } });
+  const posts = await prisma.post.count({ where: { userId: id, deletedAt: null, archivedAt: null, lockedAt: null } });
   const p = target.profile;
   res.json({ ...row, posts, title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
 });
@@ -241,12 +241,13 @@ usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 // ── posts on a profile ──
 export const postDto = (p: any, me: string, extra: { liked?: boolean; saved?: boolean }) => ({
   id: p.id, userId: p.userId, type: p.mediaType, src: toUrl(p.mediaUrl), poster: toUrl(p.posterUrl || (p.mediaType === 'image' ? p.mediaUrl : null)),
-  video: p.mediaType === 'video' ? toUrl(p.mediaUrl) : undefined, duration: mmss(p.durationS), caption: p.caption, createdAt: p.createdAt,
+  video: p.mediaType === 'video' ? toUrl(p.mediaUrl) : undefined, duration: mmss(p.durationS), caption: p.caption, createdAt: p.createdAt, archived: !!p.archivedAt, locked: !!p.lockedAt,
   likes: p._count?.likes ?? 0, liked: !!extra.liked, saved: !!extra.saved, comments: p._count?.comments ?? 0,
   owner: card(p.user),
 });
 async function postsFor(me: string, where: Prisma.PostWhereInput, take = 60) {
-  const posts = await prisma.post.findMany({ where: { deletedAt: null, ...where }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } }, orderBy: { createdAt: 'desc' }, take });
+  // what other people may see: not archived, not locked (the owner still sees their own locked posts)
+  const posts = await prisma.post.findMany({ where: { deletedAt: null, archivedAt: null, OR: [{ lockedAt: null }, { userId: me }], ...where }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } }, orderBy: { createdAt: 'desc' }, take });
   const ids = posts.map((p) => p.id);
   const [likes, saves] = await Promise.all([
     prisma.postLike.findMany({ where: { userId: me, postId: { in: ids } }, select: { postId: true } }),
@@ -255,13 +256,15 @@ async function postsFor(me: string, where: Prisma.PostWhereInput, take = 60) {
   const L = new Set(likes.map((l) => l.postId)); const S = new Set(saves.map((s) => s.postId));
   return posts.map((p) => postDto(p, me, { liked: L.has(p.id), saved: S.has(p.id) }));
 }
-usersRouter.get('/:id/posts', validate({ params: idParam, query: z.object({ tab: z.enum(['posts', 'reels', 'tagged']).default('posts') }) }), wrap(async (req, res) => {
+usersRouter.get('/:id/posts', validate({ params: idParam, query: z.object({ tab: z.enum(['posts', 'reels', 'tagged', 'archived']).default('posts') }) }), wrap(async (req, res) => {
   const id = req.params.id; const me = req.user.id; const tab = q<{ tab: string }>(req).tab;
+  if (tab === 'archived' && id !== me) throw new HttpError(403, 'Only you can see your archive');
   const target = id === me ? await prisma.user.findUniqueOrThrow({ where: { id } }) : await visibleTarget(me, id);
   if (!(await canViewContent(me, target))) return res.json({ locked: true, items: [] });
   const hidden = await blockedIds(me);
   const where: Prisma.PostWhereInput = tab === 'tagged'
     ? { tags: { some: { userId: id } }, userId: { notIn: [...hidden] }, user: { OR: [{ isPrivate: false }, { followers: { some: { followerId: me } } }, { id: me }] } }
+    : tab === 'archived' ? { userId: me, archivedAt: { not: null } }
     : { userId: id, mediaType: tab === 'reels' ? 'video' : 'image' };
   res.json({ locked: false, items: await postsFor(me, where) });
 }));
@@ -386,6 +389,7 @@ const postVisible = async (me: string, postId: string) => {
   const p = await prisma.post.findFirst({ where: { id: postId, deletedAt: null }, include: { user: true } });
   if (!p || p.user.status !== 'ACTIVE') throw notFound('This post is no longer available');
   if (p.userId !== me) {
+    if (p.archivedAt || p.lockedAt) throw notFound('This post is no longer available');
     if (await isBlockedBetween(me, p.userId)) throw notFound('This post isn’t available');
     if (!(await canViewContent(me, p.user))) throw new HttpError(403, 'This account is private');
   }
@@ -402,11 +406,25 @@ socialRouter.post('/posts', uploadLimiter, uploadVideo.fields([{ name: 'media', 
   const post = await prisma.post.create({ data: { userId: req.user.id, mediaType: saved.kind === 'video' ? 'video' : 'image', mediaUrl: saved.key, posterUrl: poster, durationS: Number(req.body.durationS) || null, caption, tags: { create: tagIds.map((userId) => ({ userId })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
   res.status(201).json(postDto(post, req.user.id, {}));
 }));
+// Delete = gone for good: the row is soft-deleted AND the photo/video/poster files are removed from storage.
 socialRouter.delete('/posts/:id', validate({ params: idParam }), wrap(async (req, res) => {
-  const r = await prisma.post.updateMany({ where: { id: req.params.id, userId: req.user.id, deletedAt: null }, data: { deletedAt: new Date() } });
-  if (!r.count) throw notFound('Post not found');
+  const p = await prisma.post.findFirst({ where: { id: req.params.id, userId: req.user.id, deletedAt: null }, select: { id: true, mediaUrl: true, posterUrl: true } });
+  if (!p) throw notFound('Post not found');
+  await prisma.post.update({ where: { id: p.id }, data: { deletedAt: new Date() } });
+  await removeObject(p.mediaUrl); await removeObject(p.posterUrl);
   res.json({ ok: true });
 }));
+// Archive / lock (and their undo). Owner only.
+const flagPost = (field: 'archivedAt' | 'lockedAt', on: boolean) => wrap(async (req, res) => {
+  const p = await prisma.post.findFirst({ where: { id: req.params.id, userId: req.user.id, deletedAt: null }, select: { id: true } });
+  if (!p) throw notFound('Post not found');
+  await prisma.post.update({ where: { id: p.id }, data: { [field]: on ? new Date() : null } });
+  res.json({ ok: true, [field === 'archivedAt' ? 'archived' : 'locked']: on });
+});
+socialRouter.post('/posts/:id/archive', validate({ params: idParam }), flagPost('archivedAt', true));
+socialRouter.delete('/posts/:id/archive', validate({ params: idParam }), flagPost('archivedAt', false));
+socialRouter.post('/posts/:id/lock', validate({ params: idParam }), flagPost('lockedAt', true));
+socialRouter.delete('/posts/:id/lock', validate({ params: idParam }), flagPost('lockedAt', false));
 const likeCount = (postId: string) => prisma.postLike.count({ where: { postId } });
 socialRouter.post('/posts/:id/like', validate({ params: idParam }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);

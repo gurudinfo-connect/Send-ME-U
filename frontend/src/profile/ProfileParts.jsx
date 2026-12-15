@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BadgeCheck, Bookmark, Check, Heart, MessageCircle, Play, Pause, Send, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, Bookmark, Check, Flag, Heart, ImageOff, Lock, MessageCircle, MoreVertical, Play, Pause, Send, Trash2, Unlock, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 import { Empty, ErrorState, ListSkeleton, Modal, clearAsyncCache, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
-import { useUI } from '../store';
+import { useAuth, useUI } from '../store';
 import { followAction, fmtCount, timeAgo } from './relations';
 import { postLink, shareLink } from './actions';
 
@@ -61,8 +61,9 @@ export function PostGrid({ items, onOpen }) {
           aria-label={`${p.type === 'video' ? 'Video' : 'Photo'} by ${p.owner.name}: ${p.caption || 'no caption'}`}>
           {p.type === 'video' ? (
             p.poster ? <img src={p.poster} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; const v = e.currentTarget.nextElementSibling; if (v?.tagName === 'VIDEO') v.style.display = 'block'; }} /> : null
-          ) : <img src={p.src} alt="" loading="lazy" />}
+          ) : <img src={p.src} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement?.classList.add('broken'); }} />}
           {p.type === 'video' && <video className="pf-reel-thumb-video" src={p.video || p.src || undefined} muted playsInline preload="metadata" aria-hidden="true" style={p.poster ? { display: 'none' } : undefined} />}
+          {p.locked && <span className="pf-lock" aria-label="Locked: only you can see this"><Lock size={13} /></span>}
           {p.type === 'video' && <span className="pf-badge"><Play size={13} fill="currentColor" />{p.duration}</span>}
           <span className="pf-hover"><i><Heart size={15} fill="currentColor" />{fmtCount(p.likes)}</i><i><MessageCircle size={15} fill="currentColor" />{fmtCount(p.comments)}</i></span>
         </button>
@@ -72,9 +73,92 @@ export function PostGrid({ items, onOpen }) {
 }
 
 
-// ---- Instagram-style profile reels. Swipe the viewer (not the whole profile). -----------------------
-function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner }) {
+// ---- 3-dot menu: Delete / Archive / Lock for my own posts & reels, Report for everyone else's ----------------------------
+const REPORT_REASONS = ['Spam', 'Nudity or sexual content', 'Hate or harassment', 'Violence or dangerous acts', 'False information', 'Scam or fraud', 'Something else'];
+
+export function PostMenu({ post, onClose, onChanged, onRemoved }) {
+  const me = useAuth(s => s.user);
   const notify = useUI(s => s.notify);
+  const [view, setView] = useState('menu'); // menu | delete | report
+  const [busy, setBusy] = useState(false);
+  const mine = !!me && post.userId === me.id;
+  const what = post.type === 'video' ? 'reel' : 'post';
+  const run = async (fn, done) => {
+    if (busy) return;
+    setBusy(true);
+    try { await fn(); clearAsyncCache(); done?.(); }
+    catch (e) { notify(errMsg(e)); }
+    finally { setBusy(false); }
+  };
+  const archive = () => run(() => (post.archived ? api.unarchivePost(post.id) : api.archivePost(post.id)), () => {
+    notify(post.archived ? `Restored to your profile` : `Moved to Archive. Only you can see it.`);
+    onRemoved?.(post); // leaves the current list (profile grid <-> archive tab)
+  });
+  const lock = () => run(() => (post.locked ? api.unlockPost(post.id) : api.lockPost(post.id)), () => {
+    notify(post.locked ? `Unlocked. Everyone who could see your profile can see this ${what} again.` : `Locked. Only you can see this ${what}.`);
+    onChanged?.({ id: post.id, locked: !post.locked });
+    onClose();
+  });
+  const remove = () => run(() => api.deletePost(post.id), () => { notify(`${what === 'reel' ? 'Reel' : 'Post'} deleted`); onRemoved?.(post); });
+  const report = reason => run(() => api.reportPost(post.id, reason), () => { notify('Thanks. We will review this and take action if it breaks the rules.'); onClose(); });
+
+  return (
+    <div className="pm-overlay" onClick={onClose}>
+      <div className="pm-sheet" role="dialog" aria-modal="true" aria-label={`${what} options`} onClick={e => e.stopPropagation()}>
+        <div className="pm-grab" />
+        {view === 'menu' && mine && (
+          <>
+            <button className="pm-row" disabled={busy} onClick={archive}>
+              {post.archived ? <ArchiveRestore size={22} /> : <Archive size={22} />}
+              <span><b>{post.archived ? 'Unarchive' : 'Archive'}</b><small>{post.archived ? `Put this ${what} back on your profile` : `Hide it from your profile. Only you can see it in Archive`}</small></span>
+            </button>
+            <button className="pm-row" disabled={busy} onClick={lock}>
+              {post.locked ? <Unlock size={22} /> : <Lock size={22} />}
+              <span><b>{post.locked ? 'Unlock' : 'Lock'}</b><small>{post.locked ? `Let people see this ${what} again` : `Stays on your profile, but only you can see it`}</small></span>
+            </button>
+            <button className="pm-row danger" disabled={busy} onClick={() => setView('delete')}>
+              <Trash2 size={22} />
+              <span><b>Delete</b><small>Remove this {what} permanently</small></span>
+            </button>
+          </>
+        )}
+        {view === 'menu' && !mine && (
+          <button className="pm-row danger" onClick={() => setView('report')}>
+            <Flag size={22} />
+            <span><b>Report</b><small>Tell us what is wrong with this {what}</small></span>
+          </button>
+        )}
+        {view === 'delete' && (
+          <div className="pm-confirm">
+            <h3>Delete this {what}?</h3>
+            <p>It will be removed for good, along with its likes and comments. This cannot be undone. Want to keep it? Archive it instead.</p>
+            <div className="pm-confirm-btns">
+              <button disabled={busy} onClick={() => setView('menu')}>Cancel</button>
+              <button className="danger" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Delete'}</button>
+            </div>
+          </div>
+        )}
+        {view === 'report' && (
+          <div className="pm-confirm">
+            <h3>Why are you reporting this {what}?</h3>
+            <div className="pm-reasons">
+              {REPORT_REASONS.map(r => <button key={r} className="pm-row" disabled={busy} onClick={() => report(r)}><span><b>{r}</b></span></button>)}
+            </div>
+          </div>
+        )}
+        {view === 'menu' && <button className="pm-cancel" onClick={onClose}>Cancel</button>}
+      </div>
+    </div>
+  );
+}
+
+const lostHint = (mine, what) => mine ? `It may have been lost when the server restarted. Tap ⋮ and choose Delete to remove this ${what}.` : '';
+
+// ---- Instagram-style profile reels. Swipe the viewer (not the whole profile). -----------------------
+function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove }) {
+  const notify = useUI(s => s.notify);
+  const me = useAuth(s => s.user);
+  const [menuOpen, setMenuOpen] = useState(false);
   const list = reels?.length ? reels : [initial];
   const [index, setIndex] = useState(() => Math.max(0, list.findIndex(p => p.id === initial.id)));
   const [patches, setPatches] = useState({});
@@ -180,6 +264,7 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner }) {
         <button type="button" aria-label="Back" onClick={onClose}><ArrowLeft size={25}/></button>
         <strong>Reels</strong>
         <span>{index + 1} / {list.length}</span>
+        <button type="button" className="smu-reels-more" aria-label="More options" aria-haspopup="dialog" onClick={() => { videoRef.current?.pause(); setMenuOpen(true); }}><MoreVertical size={24}/></button>
       </div>
       <div className="smu-reels-stage"
         onTouchStart={e => { touchStart.current = { y: e.touches[0].clientY, x: e.touches[0].clientX }; }}
@@ -195,14 +280,12 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner }) {
           wheelAt.current = Date.now(); step(e.deltaY > 0 ? 1 : -1);
         }}
       >
-        {src ? (
+        {src && (
           <video key={post.id} ref={videoRef} className="smu-reels-video" src={src}
             poster={post.poster || undefined} autoPlay muted={muted} loop playsInline preload="auto"
             onError={() => setMediaError(true)} onClick={togglePlay} aria-label="Tap to pause or play reel" />
-        ) : (
-          <div className="smu-reels-error" role="alert">Video unavailable. Check the media URL, storage, and uploaded file.</div>
         )}
-        {mediaError && <div className="smu-reels-error" role="alert">Video cannot be loaded. Check Render media storage or the signed URL.</div>}
+        {(!src || mediaError) && <div className="smu-reels-error" role="alert"><ImageOff size={34} /><b>This reel is no longer available</b><span>{lostHint(me?.id === post.userId, 'reel')}</span></div>}
         {paused && !mediaError && <button className="smu-reels-centerplay" aria-label="Play reel" onClick={togglePlay}><Play size={36} fill="currentColor"/></button>}
         <div className="smu-reels-meta">
           <button className="smu-reels-owner" onClick={() => onOpenOwner?.(post.owner)}>@{post.owner.handle?.replace(/^@/, '') || post.owner.name}</button>
@@ -218,6 +301,7 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner }) {
           <button aria-label={paused ? 'Play reel' : 'Pause reel'} onClick={togglePlay}>{paused ? <Play size={27}/> : <Pause size={27}/>}</button>
         </div>
       </div>
+      {menuOpen && <PostMenu post={post} onClose={() => { setMenuOpen(false); if (!paused) videoRef.current?.play().catch(() => {}); }} onChanged={patchPost} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
       {commentOpen && (
         <div className="smu-reels-comment-backdrop" onClick={() => setCommentOpen(false)}>
           <section className="smu-reels-comment-sheet" role="dialog" aria-label="Reel comments" onClick={e => e.stopPropagation()}>
@@ -237,14 +321,17 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner }) {
 }
 
 // ---- full post / video viewer --------------------------------------------------------------------------------------
-export function PostViewer({ post, reels = [], onClose, onChange, onOpenOwner }) {
+export function PostViewer({ post, reels = [], onClose, onChange, onOpenOwner, onRemove }) {
   return post.type === 'video'
-    ? <ReelViewer initial={post} reels={reels} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} />
-    : <PhotoViewer initial={post} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} />;
+    ? <ReelViewer initial={post} reels={reels} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} onRemove={onRemove} />
+    : <PhotoViewer initial={post} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} onRemove={onRemove} />;
 }
 
-function PhotoViewer({ initial, onClose, onChange, onOpenOwner }) {
+function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove }) {
   const notify = useUI((s) => s.notify);
+  const me = useAuth((s) => s.user);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [broken, setBroken] = useState(false);
   const [post, setPost] = useState(initial);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -290,6 +377,7 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner }) {
       <header className="pv-head">
         <button className="icon-btn" aria-label="Close" onClick={onClose}><ArrowLeft size={22} /></button>
         <b>{video ? 'Video' : 'Post'}</b>
+        <button className="icon-btn pv-more" aria-label="More options" aria-haspopup="dialog" onClick={() => setMenuOpen(true)}><MoreVertical size={22} /></button>
       </header>
       <div className="pv-scroll">
         <button className="pv-owner" onClick={() => onOpenOwner?.(post.owner)} aria-label={`Open ${post.owner.name}'s profile`}>
@@ -299,7 +387,9 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner }) {
         <div className="pv-media">
           {video && post.src
             ? <video src={post.src} poster={post.poster} controls playsInline preload="metadata" />
-            : <img src={video ? post.poster : post.src} alt={post.caption || `Post by ${post.owner.name}`} />}
+            : broken
+              ? <div className="pv-broken" role="alert"><ImageOff size={34} /><b>This {video ? 'video' : 'photo'} is no longer available</b><span>{lostHint(me?.id === post.userId, video ? 'video' : 'post')}</span></div>
+              : <img src={video ? post.poster : post.src} alt={post.caption || `Post by ${post.owner.name}`} onError={() => setBroken(true)} />}
           {video && !post.src && <span className="pv-play" aria-hidden><Play size={34} fill="currentColor" /></span>}
           {video && post.duration && <span className="pf-badge"><Play size={13} fill="currentColor" />{post.duration}</span>}
         </div>
@@ -323,6 +413,7 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner }) {
           </div>
         ))}
       </div>
+      {menuOpen && <PostMenu post={post} onClose={() => setMenuOpen(false)} onChanged={update} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
       <form className="pv-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={inputRef} value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" aria-label="Add a comment" />
         <button type="submit" disabled={!text.trim() || sending}>Post</button>

@@ -46,3 +46,6 @@
 | White square / gaps around the logo on the web app, desktop shortcut and Android launcher | The icon was a round disc on a white square, and the Android adaptive icon used a white background colour with a shrunken foreground | All icons are now full-bleed: the logo's own blue and orange edge colours run to every corner, the mail glyph stays centred inside the launcher safe zone. Android background colour is deep blue instead of white. Regenerate any time with `python3 tools/build_icons.py` (source: `resources/icon-round-source.png`). |
 
 **To see it:** rebuild the web app and deploy; for Android run `npm run mobile:sync:android` and rebuild the APK, then uninstall the old app (launchers cache icons). For the desktop shortcut, uninstall the installed web app (Chrome: `chrome://apps` > right-click > Remove) and install it again.
+
+## 3-dot menu on posts and reels (this build)
+Top-right ⋮ in the photo viewer and the Reels viewer. Your own posts: **Archive / Unarchive, Lock / Unlock, Delete** (with confirmation). Other people's posts: **Report** (reason list). New **Archive** tab on your profile. Locked posts show a small lock badge. Missing media now shows "This reel/photo is no longer available" instead of a broken image or a developer message.
