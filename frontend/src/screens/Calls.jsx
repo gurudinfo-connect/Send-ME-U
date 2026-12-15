@@ -1,10 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import CallsTabs from '../components/CallsTabs';
 import { useNavigate } from 'react-router-dom';
 import { Phone, Video, ArrowUpRight, ArrowDownLeft, Delete, CalendarPlus } from 'lucide-react';
 import { BrandBar, DropMenu, PageTitle, Modal, Button, Empty, ListSkeleton, ErrorState, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
+import { callEngine } from '../calls/callEngine';
+
+// the server sends ISO timestamps; show "Today, 3:20 PM" like a phone's call log
+const callWhen = (t) => {
+  if (!t || !/^\d{4}-\d{2}-\d{2}T/.test(String(t))) return t || '';
+  const d = new Date(t); if (Number.isNaN(d.getTime())) return '';
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+  const clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return diff <= 0 ? `Today, ${clock}` : diff === 1 ? `Yesterday, ${clock}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clock}`;
+};
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
 
@@ -23,13 +34,26 @@ export default function Calls() {
   ];
   const list = (calls.data || []);
 
-  const place = async (c, video) => {
-    try { const k = await api.placeCall({ name: c.name, avatar: c.avatar, fav: !!c.fav, video: !!video }); calls.setData((d) => [k, ...(d || [])]); notify(`${video ? 'Video calling' : 'Calling'} ${c.name}…`); setSheet(null); }
-    catch (e) { notify(errMsg(e)); }
+  // the call log changes when a call starts, ends or is missed
+  useEffect(() => {
+    const h = () => calls.reload();
+    window.addEventListener('smu:calls-changed', h);
+    return () => window.removeEventListener('smu:calls-changed', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // people you can call: your direct chats first, then anyone from the call log
+  const chats = useAsync(() => api.conversations({ archived: 'false' }), []);
+  const place = (c, video) => {
+    const peerId = c.userId || c.friendId;
+    if (!peerId) return notify('Open a chat with this person and tap the call button there');
+    setSheet(null);
+    callEngine.start({ peerId, name: c.name, avatar: c.avatar, video: !!video });
   };
   const clear = async () => { try { await api.clearCalls(); calls.setData([]); setConfirmClear(false); notify('Call log cleared'); } catch (e) { notify(errMsg(e)); } };
-  const unique = [...new Map((calls.data || []).map((c) => [c.name, c])).values()];
-  const dialNow = () => { if (digits.length < 3) return notify('Enter a valid number'); place({ name: digits, avatar: '/assets/me.svg' }, false); setDigits(''); };
+  const direct = (chats.data || []).filter((c) => c.type === 'direct' && c.friendId && !c.locked).map((c) => ({ id: `chat-${c.id}`, userId: c.friendId, name: c.name, avatar: c.avatar }));
+  const fromLog = [...new Map((calls.data || []).filter((c) => c.userId).map((c) => [c.userId, c])).values()];
+  const unique = [...new Map([...direct, ...fromLog].map((c) => [c.userId, c])).values()];
+  const dialNow = () => { notify('Calling phone numbers isn’t supported. Choose a contact to call.'); setDigits(''); };
 
   const Dir = ({ d }) => d === 'missed' ? <span className="miss"><ArrowDownLeft size={20} strokeWidth={2.6} /></span> : d === 'in' ? <span className="inn"><ArrowDownLeft size={20} strokeWidth={2.6} /></span> : <span className="out"><ArrowUpRight size={20} strokeWidth={2.6} /></span>;
 
@@ -50,7 +74,7 @@ export default function Calls() {
             <span className="avr"><img src={c.avatar} alt="" /></span>
             <span className="meta">
               <span className="nm" style={{ display: 'block' }}>{c.name}</span>
-              <span className="sub"><Dir d={c.dir} />{c.when}</span>
+              <span className="sub"><Dir d={c.dir} />{callWhen(c.when)}</span>
             </span>
             <span className="acts">
               {c.video

@@ -28,6 +28,7 @@ const schema = z.object({
   RUN_JOBS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   UPLOAD_DIR: z.string().default('./uploads'),
   MAX_UPLOAD_MB: z.coerce.number().default(50),
+  MAX_VIDEO_UPLOAD_MB: z.coerce.number().default(200),
   S3_BUCKET: z.string().optional().default(''),
   S3_REGION: z.string().default('ap-south-1'),
   S3_ENDPOINT: z.string().optional().default(''),
@@ -37,6 +38,8 @@ const schema = z.object({
   MEDIA_URL_TTL: z.coerce.number().default(3600),
   EXPO_ACCESS_TOKEN: z.string().optional().default(''),
   FIREBASE_PROJECT_ID: z.string().min(1).optional(),
+  // Service-account key used to SEND push notifications (FCM). Paste the JSON, or the JSON base64-encoded. If empty, GOOGLE_APPLICATION_CREDENTIALS is used.
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
   STUN_URLS: z.string().default('stun:stun.l.google.com:19302'),
   TURN_URLS: z.string().optional().default(''),
   TURN_SECRET: z.string().optional().default(''),
@@ -68,6 +71,10 @@ if (isProd) {
   }
   if (env.ADMIN_PASSWORD === 'ChangeMe!12345' || env.ADMIN_PASSWORD.length < 12) {
     issues.push('Set ADMIN_PASSWORD to a strong, unique value (at least 12 characters).');
+  }
+  if (env.STORAGE_DRIVER === 'local') {
+    // eslint-disable-next-line no-console
+    console.warn(`[storage] STORAGE_DRIVER=local, files are written to ${env.UPLOAD_DIR}. On Render/Railway/Heroku/Fly or a plain container this folder is wiped on every deploy, so profile pictures and other uploads disappear. Mount a persistent disk there or use STORAGE_DRIVER=s3.`);
   }
   if (issues.length) {
     // eslint-disable-next-line no-console

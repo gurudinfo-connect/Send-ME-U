@@ -146,6 +146,16 @@ export function toUrl(v?: string | null): string | null {
   return `${env.PUBLIC_URL}/media/${v}?exp=${exp}&sig=${sign(v, exp)}`;
 }
 
+// Profile pictures use a PERMANENT signed URL. The normal toUrl() links expire after 1-2 hours; if the app (or the phone's image cache)
+// still holds an old link, the picture suddenly stops loading ("the profile picture dropped"). The key is random and the link is
+// HMAC-signed, so it cannot be guessed, and it changes whenever the person uploads a new picture, so it is safe to cache forever.
+export const STABLE_EXP = 4102444800; // 2100-01-01
+export function toAvatarUrl(v?: string | null): string | null {
+  if (!v) return null;
+  if (/^(https?:)?\/\//.test(v) || v.startsWith('/') || v.startsWith('data:')) return v;
+  return `${env.PUBLIC_URL}/media/${v}?exp=${STABLE_EXP}&sig=${sign(v, STABLE_EXP)}`;
+}
+
 export function verifySigned(key: string, exp: number, sig: string) {
   if (!Number.isFinite(exp) || exp < Date.now() / 1000) return false;
   const good = sign(key, exp);

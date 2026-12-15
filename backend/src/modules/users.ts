@@ -7,10 +7,10 @@ import { idParam, page, q, uuid, validate, wrap } from '../lib/http';
 import { revokeAllSessions } from '../lib/auth';
 import { notify } from '../lib/notify';
 import { onlineSet } from '../lib/presence';
-import { removeObject, saveUpload, toUrl } from '../lib/storage';
+import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
-import { upload } from '../middleware/upload';
+import { upload, uploadVideo } from '../middleware/upload';
 import { RESERVED, USERNAME_RE, audit, blockedIds, card, isBlockedBetween, isEmail, meDto, normEmail, normPhone, normUsername, userInclude } from './common';
 import { setStreakBlocked } from './streaks';
 
@@ -230,7 +230,7 @@ const profileOf = wrap(async (req, res) => {
   if (id === me) return res.json({ ...(await myDto(me)), isMe: true, canView: true });
   const target = await visibleTarget(me, id);
   const iBlocked = await prisma.blockedUser.findUnique({ where: { blockerId_blockedId: { blockerId: me, blockedId: id } } });
-  if (iBlocked) return res.json({ id: target.id, name: target.fullName, handle: `@${target.username}`, avatar: toUrl(target.profile?.avatarUrl), blocked: true });
+  if (iBlocked) return res.json({ id: target.id, name: target.fullName, handle: `@${target.username}`, avatar: toAvatarUrl(target.profile?.avatarUrl), blocked: true });
   const [row] = await personRows(me, [target]);
   const posts = await prisma.post.count({ where: { userId: id, deletedAt: null } });
   const p = target.profile;
@@ -391,7 +391,7 @@ const postVisible = async (me: string, postId: string) => {
   }
   return p;
 };
-socialRouter.post('/posts', uploadLimiter, upload.fields([{ name: 'media', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {
+socialRouter.post('/posts', uploadLimiter, uploadVideo.fields([{ name: 'media', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {
   const files = req.files as Record<string, Express.Multer.File[]>;
   const f = files?.media?.[0]; if (!f) throw bad('Choose a photo or video');
   const saved = await saveUpload(f, { folder: 'posts', accept: ['image', 'video'], thumb: 480 });
@@ -432,12 +432,12 @@ socialRouter.get('/posts/:id/comments', validate({ params: idParam }), wrap(asyn
   const p = await postVisible(req.user.id, req.params.id);
   const hidden = await blockedIds(req.user.id);
   const rows = await prisma.postComment.findMany({ where: { postId: p.id, userId: { notIn: hidden } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'asc' }, take: 200 });
-  res.json(rows.map((c) => ({ id: c.id, userId: c.userId, name: c.user.fullName, avatar: toUrl(c.user.profile?.avatarThumbUrl || c.user.profile?.avatarUrl), text: c.body, at: c.createdAt })));
+  res.json(rows.map((c) => ({ id: c.id, userId: c.userId, name: c.user.fullName, avatar: toAvatarUrl(c.user.profile?.avatarThumbUrl || c.user.profile?.avatarUrl), text: c.body, at: c.createdAt })));
 }));
 socialRouter.post('/posts/:id/comments', validate({ params: idParam, body: z.object({ text: z.string().trim().min(1, 'Write a comment first').max(500, 'Comments can be up to 500 characters') }) }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);
   const c = await prisma.postComment.create({ data: { postId: p.id, userId: req.user.id, body: req.body.text }, include: { user: { include: { profile: true } } } });
   if (p.userId !== req.user.id) await notify({ userId: p.userId, actorId: req.user.id, type: 'SYSTEM', title: 'New comment', body: `${c.user.fullName}: ${c.body.slice(0, 80)}`, data: { postId: p.id }, push: false });
-  res.status(201).json({ id: c.id, userId: c.userId, name: c.user.fullName, avatar: toUrl(c.user.profile?.avatarThumbUrl || c.user.profile?.avatarUrl), text: c.body, at: c.createdAt });
+  res.status(201).json({ id: c.id, userId: c.userId, name: c.user.fullName, avatar: toAvatarUrl(c.user.profile?.avatarThumbUrl || c.user.profile?.avatarUrl), text: c.body, at: c.createdAt });
 }));
 void uuid;

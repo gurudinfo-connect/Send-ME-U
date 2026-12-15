@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Check as Tick } from 'lucide-react';
-import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview } from '../components/ui';
+import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
+import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
 import { getSocket, emitTyping, joinRoom, leaveRoom } from '../services/socket';
 import { useUI, useMenu, useChatPrefs, isMuted } from '../store';
@@ -144,26 +145,43 @@ export function Chat() {
   // append a message once: the send call, a socket echo and a refetch can all deliver the same message
   const addMsg = useCallback((m) => setMsgs((c) => (c.some((x) => x.id === m.id) ? c : [...c, m])), []);
 
+  // Tell the server this chat has been seen: clears the unread badge, and the other person gets their "read" ticks.
+  // Runs when the chat opens, when a new message arrives while it is open, and when you come back to the app.
+  const seenTimer = useRef();
+  const markSeen = useCallback(() => {
+    clearTimeout(seenTimer.current);
+    seenTimer.current = setTimeout(() => {
+      if (document.hidden) return;
+      api.markRead(id).then(() => { clearAsyncCache(); window.dispatchEvent(new Event('smu:chats-changed')); }).catch(() => {});
+    }, 250);
+  }, [id]);
+  useEffect(() => {
+    const onVis = () => { if (!document.hidden) markSeen(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); clearTimeout(seenTimer.current); };
+  }, [markSeen]);
+
   const load = useCallback(async (p) => {
     try {
       const r = await api.messages(id, p);
       const items = r.items || r;
       setMsgs((cur) => (p === 1 ? [...items] : [...items, ...cur.filter((x) => !items.some((i) => i.id === x.id))]));
       setHasMore(!!r.hasMore); setPage(p); setError('');
+      if (p === 1) markSeen();
     } catch (e) { setError(errMsg(e)); } finally { setLoading(false); }
-  }, [id]);
+  }, [id, markSeen]);
   useEffect(() => { setLoading(true); load(1); }, [load]);
 
   // real-time
   useEffect(() => {
     const s = getSocket(); if (!s) return;
     joinRoom(id);
-    const onNew = (m) => { if (m.conversationId === id || !m.conversationId) { addMsg(m); stick.current = true; } };
+    const onNew = (m) => { if (m.conversationId === id || !m.conversationId) { addMsg(m); stick.current = true; if (m.from === 'them') markSeen(); } };
     const onStatus = ({ id: mid, status }) => setMsgs((c) => c.map((m) => (m.id === mid ? { ...m, status } : m)));
-    const onTyping = ({ conversationId, on }) => conversationId === id && setTyping(on);
+    const onTyping = ({ conversationId, on, typing: t }) => conversationId === id && setTyping(!!(t ?? on)); // the server sends { typing }
     const onReact = ({ messageId, emoji: e }) => setMsgs((c) => c.map((m) => (m.id === messageId ? { ...m, reaction: e } : m)));
     s.on('message:new', onNew); s.on('message:status', onStatus); s.on('typing', onTyping); s.on('message:reaction', onReact);
-    return () => { leaveRoom(id); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
+    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
   }, [id]);
 
   useEffect(() => { if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [msgs, typing]);
@@ -184,6 +202,13 @@ export function Chat() {
     if (getSocket()) return;
     setTimeout(() => setTyping(true), 600);
     setTimeout(() => { setTyping(false); const rid = Math.random().toString(36).slice(2); setMsgs((c) => [...c.map((m) => ({ ...m, status: m.from === 'me' ? 'read' : m.status })), { id: rid, from: 'them', type: 'text', text: 'Love that! 💜', at: new Date().toISOString() }]); if (convo.data?.friendId) api.recordStreakActivity(id, { id: rid, userId: convo.data.friendId, kind: 'text', text: 'Love that! 💜' }).catch(() => {}); }, 2400);
+  };
+  // Real calls: the buttons used to just show a "Calling…" toast and never contacted the server.
+  const startCall = (video) => {
+    const c = convo.data;
+    if (!c) return notify('Loading chat… try again in a moment');
+    if (c.type === 'group') return notify('Group calls are not supported yet. Open a member’s chat to call them.');
+    callEngine.start({ conversationId: id, peerId: c.friendId, name: c.name, avatar: c.avatar, video });
   };
   const onType = (v) => {
     setText(v); emitTyping(id, true);
@@ -331,8 +356,8 @@ export function Chat() {
           </button>
         </div>
         <div className="cv-actions">
-          <button className="cv-hbtn" aria-label="Video call" onClick={() => notify('Video calling…')}><Video size={27} /></button>
-          <button className="cv-hbtn" aria-label="Voice call" onClick={() => notify('Calling…')}><Phone size={27} /></button>
+          <button className="cv-hbtn" aria-label="Video call" onClick={() => startCall(true)}><Video size={27} /></button>
+          <button className="cv-hbtn" aria-label="Voice call" onClick={() => startCall(false)}><Phone size={27} /></button>
           <span className="more-wrap">
             <button className="cv-hbtn" aria-label="More" aria-haspopup="menu" aria-expanded={dd} onClick={() => { setSub('main'); setDd((v) => !v); }}><MoreVertical size={27} /></button>
             <DropMenu open={dd} onClose={closeMenu} items={sub === 'more' ? moreItems : mainItems} label="Chat menu" />
@@ -469,11 +494,11 @@ export function NewChat() {
   const toggle = (p) => setSel((s) => (s.find((x) => x.id === p.id) ? s.filter((x) => x.id !== p.id) : [...s, p]));
   const open = async (p) => {
     if (group) return toggle(p);
-    try { const c = await api.createConversation({ name: p.name, avatar: p.avatar, userId: p.id }); nav(`/chats/${c.id}`, { replace: true }); } catch (e) { notify(errMsg(e)); }
+    try { const c = await api.createConversation({ userId: p.id }); clearAsyncCache(); nav(`/chats/${c.id}`, { replace: true }); } catch (e) { notify(errMsg(e)); }
   };
   const makeGroup = async () => {
     if (!gname.trim() || sel.length < 2) return notify('Add a name and at least 2 people');
-    try { const c = await api.createConversation({ group: true, name: gname, avatar: sel[0].avatar, userIds: sel.map((s) => s.id) }); nav(`/chats/${c.id}`, { replace: true }); } catch (e) { notify(errMsg(e)); }
+    try { const c = await api.createConversation({ group: true, name: gname.trim(), userIds: sel.map((s) => s.id) }); clearAsyncCache(); nav(`/chats/${c.id}`, { replace: true }); } catch (e) { notify(errMsg(e)); }
   };
   return (
     <div className="screen">

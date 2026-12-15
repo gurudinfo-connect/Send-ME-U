@@ -9,7 +9,7 @@ import { idParam, page, q, uuid, validate, wrap } from '../lib/http';
 import { notify } from '../lib/notify';
 import { redis } from '../lib/redis';
 import { emitToConversation, emitToUser, getIo } from '../lib/realtime';
-import { removeObject, toUrl } from '../lib/storage';
+import { removeObject, toUrl, toAvatarUrl } from '../lib/storage';
 import { revokeAllSessions } from '../lib/auth';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { unreferenced } from './chat';
@@ -27,7 +27,7 @@ const ip = (req: any) => String(req.ip || '');
 
 const userRow = (u: any) => ({
   id: u.id, name: u.fullName, username: u.username, email: u.email, phone: u.phone, role: u.role, status: u.status.toLowerCase(), suspendedReason: u.suspendedReason,
-  verified: u.verified, isPrivate: u.isPrivate, avatar: toUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), createdAt: u.createdAt, lastSeenAt: u.lastSeenAt,
+  verified: u.verified, isPrivate: u.isPrivate, avatar: toAvatarUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), createdAt: u.createdAt, lastSeenAt: u.lastSeenAt,
 });
 
 // ───────────────────────────── stats / analytics ─────────────────────────────

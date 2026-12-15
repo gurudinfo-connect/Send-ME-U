@@ -5,6 +5,7 @@ import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { clearAsyncCache } from '../components/ui';
 
+const MAX_VIDEO_MB = Number(import.meta.env.VITE_MAX_VIDEO_UPLOAD_MB || 200); // keep in step with the server's MAX_VIDEO_UPLOAD_MB
 // A single active player: videos outside the viewport must never continue playing.
 export default function ChannelClips() {
   const { id } = useParams();
@@ -24,6 +25,8 @@ export default function ChannelClips() {
   const [active, setActive] = useState(null);
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
+  const [failed, setFailed] = useState({}); // clip id -> true when its video could not be loaded (expired link, missing file, unsupported format)
+  const [ready, setReady] = useState({});   // clip id -> true once the first frame is available (hides the black screen / spinner)
   const [menu, setMenu] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -46,6 +49,7 @@ export default function ChannelClips() {
       setChannel(found);
       const items = feed.items || [];
       setClips(items);
+      setFailed({}); setReady({});
       setNextBefore(feed.nextBefore || null);
       setActive(items[0]?.id || null);
       pausedManually.current = false;
@@ -110,12 +114,16 @@ export default function ChannelClips() {
     if (nextBefore && clips.length && active === clips[Math.max(0, clips.length - 3)]?.id) more();
   }, [active, clips, more, nextBefore]);
 
+  // Video links are time-limited. If one stopped working, ask the server for the clip list again (fresh links) and retry.
+  const retryVideo = () => { setFailed({}); setReady({}); load(); };
+
   const togglePlayback = () => {
     const video = videoRefs.current.get(active);
     if (!video) return;
     if (video.paused) {
       pausedManually.current = false;
-      video.play().then(() => setPaused(false)).catch(() => notify('Tap play to start this video'));
+      if (video.error || failed[active]) { retryVideo(); return; }
+      video.play().then(() => setPaused(false)).catch(() => { if (video.error) setFailed(f => ({ ...f, [active]: true })); else notify('Tap play to start this video'); });
     } else {
       pausedManually.current = true;
       video.pause();
@@ -142,6 +150,7 @@ export default function ChannelClips() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('video/')) { notify('Select a video'); return; }
+    if (file.size > MAX_VIDEO_MB * 1024 * 1024) { notify(`This video is ${Math.round(file.size / 1048576)} MB. Please choose one under ${MAX_VIDEO_MB} MB.`); return; }
     setSelected(file);
   };
   const publish = async () => {
@@ -229,9 +238,19 @@ export default function ChannelClips() {
               loop playsInline autoPlay={clip.id === active} disablePictureInPicture
               preload={clip.id === active ? 'auto' : 'metadata'}
               onClick={togglePlayback}
+              onError={() => setFailed(f => ({ ...f, [clip.id]: true }))}
+              onLoadedData={() => { setReady(r => (r[clip.id] ? r : { ...r, [clip.id]: true })); setFailed(f => (f[clip.id] ? { ...f, [clip.id]: false } : f)); }}
               onPause={() => { if (clip.id === active && !commentClip && !menu && !selected) setPaused(true); }}
               onPlay={() => { if (clip.id === active) setPaused(false); }}
             />
+            {failed[clip.id] && (
+              <div className="chreels-fail" role="alert">
+                <Video size={34} />
+                <p>This video couldn’t be loaded</p>
+                <button type="button" onClick={retryVideo}>Try again</button>
+              </div>
+            )}
+            {!failed[clip.id] && !ready[clip.id] && clip.id === active && <div className="chreels-spin" aria-label="Loading video" />}
             <div className="chreels-shade" aria-hidden="true" />
             <div className="chreels-caption">
               <strong>@{clip.author?.handle || clip.author?.name || 'member'}</strong>

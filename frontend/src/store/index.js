@@ -1,51 +1,70 @@
 import { streakService } from '../services/streakService';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { api, tokenStore, privateSession } from '../services/api';
+import { api, tokenStore, privateSession, restoreSession } from '../services/api';
 import { connectSocket, disconnectSocket } from '../services/socket';
 import { syncNativeStatusBar } from '../services/statusBarTheme';
+import { removePush } from '../services/push';
 
 export const useAuth = create((set, get) => ({
   user: null,
   token: tokenStore.get(),
   ready: false,
+  // Runs every time the app starts. The person stays signed in unless the SERVER says the session is over (401 after a refresh attempt).
+  // Being offline, a timeout or a 5xx never signs anyone out: we open with the last known profile and re-check later.
   async bootstrap() {
-    if (!tokenStore.get()) return set({ ready: true });
-    try { const user = await api.me(); set({ user, ready: true }); connectSocket(); }
-    catch { tokenStore.clear(); set({ user: null, token: null, ready: true }); }
+    await restoreSession(); // phone: bring the session back from native storage if the WebView lost its copy
+    if (!tokenStore.get()) return set({ user: null, token: null, ready: true });
+    try {
+      const user = await api.me();
+      tokenStore.setUser(user);
+      set({ user, token: tokenStore.get(), ready: true }); connectSocket();
+    } catch (e) {
+      const st = e?.response?.status;
+      if (st === 401 || st === 403 || !tokenStore.get()) { // the API layer already tried to refresh; the session is really gone
+        tokenStore.clear(); set({ user: null, token: null, ready: true });
+        return;
+      }
+      const cached = tokenStore.getUser();
+      set({ user: cached, token: tokenStore.get(), ready: true });
+      if (cached) connectSocket();
+      // not reachable right now: try again as soon as the network is back or the app returns to the foreground
+      const retry = () => {
+        if (document.hidden || !tokenStore.get()) return;
+        window.removeEventListener('online', retry); document.removeEventListener('visibilitychange', retry);
+        api.me().then((u) => { tokenStore.setUser(u); set({ user: u }); connectSocket(); }).catch(() => {
+          window.addEventListener('online', retry); document.addEventListener('visibilitychange', retry);
+        });
+      };
+      window.addEventListener('online', retry); document.addEventListener('visibilitychange', retry);
+    }
   },
-  async login(body, remember = true) {
+  async login(body) {
     const { token, refreshToken, user } = await api.login(body);
-    tokenStore.set(token, remember); tokenStore.setRefresh(refreshToken, remember); set({ user, token }); connectSocket();
+    tokenStore.set(token); tokenStore.setRefresh(refreshToken); tokenStore.setUser(user); set({ user, token }); connectSocket();
   },
-    async loginWithGoogle(idToken, consent) {
-    const { token, refreshToken, user } =
-      await api.googleLogin(idToken, consent);
-
-    tokenStore.set(token, true);
-    tokenStore.setRefresh(refreshToken, true);
-
+  async loginWithGoogle(idToken, consent) {
+    const { token, refreshToken, user } = await api.googleLogin(idToken, consent);
+    tokenStore.set(token); tokenStore.setRefresh(refreshToken); tokenStore.setUser(user);
     set({ user, token });
     connectSocket();
   },
 
   // Firebase Phone authentication
   async loginWithPhone(idToken, consent) {
-    const { token, refreshToken, user } =
-      await api.firebasePhoneLogin(idToken, consent);
-
-    tokenStore.set(token, true);
-    tokenStore.setRefresh(refreshToken, true);
-
+    const { token, refreshToken, user } = await api.firebasePhoneLogin(idToken, consent);
+    tokenStore.set(token); tokenStore.setRefresh(refreshToken); tokenStore.setUser(user);
     set({ user, token });
     connectSocket();
   },
   async signup(body) {
     const { token, refreshToken, user } = await api.signup(body);
-    tokenStore.set(token, true); tokenStore.setRefresh(refreshToken, true); set({ user, token }); connectSocket();
+    tokenStore.set(token); tokenStore.setRefresh(refreshToken); tokenStore.setUser(user); set({ user, token }); connectSocket();
   },
-  setUser: (user) => set({ user }),
-  logout() { privateSession.clear(); tokenStore.clear(); disconnectSocket(); useMenu.getState().reset(); useChatPrefs.getState().reset(); useProfile.getState().reset(); set({ user: null, token: null }); },
+  // keep the saved copy of the profile (including the photo) in step with every change
+  setUser: (user) => { tokenStore.setUser(user); set({ user }); },
+  // Only runs when the person taps "Log out", their session was revoked on the server, or they deleted their account
+  logout() { removePush(tokenStore.get()); window.dispatchEvent(new Event('smu:logout')); privateSession.clear(); tokenStore.clear(); disconnectSocket(); useMenu.getState().reset(); useChatPrefs.getState().reset(); useProfile.getState().reset(); set({ user: null, token: null }); },
 }));
 
 export const applyTheme = (theme) => {

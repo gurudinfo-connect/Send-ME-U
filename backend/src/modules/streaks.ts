@@ -5,7 +5,7 @@ import { HttpError, notFound } from '../lib/errors';
 import { idParam, validate, wrap } from '../lib/http';
 import { notify } from '../lib/notify';
 import { emitToUsers } from '../lib/realtime';
-import { toUrl } from '../lib/storage';
+import { toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { applyActivity, contributionStatus, defaultReminderPrefs, evaluate, friendshipMessage, markReminded, newStreak, recover, shouldRemind } from './engine';
 import { isBlockedBetween } from './common';
@@ -30,7 +30,7 @@ export function summarize(row: { conversationId: string; state: any }, meId: str
 async function friendOf(conversationId: string, meId: string) {
   const m = await prisma.conversationMember.findFirst({ where: { conversationId, userId: { not: meId } }, include: { user: { include: { profile: true } } } });
   if (!m) return { id: '', name: 'Friend', avatar: null };
-  return { id: m.userId, name: m.user.fullName, avatar: toUrl(m.user.profile?.avatarThumbUrl || m.user.profile?.avatarUrl) };
+  return { id: m.userId, name: m.user.fullName, avatar: toAvatarUrl(m.user.profile?.avatarThumbUrl || m.user.profile?.avatarUrl) };
 }
 
 /**

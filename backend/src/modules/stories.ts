@@ -5,10 +5,10 @@ import { HttpError, bad, forbidden, notFound } from '../lib/errors';
 import { idParam, uuid, validate, wrap } from '../lib/http';
 import { notify } from '../lib/notify';
 import { emitToUser } from '../lib/realtime';
-import { removeObject, saveUpload, toUrl } from '../lib/storage';
+import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
-import { upload } from '../middleware/upload';
+import { upload, uploadVideo } from '../middleware/upload';
 import { blockedIds, isBlockedBetween, MS } from './common';
 import { ensureDirectConversation, sendMessage } from './chat';
 import { messageDto } from './chat';
@@ -67,11 +67,11 @@ async function feed(me: string) {
   }
   const out = [...groups.values()].map(({ user, items }) => {
     const dto = items.map((i) => itemDto(i, me)); const mine = user.id === me; const last = items[items.length - 1];
-    return { id: `s-${user.id}`, userId: user.id, name: mine ? 'My Story' : user.fullName, avatar: toUrl(user.profile?.avatarThumbUrl || user.profile?.avatarUrl), cover: dto[dto.length - 1]?.thumb || dto[dto.length - 1]?.src, bg: dto[0]?.thumb || dto[0]?.src, mine, seen: dto.every((d) => d.seen), items: dto, updatedAt: last.createdAt };
+    return { id: `s-${user.id}`, userId: user.id, name: mine ? 'My Story' : user.fullName, avatar: toAvatarUrl(user.profile?.avatarThumbUrl || user.profile?.avatarUrl), cover: dto[dto.length - 1]?.thumb || dto[dto.length - 1]?.src, bg: dto[0]?.thumb || dto[0]?.src, mine, seen: dto.every((d) => d.seen), items: dto, updatedAt: last.createdAt };
   });
   if (!out.some((g) => g.mine)) {
     const u = await prisma.user.findUniqueOrThrow({ where: { id: me }, include: { profile: true } });
-    out.push({ id: `s-${me}`, userId: me, name: 'My Story', avatar: toUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), cover: null as string | null, bg: null as string | null, mine: true, seen: false, items: [] as any[], updatedAt: new Date(0) });
+    out.push({ id: `s-${me}`, userId: me, name: 'My Story', avatar: toAvatarUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), cover: null as string | null, bg: null as string | null, mine: true, seen: false, items: [] as any[], updatedAt: new Date(0) });
   }
   return out.sort((a, b) => Number(b.mine) - Number(a.mine) || Number(a.seen) - Number(b.seen) || +new Date(b.updatedAt) - +new Date(a.updatedAt));
 }
@@ -154,7 +154,7 @@ const publishBody = z.object({
   trimStart: z.coerce.number().min(0).max(3600).optional(), trimEnd: z.coerce.number().min(0).max(3600).optional(), draftId: uuid.optional(), audioUrl: z.string().max(500).optional(),
 });
 const uuidList = (v: unknown, max = 500): string[] => { const arr = typeof v === 'string' ? (parseJson(v) as any) : v; if (arr == null || arr === '') return []; if (!Array.isArray(arr)) throw bad('Invalid list'); return arr.map(String).filter((x) => z.guid().safeParse(x).success).slice(0, max); };
-storiesRouter.post('/', uploadLimiter, upload.fields([{ name: 'media', maxCount: 1 }, { name: 'file', maxCount: 1 }, { name: 'audio', maxCount: 1 }]), wrap(async (req, res) => {
+storiesRouter.post('/', uploadLimiter, uploadVideo.fields([{ name: 'media', maxCount: 1 }, { name: 'file', maxCount: 1 }, { name: 'audio', maxCount: 1 }]), wrap(async (req, res) => {
   const b = publishBody.parse(req.body); const files = req.files as Record<string, Express.Multer.File[]> | undefined;
   const me = req.user.id;
   const mediaFile = files?.media?.[0] || files?.file?.[0];
@@ -193,7 +193,7 @@ async function loadVisible(me: string, id: string) {
 }
 storiesRouter.get('/:id', validate({ params: idParam }), wrap(async (req, res) => {
   const s = await loadVisible(req.user.id, req.params.id);
-  res.json({ ...itemDto(s, req.user.id), owner: { id: s.userId, name: s.user.fullName, avatar: toUrl(s.user.profile?.avatarThumbUrl || s.user.profile?.avatarUrl) } });
+  res.json({ ...itemDto(s, req.user.id), owner: { id: s.userId, name: s.user.fullName, avatar: toAvatarUrl(s.user.profile?.avatarThumbUrl || s.user.profile?.avatarUrl) } });
 }));
 storiesRouter.post('/:id/view', validate({ params: idParam }), wrap(async (req, res) => {
   const s = await loadVisible(req.user.id, req.params.id);
@@ -274,7 +274,7 @@ storiesRouter.get('/:id/viewers', validate({ params: idParam }), wrap(async (req
   for (const r of replies) if (r.senderId && !P.has(r.senderId)) P.set(r.senderId, { text: r.text, conversationId: r.conversationId });
   const hidden = new Set(await blockedIds(req.user.id));
   const list = views.filter((v) => !hidden.has(v.viewerId)).map((v) => ({
-    userId: v.viewerId, name: v.viewer.fullName, avatar: toUrl(v.viewer.profile?.avatarThumbUrl || v.viewer.profile?.avatarUrl), viewedAt: v.viewedAt, ago: ago(v.viewedAt),
+    userId: v.viewerId, name: v.viewer.fullName, avatar: toAvatarUrl(v.viewer.profile?.avatarThumbUrl || v.viewer.profile?.avatarUrl), viewedAt: v.viewedAt, ago: ago(v.viewedAt),
     liked: R.has(v.viewerId), reaction: R.get(v.viewerId), reply: P.get(v.viewerId)?.text ?? undefined, chatId: P.get(v.viewerId)?.conversationId,
   }));
   res.json(list.sort((a, b) => Number(b.liked) - Number(a.liked)));

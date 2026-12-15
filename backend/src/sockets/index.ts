@@ -9,7 +9,7 @@ import { addSocket, onlineSet, removeSocket, touch } from '../lib/presence';
 import { convRoom, emitToUser, emitToUsers, setIo, userRoom } from '../lib/realtime';
 import { redis } from '../lib/redis';
 import { authenticate, AuthUser } from '../middleware/auth';
-import { answerCall, closeCall, signalPeers } from '../modules/calls';
+import { answerCall, closeCall, pendingIncoming, signalPeers } from '../modules/calls';
 import { markDeliveredFor, markRead } from '../modules/chat';
 import { verifyPrivateToken } from '../modules/private';
 
@@ -86,7 +86,7 @@ export function initSockets(http: HttpServer) {
       const p = idSchema.safeParse(raw); if (!p.success) return;
       if (!socket.rooms.has(convRoom(p.data.conversationId))) return;
       if (on && !allow(socket, 'typing', 10, 10_000)) return;
-      socket.to(convRoom(p.data.conversationId)).emit('typing', { conversationId: p.data.conversationId, userId: user.id, typing: on });
+      socket.to(convRoom(p.data.conversationId)).emit('typing', { conversationId: p.data.conversationId, userId: user.id, typing: on, on });
     };
     socket.on('typing:start', typing(true));
     socket.on('typing:stop', typing(false));
@@ -159,6 +159,7 @@ export function initSockets(http: HttpServer) {
       await addSocket(user.id, socket.id);
       void prisma.user.update({ where: { id: user.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
       void markDeliveredFor(user.id).catch((e) => logger.warn({ err: e.message }, 'markDeliveredFor failed'));
+      void pendingIncoming(user.id).then((list) => list.forEach((c) => socket.emit('call:incoming', c))).catch(() => {}); // still ringing? show it
       if (first) void broadcastPresence(user.id, true);
     })();
 

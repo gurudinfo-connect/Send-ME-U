@@ -12,8 +12,23 @@ import { StreakBadge } from '../streaks/components';
 import { streakService } from '../services/streakService';
 import SnapSheet from '../streaks/SnapSheet';
 
+// The server sends the last-message time as an ISO timestamp ("2026-12-14T11:43:12.792Z"); show it the way chat apps do.
+const ISO = /^\d{4}-\d{2}-\d{2}T/;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function chatTime(t) {
+  if (!t || !ISO.test(String(t))) return t || '';
+  const d = new Date(t); if (Number.isNaN(d.getTime())) return '';
+  const now = new Date(); const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff <= 0) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return d.toLocaleDateString([], { weekday: 'short' });
+  return d.getFullYear() === now.getFullYear() ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
 export function ChatRow({ c, onClick, onAvatar, onLongPress, selected = false, selectionMode = false, streak }) {
-  const recent = /^\d/.test(c.time);
+  const timeLabel = chatTime(c.time);
+  const recent = /^\d/.test(timeLabel) && !/,\s\d{4}$/.test(timeLabel);
   const muted = !!c.muted || isMuted(useChatPrefs((s) => s.prefs[c.id]));
   const press = useChatLongPress(() => onLongPress?.(c), () => selectionMode ? onLongPress?.(c) : onClick?.());
   return (
@@ -29,7 +44,7 @@ export function ChatRow({ c, onClick, onAvatar, onLongPress, selected = false, s
         <span className="ls" style={{ display: 'block' }}>{c.last}</span>
       </span>
       <span className={`rt ${recent ? '' : 'old'}`}>
-        <span>{c.time}</span>
+        <span>{timeLabel}</span>
         {c.unread > 0 && <span className="ub">{c.unread}</span>}
       </span>
     </button>
@@ -55,6 +70,13 @@ export default function Home() {
   const [chatBusy, setChatBusy] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const convos = useAsync(() => api.conversations({ q, archived: showArchived ? 'true' : 'false' }), [q, showArchived]);
+  // another screen read a chat / a message arrived / the socket reconnected: refetch the list so unread counts are always true
+  useEffect(() => {
+    const h = () => convos.reload();
+    window.addEventListener('smu:chats-changed', h);
+    return () => window.removeEventListener('smu:chats-changed', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const streakCount = streaks.items.filter((s) => s.count > 0).length;
   useEffect(() => { // in-app reminders (a real server sends these as pushes/socket events)
     if (!USE_MOCK) return undefined;

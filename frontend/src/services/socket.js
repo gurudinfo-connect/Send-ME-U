@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { tokenStore, USE_MOCK } from './api';
+import { api, tokenStore, USE_MOCK } from './api';
 import { coupleBus } from './coupleService';
 import { callEventBus } from '../callEvents/eventService';
 
@@ -7,9 +7,23 @@ const URL = import.meta.env.VITE_SOCKET_URL ?? 'http://localhost:5000';
 let socket = null;
 
 export function connectSocket() {
-  if (USE_MOCK || socket?.connected) return socket;
+  // Reuse the existing socket even while it is still connecting. (It used to open a second connection every time this was called
+  // before the first one finished, so events arrived twice or on a socket nobody was listening to.)
+  if (USE_MOCK || socket) return socket;
   socket = io(URL || undefined, { auth: (cb) => cb({ token: tokenStore.get() }), transports: ['websocket'], reconnection: true });
+  // Access tokens last 15 minutes. If the phone was asleep, the reconnect is refused as "unauthorized" and socket.io gives up for good.
+  // Any API call refreshes the token for us, then we connect again.
+  socket.on('connect_error', async (err) => {
+    if (err?.message !== 'unauthorized' || !tokenStore.get()) return;
+    try { await api.me(); } catch { /* the HTTP layer signs the user out if the session is really over */ }
+    if (tokenStore.get() && socket && !socket.connected) setTimeout(() => socket?.connect(), 800);
+  });
+  socket.on('session:revoked', () => window.dispatchEvent(new Event('smu:unauthorized')));
   return socket;
+}
+// coming back to the app (unlock the phone, switch apps): make sure we are connected again
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && socket && !socket.connected && tokenStore.get()) socket.connect(); });
 }
 export const getSocket = () => socket;
 export function disconnectSocket() { socket?.disconnect(); socket = null; }

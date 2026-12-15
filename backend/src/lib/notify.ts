@@ -1,9 +1,10 @@
 import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 import { env } from '../config/env';
 import { prisma } from './db';
+import { fcm } from './firebase';
 import { logger } from './logger';
 import { emitToUser } from './realtime';
-import { toUrl } from './storage';
+import { toUrl, toAvatarUrl } from './storage';
 
 type NType = 'MESSAGE' | 'CALL' | 'STORY_REPLY' | 'STORY_REACTION' | 'FOLLOW' | 'FOLLOW_REQUEST' | 'COUPLE_INVITE' | 'COUPLE_UPDATE' | 'CALENDAR_REMINDER' | 'STREAK' | 'GROUP_INVITE' | 'EVENT' | 'SYSTEM';
 const PREF: Record<NType, string | null> = {
@@ -55,20 +56,53 @@ export async function notify(n: NotifyInput) {
   }
 }
 
+const asStrings = (d: Record<string, unknown>) => Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]));
+const DEAD_FCM = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token', 'messaging/invalid-argument']);
+
+/**
+ * Push to every phone the user has signed in on.
+ *  - Expo tokens ("ExponentPushToken[...]") go through Expo's service.
+ *  - Everything else is a native FCM token (what @capacitor/push-notifications gives the Android/iOS app) and goes through Firebase Admin.
+ * Before this, only Expo tokens were handled, so a Capacitor app never received a single notification.
+ */
 export async function sendPush(userId: string, title: string, body: string, data: Record<string, unknown>) {
-  const devices = await prisma.device.findMany({ where: { userId }, select: { id: true, pushToken: true } });
-  const messages: ExpoPushMessage[] = devices.filter((d) => Expo.isExpoPushToken(d.pushToken)).map((d) => ({ to: d.pushToken, title, body, data, sound: 'default', priority: 'high' as const }));
-  if (!messages.length) return;
-  try {
-    for (const chunk of expo.chunkPushNotifications(messages)) {
-      const tickets = await expo.sendPushNotificationsAsync(chunk);
-      tickets.forEach((t, i) => {
-        if (t.status === 'error' && (t as any).details?.error === 'DeviceNotRegistered') {
-          void prisma.device.deleteMany({ where: { pushToken: String((chunk[i] as any).to) } });
-        }
+  const devices = await prisma.device.findMany({ where: { userId }, select: { id: true, pushToken: true, platform: true } });
+  if (!devices.length) { logger.debug({ userId }, 'push skipped: user has no registered device'); return; }
+  const expoDevices = devices.filter((d) => Expo.isExpoPushToken(d.pushToken));
+  const fcmDevices = devices.filter((d) => !Expo.isExpoPushToken(d.pushToken) && d.platform !== 'web');
+  const isCall = data.type === 'CALL';
+
+  if (expoDevices.length) {
+    const messages: ExpoPushMessage[] = expoDevices.map((d) => ({ to: d.pushToken, title, body, data, sound: 'default', priority: 'high' as const }));
+    try {
+      for (const chunk of expo.chunkPushNotifications(messages)) {
+        const tickets = await expo.sendPushNotificationsAsync(chunk);
+        tickets.forEach((t, i) => {
+          if (t.status === 'error' && (t as any).details?.error === 'DeviceNotRegistered') void prisma.device.deleteMany({ where: { pushToken: String((chunk[i] as any).to) } });
+        });
+      }
+    } catch (e: any) { logger.warn({ err: e.message }, 'expo push failed'); }
+  }
+
+  if (fcmDevices.length) {
+    const messaging = fcm();
+    if (!messaging) { logger.warn('FCM push not sent: set FIREBASE_SERVICE_ACCOUNT_JSON (or GOOGLE_APPLICATION_CREDENTIALS) on the server'); return; }
+    try {
+      const res = await messaging.sendEachForMulticast({
+        tokens: fcmDevices.map((d) => d.pushToken),
+        notification: { title, body },
+        data: asStrings({ ...data, title, body }),
+        android: { priority: 'high', ttl: isCall ? 45_000 : 24 * 3600_000, notification: { channelId: isCall ? 'calls' : 'messages', sound: 'default', tag: String(data.conversationId || data.callId || data.type || 'smu') } },
+        apns: { headers: { 'apns-priority': '10' }, payload: { aps: { sound: 'default', badge: 1 } } },
       });
-    }
-  } catch (e: any) { logger.warn({ err: e.message }, 'push failed'); }
+      res.responses.forEach((r, i) => {
+        if (r.success) return;
+        const code = (r.error as any)?.code as string | undefined;
+        logger.warn({ code, err: r.error?.message }, 'fcm send failed');
+        if (code && DEAD_FCM.has(code)) void prisma.device.deleteMany({ where: { pushToken: fcmDevices[i].pushToken } });
+      });
+    } catch (e: any) { logger.warn({ err: e.message }, 'fcm push failed'); }
+  }
 }
 
-export const avatarOf = (p?: { avatarUrl?: string | null } | null) => toUrl(p?.avatarUrl);
+export const avatarOf = (p?: { avatarUrl?: string | null } | null) => toAvatarUrl(p?.avatarUrl);

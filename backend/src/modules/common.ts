@@ -1,5 +1,5 @@
 import { prisma, Tx } from '../lib/db';
-import { toUrl } from '../lib/storage';
+import { toUrl, toAvatarUrl } from '../lib/storage';
 
 export const normEmail = (s: string) => s.trim().toLowerCase();
 export const normPhone = (s: string) => { const t = s.replace(/[\s()-]/g, ''); return t.startsWith('00') ? `+${t.slice(2)}` : t; };
@@ -13,14 +13,14 @@ export const userInclude = { profile: true } as const;
 type UserWithProfile = { id: string; fullName: string; username: string; verified?: boolean; profile?: { avatarUrl?: string | null; avatarThumbUrl?: string | null; bio?: string } | null };
 /** Minimal public card used in lists, chat headers, viewers, etc. */
 export const card = (u: UserWithProfile) => ({
-  id: u.id, name: u.fullName, handle: `@${u.username}`, username: u.username, avatar: toUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), verified: !!u.verified,
+  id: u.id, name: u.fullName, handle: `@${u.username}`, username: u.username, avatar: toAvatarUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), verified: !!u.verified,
 });
 
 export const meDto = (u: any, extra: Record<string, unknown> = {}) => ({
   id: u.id, name: u.fullName, fullName: u.fullName, handle: u.username, username: u.username, email: u.email, phone: u.phone ?? '',
   about: u.profile?.about ?? '', bio: u.profile?.bio ?? '', links: u.profile?.links ?? '', title: u.profile?.title ?? '', location: u.profile?.location ?? '',
   website: u.profile?.website ?? '', skills: u.profile?.skills ?? [], interests: u.profile?.interests ?? [],
-  avatar: toUrl(u.profile?.avatarUrl), isPrivate: u.isPrivate, verified: u.verified, role: u.role,
+  avatar: toAvatarUrl(u.profile?.avatarUrl), isPrivate: u.isPrivate, verified: u.verified, role: u.role,
   dateOfBirth: u.dateOfBirth ? u.dateOfBirth.toISOString().slice(0, 10) : null,
   emailVerified: !!u.emailVerifiedAt, phoneVerified: !!u.phoneVerifiedAt, createdAt: u.createdAt, ...extra,
 });

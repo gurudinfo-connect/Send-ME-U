@@ -26,6 +26,8 @@ import Calendar from './screens/Calendar';
 import LiveLocation from './screens/LiveLocation';
 import CoupleSync from './couple/CoupleSync';
 import EventSync from './callEvents/EventSync';
+import NotificationHub from './components/NotificationHub';
+import CallOverlay from './calls/CallOverlay';
 import { EventsList, EventForm, AddGuests, EventDetails, JoinLink } from './screens/CallEvents';
 import CallRoom from './screens/CallRoom';
 import Memories from './screens/Memories';
@@ -38,7 +40,7 @@ function Protected() {
   const { user, ready } = useAuth();
   const loc = useLocation();
   if (!ready) return null;
-  return user ? <><CoupleSync /><EventSync /><Outlet /></> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  return user ? <><CoupleSync /><EventSync /><NotificationHub /><CallOverlay /><Outlet /></> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 }
 
 // Screens that show the bottom navigation

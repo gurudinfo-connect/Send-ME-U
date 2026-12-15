@@ -69,7 +69,9 @@ export function createApp(): Express {
     res.setHeader('Content-Type', obj.mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('Cache-Control', `private, max-age=${Math.max(60, Math.min(env.MEDIA_URL_TTL, Math.floor(exp - Date.now() / 1000)))}`);
+    const secsLeft = Math.floor(exp - Date.now() / 1000);
+    // permanent (profile-picture) links never change content: the key is new for every upload, so cache them for a year
+    res.setHeader('Cache-Control', secsLeft > 30 * 86400 ? 'private, max-age=31536000, immutable' : `private, max-age=${Math.max(60, Math.min(env.MEDIA_URL_TTL, secsLeft))}`);
     res.setHeader('Accept-Ranges', 'bytes');
     if (obj.contentRange) { res.status(206); res.setHeader('Content-Range', obj.contentRange); }
     const stream = obj.stream as any;

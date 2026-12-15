@@ -1,0 +1,41 @@
+# Fixes in this build (frontend)
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Chat stays "unread" after opening it | The app never told the server a chat was read | `Chat.jsx` calls `POST /conversations/:id/read` when a chat opens, when a message arrives while it is open, and when you return to the app. Home refreshes live (`smu:chats-changed`). |
+| No notifications | The app never asked for permission or sent its phone token to the server | New `services/push.js` (permission, token → `POST /users/me/devices`, Android channels, tap-to-open). New `components/NotificationHub.jsx` shows an in-app banner for messages that arrive while the app is open and keeps the unread badge correct. |
+| Voice / video call buttons only showed a toast | They were placeholders | New `calls/callEngine.js` + `calls/CallOverlay.jsx`: real 1:1 WebRTC calls using the backend's existing call API and socket signalling (ringing, accept/decline, mute, camera, hang up, missed/declined/no-answer). Calls tab buttons use it too. |
+| "avatar: Invalid input: expected string, received null" on New chat | The app sent `avatar: null` for people without a photo | `NewChat` now sends only the user id (backend also accepts null). |
+| Raw time like `2026-12-14T11:43:12.792Z` in the chat list / call log | The server sends ISO timestamps | Formatted as `10:32`, `Yesterday`, `Mon`, `Dec 14`. |
+| Realtime events missed after the phone slept | Second socket was opened while the first was connecting; expired token was never refreshed on reconnect | `services/socket.js` reuses one socket, refreshes the token and reconnects. |
+| Typing indicator never showed | Server sends `{typing}`, app read `{on}` | App accepts both. |
+
+## Android project (not part of the zip, you must do these once)
+1. Put your Firebase `google-services.json` in `android/app/`.
+2. In `android/app/src/main/AndroidManifest.xml` add:
+   `<uses-permission android:name="android.permission.RECORD_AUDIO"/>`, `CAMERA`, `MODIFY_AUDIO_SETTINGS`.
+3. `npm run mobile:sync:android`, then rebuild the APK. Install it and allow notifications when asked.
+4. iOS needs Firebase Messaging added natively so the app receives an FCM token (Android works as is).
+
+## Stay signed in + profile photo (this build)
+| Problem | Cause | Fix |
+|---|---|---|
+| Logged out by itself (phone restart, no signal, app reopened) | `bootstrap()` wiped the tokens on ANY error, including being offline or a server hiccup. A failed token refresh caused by no network also signed the user out. "Remember me" off kept tokens in tab-only `sessionStorage`. | Sign-out now happens only when the server really rejects the session (401 after a refresh attempt), the user taps Log out, or the session is revoked. Offline/timeouts/5xx keep the session and open with the last known profile, then re-check when the network returns. Tokens are always persistent and are mirrored to native storage (`@capacitor/preferences`), so the WebView cache being cleared cannot log the user out. |
+| Must log out when the app is uninstalled | - | Uninstall deletes the app's storage (localStorage + native Preferences), so the user is signed out. Do the Android step below so a backup cannot restore the login. |
+
+**Run once:** `npm install` then `npm run mobile:sync:android` (new plugin `@capacitor/preferences`) and rebuild the app.
+
+**Android (so an uninstall really logs out):** in `android/app/src/main/AndroidManifest.xml`, on the `<application ...>` tag set `android:allowBackup="false"` and `android:fullBackupContent="false"` (also add `android:dataExtractionRules="@xml/data_extraction_rules"` pointing to a file that excludes everything, if you use Android 12+ rules). Otherwise Google backup can restore the old login after a reinstall.
+
+## Screens fixed from the screenshots (this build)
+| Problem | Cause | Fix |
+|---|---|---|
+| Story / clip upload: "timeout of 15000ms exceeded" | Every request had a 15 s limit, including uploads | Uploads now allow up to 10 minutes (`UPLOAD_TIMEOUT` in `services/api.js`) |
+| Publish Clip: "That file is too large" | Server accepted only 50 MB for everything, and a phone video is often bigger | Videos can be up to 200 MB (see backend). The app also checks the size first and tells you the size and the limit |
+| Reels (Daily Smiles): black screen + "Tap play to start this video" | The video link had expired or the file was missing, and nothing told you | Loading spinner, a "This video couldn't be loaded / Try again" state, and Try again fetches fresh links |
+| Switch turned ON stays grey | A light-theme CSS rule overrode the "on" colour | ON is now always blue, in light and dark theme |
+| Profile zoom icons were green | Hard-coded green | Now blue; the placeholder is the brand gradient |
+| Default profile picture | A plain logo / single letter | Brand-gradient picture with the person's registered-name initials and the Send ME/U logo badge (`services/defaultAvatar.js`), applied to every person/chat that has no photo |
+| App icon | Old icon | New glossy mail icon: web/PWA icons replaced; Android + iOS launcher icons in `resources/` |
+
+**App icon on the phone:** `npm run mobile:sync:android` (or `:ios`) now also copies the new launcher icons into the native project automatically (`tools/apply-app-icons.mjs`; `npm run mobile:icons` runs only that step). Uninstall the old app and install the new build to see it; some launchers cache the old icon.

@@ -6,7 +6,7 @@ import { idParam, uuid, validate, wrap } from '../lib/http';
 import { removeObject, saveUpload, toUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
-import { upload } from '../middleware/upload';
+import { upload, uploadVideo } from '../middleware/upload';
 import { addDays, startOfDay } from './engine';
 import { blockedIds, card, fmtDate, toDate } from './common';
 
@@ -72,7 +72,7 @@ miscRouter.get('/memories', validate({ query: z.object({ type: z.enum(['photo', 
   });
   res.json(rows.map((m) => memDto(m, req.user.id)));
 }));
-miscRouter.post('/memories', uploadLimiter, upload.single('file'), wrap(async (req, res) => {
+miscRouter.post('/memories', uploadLimiter, uploadVideo.single('file'), wrap(async (req, res) => {
   if (!req.file) throw bad('Choose a photo or video');
   const album = String(req.body.album || 'General').trim().slice(0, 60) || 'General';
   const c = await myCouple(req.user.id);
@@ -155,7 +155,7 @@ miscRouter.get('/channels/:id/clips', validate({ params: idParam, query: z.objec
   const items = rows.slice(0, limit);
   res.json({ items: items.map(clipDto), nextBefore: more ? items[items.length - 1].createdAt.toISOString() : null });
 }));
-miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimiter, upload.single('media'), wrap(async (req, res) => {
+miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimiter, uploadVideo.single('media'), wrap(async (req, res) => {
   const ch = await prisma.channel.findUnique({ where: { id: req.params.id }, select: { id: true, name: true, category: true, ownerId: true, owner: { select: { role: true } } } });
   if (!ch) throw notFound('Channel not found');
   if (ch.category === 'Archived') throw new HttpError(403, 'This channel is no longer accepting clips', 'forbidden');

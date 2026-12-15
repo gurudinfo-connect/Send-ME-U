@@ -6,11 +6,11 @@ import { HttpError, bad, forbidden, notFound } from '../lib/errors';
 import { idParam, page, q, uuid, validate, wrap } from '../lib/http';
 import { inQuietHours, notify, sendPush } from '../lib/notify';
 import { isOnline, onlineSet } from '../lib/presence';
-import { emitToConversation, emitToUser, emitToUsers } from '../lib/realtime';
-import { removeObject, saveUpload, toUrl } from '../lib/storage';
+import { emitToConversation, emitToUser, emitToUsers, isViewingConversation } from '../lib/realtime';
+import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { sendLimiter, uploadLimiter } from '../middleware/rateLimit';
-import { upload } from '../middleware/upload';
+import { upload, uploadVideo } from '../middleware/upload';
 import { blockedIds, card, directKey, isBlockedBetween } from './common';
 import { assertConversationAccessible, hasPrivateAccess, lockedConversationIds, setLocked } from './private';
 import { broadcastStreak, recordActivity } from './streaks';
@@ -135,7 +135,7 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
       friendId: other?.id, name: isGroup ? c.group?.name : m.contactName || other?.fullName || 'Chat', fullName: other?.fullName, handle: other ? `@${other.username}` : undefined,
       about: isGroup ? c.group?.about : other?.profile?.about || other?.profile?.bio || '', phone: m.contactPhone || other?.phone || undefined, location: other?.profile?.location || undefined,
       joined: other ? other.createdAt : c.createdAt, heart: coupleSet.has(c.id), favorite: m.favorite,
-      avatar: toUrl(isGroup ? c.group?.avatarUrl : other?.profile?.avatarThumbUrl || other?.profile?.avatarUrl),
+      avatar: toAvatarUrl(isGroup ? c.group?.avatarUrl : other?.profile?.avatarThumbUrl || other?.profile?.avatarUrl),
       last: last ? previewText(last as any) : '', time: (last?.createdAt ?? c.createdAt), lastMessageAt: c.lastMessageAt, lastFrom: last ? (last.senderId === me ? 'me' : 'them') : undefined,
       unread: muted ? U.get(c.id) ?? 0 : U.get(c.id) ?? 0, locked: opts.onlyLocked ? true : false, pinned: !!m.pinnedAt, pinnedAt: m.pinnedAt, archived: !!m.archivedAt, muted,
       mutedUntil: muted && m.mutedUntil!.getTime() < FOREVER.getTime() ? m.mutedUntil : null, wallpaper: m.wallpaper ?? undefined, disappearAfterSec: c.disappearAfterSec,
@@ -192,7 +192,7 @@ async function oneConversation(me: string, id: string, req?: Request) {
 
 const createBody = z.object({
   userId: uuid.optional(), userIds: z.array(uuid).max(255).optional(), group: z.boolean().optional(), type: z.enum(['direct', 'group']).optional(),
-  name: z.string().trim().max(60).optional(), about: z.string().max(300).optional(), avatar: z.string().optional(),
+  name: z.string().trim().max(60).nullish(), about: z.string().max(300).nullish(), avatar: z.string().nullish(), // the app sends null for people without a photo
 });
 async function createConversation(req: Request) {
   const b = req.body as z.infer<typeof createBody>; const me = req.user.id;
@@ -207,7 +207,7 @@ async function createConversation(req: Request) {
     const c = await prisma.conversation.create({
       data: {
         type: 'GROUP', createdById: me,
-        group: { create: { name: b.name, about: b.about ?? '', inviteCode: randomId(14), createdById: me, members: { create: [{ userId: me, role: 'OWNER' }, ...okIds.map((userId) => ({ userId, addedById: me }))] } } },
+        group: { create: { name: b.name as string, about: b.about ?? '', inviteCode: randomId(14), createdById: me, members: { create: [{ userId: me, role: 'OWNER' }, ...okIds.map((userId) => ({ userId, addedById: me }))] } } },
         members: { create: [{ userId: me, role: 'OWNER' }, ...okIds.map((userId) => ({ userId }))] },
       },
     });
@@ -225,7 +225,8 @@ chatRouter.post('/direct', validate({ body: z.object({ userId: uuid }) }), wrap(
 // read-all must be before /:id
 chatRouter.patch('/read-all', wrap(async (req, res) => {
   const locked = await lockedConversationIds(req.user.id);
-  await prisma.conversationMember.updateMany({ where: { userId: req.user.id, leftAt: null, conversationId: { notIn: locked } }, data: { lastReadAt: new Date() } });
+  const mine = await prisma.conversationMember.findMany({ where: { userId: req.user.id, leftAt: null, conversationId: { notIn: locked } }, select: { conversationId: true } });
+  for (const m of mine) await markRead(req.user.id, m.conversationId).catch(() => {}); // updates lastReadAt AND the senders' ticks
   res.json({ ok: true });
 }));
 
@@ -396,7 +397,11 @@ async function afterSend(r: Awaited<ReturnType<typeof sendMessage>>, senderId: s
   const sender = await prisma.user.findUnique({ where: { id: senderId }, select: { fullName: true } });
   const conv = await prisma.conversation.findUnique({ where: { id: message.conversationId }, include: { group: true } });
   const title = conv?.type === 'GROUP' ? `${sender?.fullName} @ ${conv.group?.name}` : sender?.fullName || 'New message';
-  const offline = memberIds.filter((u) => u !== senderId && !r.online?.has(u));
+  // Push to everyone except the sender and people who have THIS chat open right now. "Online" is not good enough:
+  // a phone keeps its socket for a while after the app is backgrounded, and those users used to get no notification at all.
+  const others = memberIds.filter((u) => u !== senderId);
+  const viewing = new Set((await Promise.all(others.map(async (u) => ((await isViewingConversation(u, message.conversationId)) ? u : null)))).filter(Boolean) as string[]);
+  const offline = others.filter((u) => !viewing.has(u));
   const rows = offline.length ? await prisma.conversationMember.findMany({ where: { conversationId: message.conversationId, userId: { in: offline } }, include: { user: { select: { settings: true } } } }) : [];
   for (const m of rows) {
     const s = m.user.settings;
@@ -425,7 +430,7 @@ chatRouter.post('/:id/messages', sendLimiter, validate({ params: idParam, body: 
   res.status(r.duplicate ? 200 : 201).json(messageDto(r.message, req.user.id, members));
 }));
 
-chatRouter.post('/:id/media', uploadLimiter, sendLimiter, upload.single('file'), wrap(async (req, res) => {
+chatRouter.post('/:id/media', uploadLimiter, sendLimiter, uploadVideo.single('file'), wrap(async (req, res) => {
   const id = req.params.id; z.guid().parse(id);
   await requireMember(req.user.id, id); await assertConversationAccessible(req, id);
   if (!req.file) throw bad('Choose a file to send');

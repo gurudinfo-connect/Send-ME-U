@@ -1,10 +1,13 @@
 import axios from 'axios';
+import { Capacitor } from '@capacitor/core';
+import { Preferences } from '@capacitor/preferences';
 import * as mock from '../data/mock';
 import { canViewContent, selectTab } from '../profile/relations';
 import { streakService } from './streakService';
 import { coupleService } from './coupleService';
 import { callEventService } from '../callEvents/eventService';
 import { randomId } from '../callEvents/logic';
+import { withDefaultAvatars } from './defaultAvatar';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api/v1';
 // Demo mode is ON unless explicitly turned off (VITE_USE_MOCK=false) - so a deploy without env vars still works instead of calling localhost
@@ -19,26 +22,60 @@ export const privateSession = {
 };
 const TOKEN_KEY = 'smu_token';
 const REFRESH_KEY = 'smu_refresh';
+const USER_KEY = 'smu_user';
+
+// A signed-in person stays signed in until they tap Log out, the session is revoked on the server, or the app is uninstalled.
+// Tokens are therefore ALWAYS kept in persistent storage (never tab-only sessionStorage), and on the phone they are also mirrored
+// into native storage (Android SharedPreferences / iOS UserDefaults), which survives the WebView cache being cleared or purged.
+// Uninstalling the app deletes both copies, which is what logs the person out.
+const isNative = () => { try { return Capacitor.isNativePlatform(); } catch { return false; } };
+const mirror = (key, value) => {
+  if (!isNative()) return;
+  const job = value == null ? Preferences.remove({ key }) : Preferences.set({ key, value });
+  Promise.resolve(job).catch(() => { /* best effort: localStorage is still the primary copy */ });
+};
 
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY),
-  set: (t, remember = true) => { (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, t); },
-  // The refresh token lives where the access token lives (localStorage = "remember me", sessionStorage = this tab only)
+  // the second argument (old "remember me") is ignored on purpose: sessions are always persistent
+  set: (t) => { if (!t) return; localStorage.setItem(TOKEN_KEY, t); sessionStorage.removeItem(TOKEN_KEY); mirror(TOKEN_KEY, t); },
   getRefresh: () => localStorage.getItem(REFRESH_KEY) || sessionStorage.getItem(REFRESH_KEY),
-  setRefresh: (t, remember = true) => { if (t) (remember ? localStorage : sessionStorage).setItem(REFRESH_KEY, t); },
-  clear: () => { for (const k of [TOKEN_KEY, REFRESH_KEY]) { localStorage.removeItem(k); sessionStorage.removeItem(k); } },
+  setRefresh: (t) => { if (!t) return; localStorage.setItem(REFRESH_KEY, t); sessionStorage.removeItem(REFRESH_KEY); mirror(REFRESH_KEY, t); },
+  // last known profile, so the app can open straight into the signed-in screens even when the phone is offline
+  getUser: () => { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; } },
+  setUser: (u) => { if (!u) return; try { const v = JSON.stringify(u); localStorage.setItem(USER_KEY, v); mirror(USER_KEY, v); } catch { /* storage full */ } },
+  clear: () => { for (const k of [TOKEN_KEY, REFRESH_KEY, USER_KEY]) { localStorage.removeItem(k); sessionStorage.removeItem(k); mirror(k, null); } },
 };
+
+// Called once at start-up (before the first request). If the WebView lost its localStorage but the native copy is still there,
+// put the session back instead of signing the person out.
+export async function restoreSession() {
+  if (!isNative()) return;
+  try {
+    for (const k of [TOKEN_KEY, REFRESH_KEY, USER_KEY]) {
+      if (localStorage.getItem(k)) continue;
+      const { value } = await Preferences.get({ key: k });
+      if (value) localStorage.setItem(k, value);
+    }
+    // keep the native copy current with what localStorage holds
+    for (const k of [TOKEN_KEY, REFRESH_KEY, USER_KEY]) { const v = localStorage.getItem(k); if (v) mirror(k, v); }
+  } catch { /* ignore: fall back to whatever localStorage has */ }
+}
 
 // Access tokens are short-lived (15 min). On a 401 we trade the refresh token for a new pair ONCE (shared by concurrent
 // requests) and retry; only if that fails is the user signed out. Refresh tokens rotate, so the new one is stored right away.
 let refreshing = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function refreshSession() {
   const rt = tokenStore.getRefresh();
   if (!rt) return Promise.reject(new Error('no refresh token'));
   refreshing ||= axios.post(`${API_BASE}/auth/refresh`, { refreshToken: rt }, { timeout: 15000 }).then((r) => {
-    const remember = !!localStorage.getItem(REFRESH_KEY);
-    tokenStore.set(r.data.accessToken || r.data.token, remember); tokenStore.setRefresh(r.data.refreshToken, remember);
+    tokenStore.set(r.data.accessToken || r.data.token); tokenStore.setRefresh(r.data.refreshToken);
     return r.data.accessToken || r.data.token;
+  }).catch(async (e) => {
+    // 409 = another request (or tab) refreshed at the same moment. Its new tokens are already stored, so just use them.
+    if (e?.response?.status === 409) { await sleep(400); const t = tokenStore.get(); if (t && tokenStore.getRefresh() !== rt) return t; }
+    throw e;
   }).finally(() => { refreshing = null; });
   return refreshing;
 }
@@ -57,11 +94,20 @@ http.interceptors.response.use(
     const isAuthCall = /\/auth\/(login|register|refresh|google|firebase-phone)(?:$|[/?])/.test(cfg?.url || '');
     if (err.response?.status === 401 && tokenStore.get() && cfg && !cfg._retried && !isAuthCall && tokenStore.getRefresh()) {
       cfg._retried = true;
-      try { const t = await refreshSession(); cfg.headers.Authorization = `Bearer ${t}`; return http(cfg); } catch { /* fall through to sign-out */ }
+      let t = null;
+      try { t = await refreshSession(); }
+      catch (e2) {
+        // No answer (phone offline, server restarting) or a server error: that is NOT a reason to sign the person out.
+        // Keep the tokens and let this one request fail; the next one retries.
+        const st = e2?.response?.status;
+        if (!st || st >= 500) return Promise.reject(err);
+        // otherwise the server really refused the refresh token -> fall through to sign-out
+      }
+      if (t) { cfg.headers.Authorization = `Bearer ${t}`; return http(cfg); }
     }
     if (err.response?.status === 401 && tokenStore.get() && !isAuthCall) {
       tokenStore.clear();
-      window.dispatchEvent(new Event('smu:unauthorized')); // session really is over -> logout
+      window.dispatchEvent(new Event('smu:unauthorized')); // session really is over (revoked / expired on the server) -> logout
     }
     return Promise.reject(err);
   },
@@ -167,10 +213,13 @@ if (USE_MOCK) seedStoryChats();
 async function call(realFn, mockFn) {
   if (USE_MOCK) { await wait(); return mockFn(); }
   const { data } = await realFn();
-  return data?.data ?? data;
+  return withDefaultAvatars(data?.data ?? data); // people without a photo get the default (name + logo) picture
 }
 const form = (obj) => { const f = new FormData(); Object.entries(obj).forEach(([k, v]) => v != null && f.append(k, v)); return f; };
-const multipart = { headers: { 'Content-Type': 'multipart/form-data' } };
+// Uploads (photos, videos, stories) can take minutes on a phone connection. The normal 15 s limit is only for small JSON calls;
+// with it a story or clip upload failed with "timeout of 15000ms exceeded".
+export const UPLOAD_TIMEOUT = 10 * 60 * 1000;
+const multipart = { headers: { 'Content-Type': 'multipart/form-data' }, timeout: UPLOAD_TIMEOUT };
 
 export const api = {
   // auth
@@ -182,7 +231,7 @@ export const api = {
     }
 
     return http.post('/auth/google', { idToken, ...consent })
-      .then((r) => r.data);
+      .then((r) => withDefaultAvatars(r.data));
   },
 
   // Firebase Phone OTP login
@@ -194,7 +243,7 @@ export const api = {
     }
 
     return http.post('/auth/firebase-phone', { idToken, ...consent })
-      .then((r) => r.data);
+      .then((r) => withDefaultAvatars(r.data));
   },
   login: (b) => call(() => http.post('/auth/login', b), () => {
     if (b.password === 'wrong') throw { message: 'Invalid credentials' };
@@ -222,7 +271,7 @@ export const api = {
   privateSetup: (pin) => call(() => http.post('/private/setup', { pin }), () => ({ token: 'demo-private' })),
   privateUnlock: (pin) => call(() => http.post('/private/unlock', { pin }), () => ({ token: 'demo-private' })),
   createConversation: (b) => call(() => http.post('/conversations', b), () => {
-    const c = { id: uid(), type: b.group ? 'group' : 'direct', name: b.name, avatar: b.avatar, last: 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages' };
+    const who = !b.group && db.people.find((x) => x.id === b.userId); const c = { id: uid(), type: b.group ? 'group' : 'direct', friendId: b.userId, name: b.name || who?.name || 'Chat', avatar: b.avatar ?? who?.avatar, last: 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages' };
     db.conversations.unshift(c); return c;
   }),
   conversation: (id) => call(() => http.get(`/conversations/${id}`), () => db.conversations.find((c) => c.id === id)),
@@ -323,7 +372,7 @@ export const api = {
   });
 
   const response = await http.post('/posts', data, {
-    timeout: 120000
+    timeout: UPLOAD_TIMEOUT
   });
 
   return response.data;
@@ -442,7 +491,7 @@ export const api = {
   ),
   deleteChannelClip: (id, clipId) => call(() => http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`), () => ({ ok: true })),
   uploadChannelClip: (id, file, { title = '', caption = '' } = {}) => call(
-    () => http.post(`/channels/${encodeURIComponent(id)}/clips`, form({ media: file, title, caption }), { ...multipart, timeout: 120000 }),
+    () => http.post(`/channels/${encodeURIComponent(id)}/clips`, form({ media: file, title, caption }), multipart),
     () => { throw new Error('Channel clip uploads require the real backend (VITE_USE_MOCK=false)'); }
   ),
   likeChannelClip: (id, clipId, liked) => call(
@@ -474,6 +523,10 @@ export const api = {
     const c = { id: uid(), fav: false, dir: 'out', when: 'Today, ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), ...b };
     db.calls.unshift(c); return c;
   }),
+  markRead: (id) => call(() => http.post(`/conversations/${id}/read`), () => { const c = db.conversations.find((x) => x.id === id); if (c) c.unread = 0; return { ok: true }; }),
+  registerDevice: (b) => call(() => http.post('/users/me/devices', b), () => ({ ok: true })),
+  iceServers: () => call(() => http.get('/calls/ice-servers'), () => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })),
+  startCall: (b) => call(() => http.post('/calls', b), () => { throw { message: 'Calls need the live server' }; }),
   markAllRead: () => call(() => http.patch('/conversations/read-all'), () => { db.conversations.forEach((c) => { if (!c.locked && c.type !== 'couple') c.unread = 0; }); return { ok: true }; }),
   lockChat: (id, locked) => call(() => http.patch(`/conversations/${id}/lock`, { locked }), () => { const c = db.conversations.find((x) => x.id === id); if (c) c.locked = locked; return c; }),
   places: () => call(() => http.get('/places'), () => db.places),

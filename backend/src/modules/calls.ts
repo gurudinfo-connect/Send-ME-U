@@ -9,7 +9,7 @@ import { logger } from '../lib/logger';
 import { notify } from '../lib/notify';
 import { onlineSet } from '../lib/presence';
 import { emitToUser, emitToUsers } from '../lib/realtime';
-import { saveUpload, toUrl } from '../lib/storage';
+import { saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { blockedIds, card, isBlockedBetween, MS } from './common';
 import { eventState, joinDecision, mergeGuests, reminderAt, reminderLabel, validateEvent, ms as toMs } from './rules/callEvents';
@@ -157,6 +157,18 @@ export async function closeCall(callId: string, me: string, reason: 'hangup' | '
   return loadForUser(callId, me);
 }
 
+/** Calls that are still ringing for this user. Re-sent when their app (re)connects, e.g. after tapping the "incoming call" push while the app was closed. */
+export async function pendingIncoming(userId: string) {
+  const rows = await prisma.call.findMany({
+    where: { status: 'RINGING', createdAt: { gt: new Date(Date.now() - RING_SECONDS * 1000) }, callerId: { not: userId }, participants: { some: { userId, role: 'callee', leftAt: null } } },
+    include: callInclude, orderBy: { createdAt: 'desc' }, take: 1,
+  });
+  return rows.map((c) => {
+    const caller = c.participants.find((p) => p.userId === c.callerId);
+    return { callId: c.id, video: c.type === 'VIDEO', conversationId: c.conversationId, from: caller ? card(caller.user) : null, ringSeconds: Math.max(5, RING_SECONDS - Math.round((Date.now() - c.createdAt.getTime()) / 1000)), at: c.createdAt.toISOString() };
+  });
+}
+
 /** Job: ringing calls nobody answered become MISSED; calls "ongoing" for far too long are closed. */
 export async function expireCalls() {
   const now = new Date();
@@ -209,7 +221,7 @@ callsRouter.put('/favorites/:id', validate({ params: idParam, body: z.object({ f
 
 // ── scheduled calls (personal "call X at time" reminders)
 const schedBody = z.object({ peerId: uuid, at: z.string().datetime({ offset: true }), video: z.boolean().default(false), note: z.string().trim().max(200).default('') });
-const schedDto = (s: any) => ({ id: s.id, peerId: s.peerId, name: s.peer.fullName, handle: `@${s.peer.username}`, avatar: toUrl(s.peer.profile?.avatarThumbUrl || s.peer.profile?.avatarUrl), at: s.at.toISOString(), video: s.video, note: s.note });
+const schedDto = (s: any) => ({ id: s.id, peerId: s.peerId, name: s.peer.fullName, handle: `@${s.peer.username}`, avatar: toAvatarUrl(s.peer.profile?.avatarThumbUrl || s.peer.profile?.avatarUrl), at: s.at.toISOString(), video: s.video, note: s.note });
 callsRouter.get('/scheduled', wrap(async (req, res) => {
   const rows = await prisma.scheduledCall.findMany({ where: { userId: req.user.id, at: { gte: new Date(Date.now() - MS.hour) } }, orderBy: { at: 'asc' }, take: 100, include: { peer: { include: { profile: true } } } });
   res.json(rows.map(schedDto));
