@@ -36,6 +36,6 @@
 | Switch turned ON stays grey | A light-theme CSS rule overrode the "on" colour | ON is now always blue, in light and dark theme |
 | Profile zoom icons were green | Hard-coded green | Now blue; the placeholder is the brand gradient |
 | Default profile picture | A plain logo / single letter | Brand-gradient picture with the person's registered-name initials and the Send ME/U logo badge (`services/defaultAvatar.js`), applied to every person/chat that has no photo |
-| App icon | Old icon | New glossy mail icon: web/PWA icons replaced; Android + iOS launcher icons in `resources/` |
+| App icon | Old icon | Your round and square icons, with no background: Android `ic_launcher` = square style, `ic_launcher_round` = round style (transparent adaptive icons, so no white tile is added); iOS gets the square art on a matching gradient fill (Apple does not allow transparent icons); web/PWA icons replaced. Files are in `resources/` |
 
 **App icon on the phone:** `npm run mobile:sync:android` (or `:ios`) now also copies the new launcher icons into the native project automatically (`tools/apply-app-icons.mjs`; `npm run mobile:icons` runs only that step). Uninstall the old app and install the new build to see it; some launchers cache the old icon.
