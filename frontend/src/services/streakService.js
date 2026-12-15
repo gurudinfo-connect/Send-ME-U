@@ -2,7 +2,7 @@
 // all rules live in ../streaks/engine.js, state is persisted per browser, and every change is
 // broadcast on `streakBus` exactly like a `streak:update` socket event would be.
 // With a real backend, the same engine runs server-side and api.js talks to /streaks (see docs/STREAKS.md).
-import { newStreak, applyActivity, evaluate, recover as recoverStreak, contributionStatus, shouldRemind, markReminded, defaultReminderPrefs, addDays, dayKey, startOfDay, friendshipMessage } from '../streaks/engine.js';
+import { newStreak, applyActivity, evaluate, recover as recoverStreak, contributionStatus, shouldRemind, markReminded, defaultReminderPrefs, addDays, dayKey, startOfDay, friendshipMessage, streakExtras, isPhotoActivity, newPhotoStreak } from '../streaks/engine.js';
 
 export const streakBus = new EventTarget();
 const KEY = 'smu_streaks_v1';
@@ -50,6 +50,7 @@ export function summarize(s, cid, now = Date.now()) {
     milestones: e.milestones, nextMilestone: [3, 7, 14, 30, 50, 100, 365].find((m) => m > e.count) || null,
     recovery: e.recovery.available, recoveryUsed: e.recovery.history.length, blocked: e.blocked || e.removed,
     message: friendshipMessage(e.count, e.status),
+    ...streakExtras(e, now, ME, f.id),
   };
 }
 
@@ -74,6 +75,12 @@ export const streakService = {
     const s = m.states[cid] || (m.states[cid] = newStreak({ friendshipId: cid, userIds: [ME, f.id], tz: localTz(), now }));
     const r = applyActivity(s, { ...activity, at: activity.at ?? now }, { now });
     if (r.changed) { m.states[cid] = r.state; save(); }
+    // photo streak runs beside the chat streak: only photos count
+    if (r.changed && isPhotoActivity(activity)) {
+      const cur = m.states[cid];
+      const pr = applyActivity(cur.photo || newPhotoStreak(cur, now), { ...activity, at: activity.at ?? now }, { now });
+      if (pr.changed) { m.states[cid] = { ...cur, photo: pr.state }; save(); }
+    }
     const summary = summarize(m.states[cid], cid, now);
     if (r.changed) streakBus.dispatchEvent(new CustomEvent('streak:update', { detail: { friendshipId: cid, summary, events: r.events } }));
     return { summary, events: r.events, ignored: r.ignored };

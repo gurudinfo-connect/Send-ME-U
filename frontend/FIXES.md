@@ -53,3 +53,16 @@ Top-right ⋮ in the photo viewer and the Reels viewer. Your own posts: **Archiv
 ## Reel / post upload "Network Error" (this build)
 * Before any file upload the app refreshes the access token if it is about to expire (it lives 15 min). Before, an expired token made the server answer 401 while the video was still being sent; the connection closed and the app only saw "Network Error".
 * Upload button now shows progress ("Uploading… 45%"). Files over ~95 MB are refused up front with a clear message (hosting proxies reject ~100 MB bodies). Connection failures say what happened instead of "Network Error".
+
+## Phone contact sync
+* New Chat has a **Sync phone contacts** button. The phone's address book is matched against registered numbers / emails on the server (`POST /discover/contacts/match`, nothing is stored) and matches are listed under "Contacts on Send ME/U" with the name saved in the phone.
+* **Native app setup (once):** `npm i @capacitor-community/contacts && npx cap sync`, then rebuild. The plugin adds the READ_CONTACTS permission on Android; on iOS add `NSContactsUsageDescription` to Info.plist ("Find friends who already use Send ME/U").
+* Chrome on Android (web) uses the browser Contact Picker, where the person chooses which contacts to share. Desktop browsers cannot read contacts.
+* Update the Privacy Policy to say contacts are read to find friends and not stored.
+
+## Story video shape + 1-minute limit (this build)
+| Problem | Cause | Fix |
+|---|---|---|
+| Horizontal story video was cropped to a tall frame (Daily > My Story card and the story viewer) | The server returns the editor settings (crop/fit, filter, drawings, music) inside `meta`, but the viewer read `item.transform`, which was always empty, so it fell back to "cover" (crop). The My Story card also forced `cover`. | `api.stories()` now maps `meta` onto each item. Default fit is now "contain": a vertical video stays vertical, a horizontal video sits in the middle with plain black space above and below. The My Story card uses the same fit. (Blurred background removed; the editor's Fill button still crops on purpose.) |
+| Videos longer than 1 minute were only rejected by the server after a long upload | No check in the app | The app reads the video length when you pick it and says "Stories can be up to 1 minute". The in-app camera stops by itself at 1:00 and shows a counter. The server still enforces 60 s (`maxVideoSec` in `routes/stories`). |
+| Story music did not play for stories loaded from the server | Server sends the music as a URL string, viewer expected `{src,name}` | Mapped in the same step |

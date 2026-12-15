@@ -80,6 +80,7 @@ export function evaluate(state, now, cfg = {}) {
       const recent = s.recovery.history.some((h) => now - h.at < c.recoveryCooldownDays * 86400e3);
       s.recovery.available = recent ? null : { previousCount: s.count, expiredAt, eligibleUntil: expiredAt + c.recoveryWindowHours * HOUR, streakId: s.streakId };
       events.push({ type: 'expired', previousCount: s.count });
+      s.lastRun = s.count; // remembered so the UI can show the "cold" (blue) streak and the faded photo streak
       s.count = 0; s.status = 'expired'; s.expiresAt = null; s.startedAt = null;
     } else if (gap === 1 && deadline - now <= c.atRiskHours * HOUR) s.status = 'at_risk';
     else s.status = 'active';
@@ -178,4 +179,36 @@ export function friendshipMessage(count, status) {
   if (count >= 7) return 'Nice rhythm, you two.';
   if (count >= 1) return 'You two keep showing up for each other.';
   return 'Send a message to start a streak.';
+}
+
+// ---------- presentation extras (cold chat streak + photo streak) ----------
+export const COLD_MAX_DAYS = 30;       // the blue "days without talking" flame disappears after this long
+export const PHOTO_FADE_DAYS = 3;      // a lost photo streak stays visible (faded) this many days, then is gone
+// Photo streak = a second, independent streak kept in state.photo: both friends must SEND A PHOTO on the same day.
+// It reuses the exact same rules (day in the friendship timezone, one missed day ends it).
+export const isPhotoActivity = (a) => !!a && a.kind === 'image' && !a.automated && !a.system;
+export const newPhotoStreak = (state, now = Date.now()) => newStreak({ friendshipId: state.friendshipId, userIds: state.userIds, tz: state.tz, now });
+
+// state: an EVALUATED chat-streak state (see evaluate). Returns what the badges need.
+export function streakExtras(state, now, meId, friendId) {
+  const tz = state.tz || 'UTC'; const today = dayKey(now, tz);
+  // chat streak that ended: blue flame with the number of days nobody talked
+  let cold = false; let coldDays = 0;
+  if (state.count === 0 && state.status === 'expired' && state.lastMutualDay && (state.lastRun ?? state.longest ?? 0) >= 2) {
+    const d = diffDays(today, state.lastMutualDay) - 1;
+    if (d >= 1 && d <= COLD_MAX_DAYS) { cold = true; coldDays = d; }
+  }
+  // photo streak: fade 0 = live, 1 = fading (a day has passed without both sending a photo), 2 = faded out (lost, shown ghosted for a few days)
+  let photo = { visible: false, count: 0, fade: 0, longest: 0, me: false, them: false, doneToday: false };
+  if (state.photo) {
+    const { state: p } = evaluate(state.photo, now);
+    const since = p.lastMutualDay ? diffDays(today, p.lastMutualDay) : null;
+    const me = !!p.day?.contributed?.[meId]; const them = !!p.day?.contributed?.[friendId];
+    if (p.count > 0) {
+      photo = { visible: true, count: p.count, fade: since === 1 ? 1 : 0, longest: p.longest, me, them, doneToday: since === 0 };
+    } else if (p.status === 'expired' && (p.lastRun || 0) >= 2 && since != null && since - 1 >= 1 && since - 1 <= PHOTO_FADE_DAYS) {
+      photo = { visible: true, count: p.lastRun, fade: 2, longest: p.longest, me, them, doneToday: false };
+    }
+  }
+  return { cold, coldDays, photo };
 }

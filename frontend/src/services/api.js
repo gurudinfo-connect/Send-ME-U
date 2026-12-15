@@ -149,6 +149,13 @@ const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 // In-memory demo state used when VITE_USE_MOCK=true
+// Server story item -> the shape the story viewer uses (settings from `meta`, music as {src,name,artist,start}).
+const flattenStoryItem = (i) => {
+  const m = i.meta && typeof i.meta === 'object' ? i.meta : {};
+  const am = i.audioMeta || m.audioMeta || {};
+  return { ...i, filter: i.filter ?? m.filter, transform: i.transform ?? m.transform, overlay: i.overlay ?? m.overlay, mentions: i.mentions ?? m.mentions,
+    audio: typeof i.audio === 'string' && i.audio ? { src: i.audio, name: am.name || am.title || 'Music', artist: am.artist, start: am.start || 0 } : (i.audio || null) };
+};
 const db = {
   conversations: clone(mock.conversations), events: clone(mock.events), media: clone(mock.media),
   journal: clone(mock.journal), goals: clone(mock.goals), stories: mock.stories, people: clone(mock.people),
@@ -331,6 +338,16 @@ export const api = {
   setStreakPrefs: (b) => call(() => http.put('/streaks/preferences', b), () => streakService.setPrefs(b)),
   // discover
   // params.suggestions: the Timeline "People you know" list, which also hides people the user dismissed. Blocked people never show.
+  // phone-book sync: send names / numbers / emails in batches, get back the ones who already use the app
+  matchContacts: async (contacts, countryCode) => {
+    if (USE_MOCK) { await wait(); return []; }
+    const out = new Map();
+    for (let i = 0; i < contacts.length; i += 300) {
+      const { data } = await http.post('/discover/contacts/match', { contacts: contacts.slice(i, i + 300), ...(countryCode ? { countryCode } : {}) }, { timeout: 60000 });
+      for (const r of withDefaultAvatars(data?.data ?? data)) out.set(r.id, r);
+    }
+    return [...out.values()];
+  },
   people: (params) => call(() => http.get('/discover/people', { params }), () => {
     const c = params?.interest;
     return db.people.filter((p) => !rel.blocked.includes(p.id) && !(params?.suggestions && rel.removed.includes(p.id)) && (!c || p.interests.includes(c))).map(relView);
@@ -460,7 +477,8 @@ export const api = {
   directChat: (id) => call(() => http.post('/conversations/direct', { userId: id }), () => { findPerson(id); return chatFor(id); }),
   addFriend: (id) => call(() => http.post(`/friends/${id}`), () => ({ requested: true })),
   // stories
-  stories: () => call(() => http.get('/stories'), () => db.stories),
+  // The server keeps the editor settings (filter / crop-fit / drawings / music) inside `meta`; the viewer reads them straight off the item.
+  stories: () => call(() => http.get('/stories'), () => db.stories).then((list) => (Array.isArray(list) ? list.map((g) => ({ ...g, items: (g.items || []).map(flattenStoryItem) })) : list)),
   storySettings: () => call(() => http.get('/stories/settings'), () => ({ hiddenIds: [], closeFriendsIds: [] })),
   saveStorySettings: (values) => call(() => http.put('/stories/settings', values), () => values),
   archivedStories: () => call(() => http.get('/stories/archive'), () => []),

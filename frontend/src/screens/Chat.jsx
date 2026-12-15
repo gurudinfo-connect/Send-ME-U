@@ -5,7 +5,9 @@ import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtT
 import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
 import { getSocket, emitTyping, joinRoom, leaveRoom } from '../services/socket';
-import { useUI, useMenu, useChatPrefs, isMuted } from '../store';
+import { useUI, useAuth, useMenu, useChatPrefs, isMuted } from '../store';
+import { Capacitor } from '@capacitor/core';
+import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneContacts } from '../services/contacts';
 import { useStreak, useStreakEvents } from '../streaks/hooks';
 import { StreakBar, Celebration, shareMilestoneCard } from '../streaks/components';
 import { EmojiPanel, AttachSheet } from '../chat/ChatPanels';
@@ -490,7 +492,29 @@ export function NewChat() {
   const [sel, setSel] = useState([]);
   const [gname, setGname] = useState('');
   const people = useAsync(() => api.people({}), []);
-  const list = (people.data || []).filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
+  const me = useAuth((s) => s.user);
+  const [found, setFound] = useState(null); // people from my phone book who already use the app
+  const [syncing, setSyncing] = useState(false);
+  const syncContacts = async () => {
+    setSyncing(true);
+    try {
+      const book = await readPhoneContacts();
+      if (!book.length) { notify('No contacts found on this phone'); setFound([]); return; }
+      const cc = /^\+\d{1,4}/.exec(String(me?.phone || ''))?.[0]; // the person's own country code, for numbers saved without one
+      const matches = await api.matchContacts(book, cc);
+      setFound(matches); markContactsSynced();
+      notify(matches.length ? `${matches.length} of your contacts are on Send ME/U` : 'None of your contacts have joined yet');
+    } catch (e) { if (e?.name !== 'AbortError') notify(errMsg(e)); }
+    finally { setSyncing(false); }
+  };
+  useEffect(() => { // already allowed once: keep the list fresh automatically
+    if (!contactsSupported() || !Capacitor.isNativePlatform()) return;
+    contactsWereSynced().then((was) => { if (was) syncContacts(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const needle = q.toLowerCase();
+  const list = (people.data || []).filter((p) => p.name.toLowerCase().includes(needle));
+  const foundList = (found || []).filter((p) => `${p.contactName || ''} ${p.name}`.toLowerCase().includes(needle));
   const toggle = (p) => setSel((s) => (s.find((x) => x.id === p.id) ? s.filter((x) => x.id !== p.id) : [...s, p]));
   const open = async (p) => {
     if (group) return toggle(p);
@@ -508,6 +532,21 @@ export function NewChat() {
         <label className="input" style={{ borderRadius: 999, height: 44, marginBottom: 10 }}><Search size={16} /><input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       </div>
       <div className="scroll">
+        {contactsSupported() && (
+          <div style={{ padding: '0 16px 8px' }}>
+            <Button variant="outline" disabled={syncing} onClick={syncContacts}>{syncing ? 'Syncing contacts…' : found ? 'Sync contacts again' : 'Sync phone contacts'}</Button>
+            {found === null && !syncing && <p className="muted" style={{ fontSize: 12, margin: '6px 2px 0' }}>Find friends from your phone book who already use Send ME/U. Contacts are only used to find matches and are not stored.</p>}
+          </div>
+        )}
+        {foundList.length > 0 && <div className="muted" style={{ padding: '6px 16px', fontSize: 13, fontWeight: 600 }}>Contacts on Send ME/U</div>}
+        {foundList.map((p) => (
+          <button key={`c-${p.id}`} className="convo" onClick={() => open(p)}>
+            <Avatar src={p.avatar} size={46} /><span className="meta"><span className="name">{p.contactName || p.name}</span><span className="last" style={{ display: 'block' }}>{p.contactName && p.contactName !== p.name ? `~ ${p.name}` : p.handle}</span></span>
+            {group && <span className={`chip ${sel.find((x) => x.id === p.id) ? 'active' : ''}`}>{sel.find((x) => x.id === p.id) ? 'Added' : 'Add'}</span>}
+          </button>
+        ))}
+        {found && foundList.length === 0 && !q && <p className="muted" style={{ padding: '4px 16px' }}>None of your contacts have joined yet.</p>}
+        {list.length > 0 && foundList.length > 0 && <div className="muted" style={{ padding: '10px 16px 6px', fontSize: 13, fontWeight: 600 }}>Other people</div>}
         {people.loading && <ListSkeleton />}
         {list.map((p) => (
           <button key={p.id} className="convo" onClick={() => open(p)}>

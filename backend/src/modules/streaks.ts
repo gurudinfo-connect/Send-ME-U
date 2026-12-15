@@ -7,7 +7,7 @@ import { notify } from '../lib/notify';
 import { emitToUsers } from '../lib/realtime';
 import { toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
-import { applyActivity, contributionStatus, defaultReminderPrefs, evaluate, friendshipMessage, markReminded, newStreak, recover, shouldRemind } from './engine';
+import { applyActivity, contributionStatus, defaultReminderPrefs, evaluate, friendshipMessage, isPhotoActivity, markReminded, newPhotoStreak, newStreak, recover, shouldRemind, streakExtras } from './engine';
 import { isBlockedBetween } from './common';
 
 // A streak belongs to one DIRECT conversation (the "friendship id" the web app uses). The rules live in engine.js;
@@ -24,6 +24,7 @@ export function summarize(row: { conversationId: string; state: any }, meId: str
     expiresAt: e.expiresAt, msLeft: cs.msLeft, doneToday: cs.doneToday, me: !!e.day.contributed[meId], them: !!e.day.contributed[friend.id],
     milestones: e.milestones, nextMilestone: NEXT.find((m) => m > e.count) || null, recovery: e.recovery.available, recoveryUsed: e.recovery.history.length,
     blocked: !!(e.blocked || e.removed), message: friendshipMessage(e.count, e.status),
+    ...streakExtras(e, now, meId, friend.id), // cold (blue) chat streak + photo streak badge
   };
 }
 
@@ -55,15 +56,20 @@ export async function recordActivity(tx: Tx, a: { conversationId: string; userId
     state = { ...state, tz: st?.timezone || 'UTC', createdFor: a.userId };
   }
   const r = applyActivity(state, { id: a.messageId, userId: a.userId, kind: a.kind, text: a.text ?? undefined, at: now }, { now });
-  if (!r.changed && r.state === state) return null;
-  const s = r.state;
+  let s = r.state; let events = r.events; let anyChange = r.changed || r.state !== state;
+  // photo streak: runs beside the chat streak, only photos count (both friends must send one on the same day)
+  if (isPhotoActivity({ kind: a.kind })) {
+    const pr = applyActivity(s.photo || newPhotoStreak(s, now), { id: a.messageId, userId: a.userId, kind: 'image', at: now }, { now });
+    if (pr.changed) { s = { ...s, photo: pr.state }; events = [...events, ...pr.events.map((ev: any) => ({ ...ev, type: `photo_${ev.type}` }))]; anyChange = true; }
+  }
+  if (!anyChange) return null;
   await tx.streak.update({ where: { conversationId: a.conversationId }, data: { state: s as Prisma.InputJsonValue, tz: s.tz, currentCount: s.count, longestCount: s.longest, status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, blocked: !!s.blocked } });
   await tx.streakEvent.update({ where: { conversationId_messageId: { conversationId: a.conversationId, messageId: a.messageId } }, data: { dayKey: s.day.key || '' } });
-  for (const ev of r.events) {
+  for (const ev of events) {
     if (ev.type === 'started') await tx.streakRun.upsert({ where: { conversationId_run: { conversationId: a.conversationId, run: s.streakId } }, create: { conversationId: a.conversationId, run: s.streakId, startedAt: new Date(now), length: 1 }, update: {} });
     if (ev.type === 'incremented' || ev.type === 'started') await tx.streakRun.updateMany({ where: { conversationId: a.conversationId, run: s.streakId }, data: { length: s.count } });
   }
-  return { state: s, events: r.events, userIds: [A, B] as string[] };
+  return { state: s, events, userIds: [A, B] as string[] };
 }
 
 /** After commit: push realtime updates + milestone notifications. */

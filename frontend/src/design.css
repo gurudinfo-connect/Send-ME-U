@@ -2593,3 +2593,18 @@ input[type="tel"]::placeholder {
 [data-theme='dark'] .pm-row:active:not(:disabled), [data-theme='dark'] .pm-cancel, [data-theme='dark'] .pm-confirm-btns button { background: #23263a; color: #eef0ff; }
 [data-theme='dark'] .pm-row small, [data-theme='dark'] .pm-confirm p { color: #a3a8c6; }
 [data-theme='dark'] .pm-grab { background: #3a3e58; }
+
+/* ===== streak badges: chat flame (orange / cold blue) + photo-streak camera ===== */
+.st-badges { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; vertical-align: middle; }
+.st-badge { gap: 3px; }
+.st-badge .fire { flex: none; }
+.st-badge.cold { color: #3d8bff; }
+.st-badge.cold .fire { animation: none; filter: drop-shadow(0 0 3px rgba(61, 139, 255, .45)); }
+.ph-badge { display: inline-flex; align-items: center; gap: 3px; line-height: 1; color: #1ecbe1; font-weight: 400; white-space: nowrap; transition: opacity .6s ease, filter .6s ease; }
+.ph-badge.sm { font-size: 13px; } .ph-badge.lg { font-size: 18px; }
+.ph-badge .ph-ring { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+.ph-badge.lg .ph-ring { width: 26px; height: 26px; }
+.ph-badge.fade-1 { opacity: .55; filter: saturate(.6); }
+.ph-badge.fade-2 { opacity: .28; filter: grayscale(1); }
+.ph-badge.fade-2 b { text-decoration: line-through; }
+.st-bar .st-flame { display: inline-flex; }

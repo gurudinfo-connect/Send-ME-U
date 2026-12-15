@@ -24,13 +24,32 @@ const AUDIENCES = [
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// A story video can be up to 1 minute (the server enforces the same limit).
+export const MAX_STORY_VIDEO_SEC = 60;
+// Length of a picked video in seconds, or null when the browser cannot read it (the server still checks).
+const videoSeconds = (file) => new Promise((done) => {
+  const u = URL.createObjectURL(file); const v = document.createElement('video'); v.preload = 'metadata';
+  const finish = (d) => { clearTimeout(t); URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); done(Number.isFinite(d) && d > 0 ? d : null); };
+  const t = setTimeout(() => finish(null), 8000);
+  v.onloadedmetadata = () => finish(v.duration); v.onerror = () => finish(null); v.src = u;
+});
 function WebStoryCamera({ mode, onCaptured, onClose }) {
   const previewRef = useRef(null);
   const streamRef = useRef(null);
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
+  const stopTimer = useRef(null);
   const [recording, setRecording] = useState(false);
+  const [secs, setSecs] = useState(0);
   const [error, setError] = useState('');
+
+  // count up while recording and stop by itself at the 1-minute story limit
+  useEffect(() => {
+    if (!recording) return;
+    setSecs(0); const t0 = Date.now();
+    const id = setInterval(() => setSecs(Math.min(MAX_STORY_VIDEO_SEC, Math.floor((Date.now() - t0) / 1000))), 250);
+    return () => clearInterval(id);
+  }, [recording]);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +83,7 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
     openCamera();
 
     return () => {
-      cancelled = true;
+      cancelled = true; clearTimeout(stopTimer.current);
       if (recorderRef.current?.state === 'recording') {
         recorderRef.current.onstop = null;
         recorderRef.current.stop();
@@ -122,12 +141,15 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
       recorderRef.current = recorder;
       recorder.start();
       setRecording(true);
+      clearTimeout(stopTimer.current);
+      stopTimer.current = setTimeout(() => stopVideo(), MAX_STORY_VIDEO_SEC * 1000);
     } catch (err) {
       setError(err.message || 'Unable to start recording.');
     }
   };
 
   const stopVideo = () => {
+    clearTimeout(stopTimer.current);
     if (recorderRef.current?.state === 'recording') {
       recorderRef.current.stop();
     }
@@ -161,7 +183,7 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
         >
           {mode === 'photo'
             ? '📷 Capture Photo'
-            : recording ? '⏹ Stop Recording' : '🎥 Start Recording'}
+            : recording ? `⏹ Stop Recording (${fmt(secs)} / ${fmt(MAX_STORY_VIDEO_SEC)})` : '🎥 Start Recording (up to 1 min)'}
         </button>
       )}
     </div>
@@ -192,11 +214,15 @@ export function StoryCreate() {
 
   // ---- media ----
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
-  const selectStoryFile = (selectedFile) => {
+  const selectStoryFile = async (selectedFile) => {
     if (!selectedFile) return;
     if (!/^(image|video)\//.test(selectedFile.type)) {
       notify('Please choose a photo or video');
       return;
+    }
+    if (selectedFile.type.startsWith('video/')) {
+      const secs = await videoSeconds(selectedFile);
+      if (secs && secs > MAX_STORY_VIDEO_SEC + 0.5) { notify(`This video is ${fmt(Math.round(secs))} long. Stories can be up to 1 minute — please pick a shorter video.`); return; }
     }
     setFile(selectedFile);
     setUrl(URL.createObjectURL(selectedFile));

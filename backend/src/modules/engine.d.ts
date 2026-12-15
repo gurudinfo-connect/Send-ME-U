@@ -12,3 +12,9 @@ export function markReminded(state: any, userId: string): any;
 export function friendshipMessage(count: number, status: string): string;
 export function startOfDay(key: string, tz?: string): number;
 export function endOfDay(key: string, tz?: string): number;
+
+export const COLD_MAX_DAYS: number;
+export const PHOTO_FADE_DAYS: number;
+export function isPhotoActivity(a: any): boolean;
+export function newPhotoStreak(state: any, now?: number): any;
+export function streakExtras(state: any, now: number, meId: string, friendId: string): { cold: boolean; coldDays: number; photo: { visible: boolean; count: number; fade: number; longest: number; me: boolean; them: boolean; doneToday: boolean } };

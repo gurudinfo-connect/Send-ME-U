@@ -219,6 +219,54 @@ discoverRouter.get('/people', validate({ query: searchQuery }), wrap(async (req,
   res.json(await personRows(req.user.id, users));
 }));
 
+// ── phone-book sync: which of my contacts already use Send ME/U ──
+// The phone sends names, numbers and emails from the address book; nothing is stored, we only look for matching accounts.
+// Numbers without a country code ("98765 43210") are tried with the person's own country code.
+const contactsBody = z.object({
+  countryCode: z.string().regex(/^\+\d{1,4}$/).default('+91'),
+  contacts: z.array(z.object({
+    name: z.string().trim().max(120).default(''),
+    phones: z.array(z.string().max(40)).max(10).default([]),
+    emails: z.array(z.string().max(120)).max(10).default([]),
+  })).max(600),
+});
+const phoneCandidates = (raw: string, cc: string): string[] => {
+  const t = raw.replace(/[^\d+]/g, '');
+  if (!t) return [];
+  let digits: string; let international = false;
+  if (t.startsWith('+')) { digits = t.slice(1).replace(/\D/g, ''); international = true; }
+  else if (t.startsWith('00')) { digits = t.slice(2); international = true; }
+  else digits = t;
+  if (digits.length < 7 || digits.length > 15) return [];
+  const out = new Set<string>();
+  if (international) { out.add(`+${digits}`); out.add(digits); }
+  else {
+    const national = digits.replace(/^0+/, '');
+    const ccDigits = cc.slice(1);
+    out.add(`${cc}${national}`); out.add(`${ccDigits}${national}`);
+    if (national.startsWith(ccDigits) && national.length > 10) { out.add(`+${national}`); out.add(national); } // already has the country code, just no "+"
+  }
+  return [...out];
+};
+discoverRouter.post('/contacts/match', uploadLimiter, validate({ body: contactsBody }), wrap(async (req, res) => {
+  const me = req.user.id; const { contacts, countryCode } = req.body as z.infer<typeof contactsBody>;
+  const byPhone = new Map<string, string>(); const byEmail = new Map<string, string>();
+  for (const c of contacts) {
+    for (const ph of c.phones) for (const cand of phoneCandidates(ph, countryCode)) if (!byPhone.has(cand)) byPhone.set(cand, c.name);
+    for (const em of c.emails) { const e = normEmail(em); if (isEmail(e) && !byEmail.has(e)) byEmail.set(e, c.name); }
+  }
+  if (!byPhone.size && !byEmail.size) return res.json([]);
+  const hidden = await blockedIds(me);
+  const users = await prisma.user.findMany({
+    where: { status: 'ACTIVE', id: { notIn: [me, ...hidden] }, OR: [...(byPhone.size ? [{ phone: { in: [...byPhone.keys()] } }] : []), ...(byEmail.size ? [{ email: { in: [...byEmail.keys()] } }] : [])] },
+    include: { profile: true, settings: { select: { showOnlineStatus: true } } }, take: 600,
+  });
+  const rows = await personRows(me, users);
+  const nameOf = (u: any) => (u.phone && byPhone.get(u.phone)) || (u.phone && byPhone.get(`+${u.phone.replace(/^\+/, '')}`)) || (u.email && byEmail.get(u.email)) || '';
+  const byId = new Map(users.map((u) => [u.id, u]));
+  res.json(rows.map((r: any) => ({ ...r, contactName: nameOf(byId.get(r.id)) })).sort((a: any, b: any) => String(a.contactName || a.name).localeCompare(String(b.contactName || b.name))));
+}));
+
 // ── profile of another person ──
 async function visibleTarget(me: string, id: string) {
   const target = await prisma.user.findFirst({ where: { id, status: 'ACTIVE' }, include: { profile: true, settings: { select: { showOnlineStatus: true } } } });
