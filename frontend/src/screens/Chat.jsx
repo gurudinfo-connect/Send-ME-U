@@ -521,12 +521,33 @@ export function NewChat() {
   );
 }
 
+// Where a notification should take the person when tapped (server types arrive lower-cased, ids are in x.data)
+function notificationTarget(x) {
+  const d = x.data || {}; const t = String(x.type || '').toLowerCase();
+  if (x.event_id || d.eventId) return `/calls/events/${x.event_id || d.eventId}`;
+  if (d.conversationId) return `/chats/${d.conversationId}`;
+  if (t === 'follow' || t === 'follow_request') return d.userId ? `/people/${d.userId}` : null;
+  if (t === 'call') return '/calls';
+  if (t === 'calendar_reminder') return '/calls/schedule';
+  if (t === 'story_reply' || t === 'story_reaction') return '/stories';
+  if (t === 'couple_invite') return '/private/couple/invite';
+  if (t === 'couple_update') return '/private/couple';
+  if (d.postId) return '/timeline/profile';
+  return null;
+}
+
 export function Notifications() {
   const nav = useNavigate(); const notify = useUI((s) => s.notify);
   const n = useAsync(() => api.notifications(), []);
   const respond = async (x, status) => {
     try { await api.ceRespond(x.event_id, status); n.setData((d) => d.map((r) => (r.id === x.id ? { ...r, actionable: false, text: `${r.text} · ${status === 'accepted' ? 'Going' : 'Declined'}` } : r))); notify(status === 'accepted' ? 'You are going' : 'Declined'); }
     catch (e) { notify(errMsg(e)); n.reload(); }
+  };
+  const open = (x) => {
+    const to = notificationTarget(x);
+    if (!to) return;
+    if (x.id && !x.read && !/^(ce-|couple-|demo-)/.test(String(x.id))) api.markNotificationRead?.(x.id).catch(() => {});
+    nav(to);
   };
   return (
     <div className="screen">
@@ -536,7 +557,7 @@ export function Notifications() {
         {n.error && <ErrorState message={n.error} onRetry={n.reload} />}
         {n.data?.length === 0 && <Empty title="All caught up" text="No new notifications." />}
         {(n.data || []).map((x) => (
-          <div key={x.id} className="menu-row" style={x.event_id ? { cursor: 'pointer', flexWrap: 'wrap' } : undefined} onClick={x.event_id ? () => nav(`/calls/events/${x.event_id}`) : undefined}>
+          <div key={x.id} className="menu-row" role={notificationTarget(x) ? 'button' : undefined} style={notificationTarget(x) ? { cursor: 'pointer', flexWrap: 'wrap' } : { flexWrap: 'wrap' }} onClick={notificationTarget(x) ? () => open(x) : undefined}>
             <span className="grow">{x.text}</span><span className="muted">{x.ago}</span>
             {x.actionable && <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
               <Button variant="outline" className="btn-sm" onClick={() => respond(x, 'declined')}>Decline</Button>

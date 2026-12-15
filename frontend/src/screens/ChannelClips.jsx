@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Video, UploadCloud, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Pause, Send } from 'lucide-react';
-import { api, errMsg } from '../services/api';
+import { api, errMsg, uploadErrMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { clearAsyncCache } from '../components/ui';
 
@@ -149,7 +149,7 @@ export default function ChannelClips() {
   const onFile = e => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('video/')) { notify('Select a video'); return; }
+    if (!(/^video\//.test(file.type || '') || (!file.type && /\.(mp4|m4v|mov|3gp|3gpp|webm|mkv)$/i.test(file.name || '')))) { notify('Select a video'); return; }
     if (file.size > MAX_VIDEO_MB * 1024 * 1024) { notify(`This video is ${Math.round(file.size / 1048576)} MB. Please choose one under ${MAX_VIDEO_MB} MB.`); return; }
     setSelected(file);
   };
@@ -162,7 +162,7 @@ export default function ChannelClips() {
       clearAsyncCache();
       await load();
       notify('Clip published');
-    } catch (e) { notify(errMsg(e)); }
+    } catch (e) { notify(uploadErrMsg(e)); }
     finally { setUploading(false); }
   };
   const removeClip = async clip => {

@@ -554,7 +554,18 @@ export const api = {
   ),
   deleteChannelClip: (id, clipId) => call(() => http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`), () => ({ ok: true })),
   uploadChannelClip: (id, file, { title = '', caption = '' } = {}) => call(
-    () => http.post(`/channels/${encodeURIComponent(id)}/clips`, form({ media: file, title, caption }), multipart),
+    async () => {
+      // same safeguards as posts: shrink big phone videos first and wake a sleeping server before sending the body
+      const r = await compressVideoForUpload(file);
+      if (r.file.size > MAX_UPLOAD_BYTES) throw new Error(`That video is ${Math.round(r.file.size / 1048576)} MB. Please choose one under ${Math.round(MAX_UPLOAD_BYTES / 1048576)} MB.`);
+      await axios.get(API_BASE.replace(/\/api\/v1\/?$/, '') + '/health', { timeout: 70000 }).catch(() => {});
+      let lastErr;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { return await http.post(`/channels/${encodeURIComponent(id)}/clips`, form({ media: r.file, title, caption }), multipart); }
+        catch (e) { lastErr = e; if (e?.response || attempt === 2) throw e; await sleep(2000 * (attempt + 1)); }
+      }
+      throw lastErr;
+    },
     () => { throw new Error('Channel clip uploads require the real backend (VITE_USE_MOCK=false)'); }
   ),
   likeChannelClip: (id, clipId, liked) => call(
@@ -595,6 +606,7 @@ export const api = {
   places: () => call(() => http.get('/places'), () => db.places),
   addPlace: (b) => call(() => http.post('/places', b), () => { const l = { id: uid(), ...b }; db.places.push(l); keepPlaces(); return l; }),
   deletePlace: (id) => call(() => http.delete(`/places/${id}`), () => { db.places = db.places.filter((l) => l.id !== id); keepPlaces(); return { ok: true }; }),
+  markNotificationRead: (id) => call(() => http.put(`/notifications/${encodeURIComponent(id)}/read`), () => ({ ok: true })),
   notifications: () => call(() => http.get('/notifications'), () => [...callEventService.notifications(), ...coupleService.notifications(), ...db.notifications]),
   // scheduled calls ("call events"): /call-events, because /events is the couple calendar. Rules: src/callEvents/logic.js, server: backend/src/callEvents
   ceList: (scope) => call(() => http.get('/call-events', scope ? { params: { scope } } : undefined), () => callEventService.list()),

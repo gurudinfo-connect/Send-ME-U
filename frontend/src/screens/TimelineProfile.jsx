@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
 import { useAuth, useUI } from '../store';
 import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
+import { PeopleSheet } from '../profile/ProfileParts';
 
 export default function TimelineProfile() {
   const nav = useNavigate();
@@ -23,6 +24,7 @@ export default function TimelineProfile() {
   const handle = (user?.handle || '').replace(/^@/, '');
   const avatar = user?.avatar;
   const avatarInput = useRef(null);
+  const [sheet, setSheet] = useState(null); // 'followers' | 'following'
   const [avatarBusy, setAvatarBusy] = useState(false);
 
   const pickAvatar = async e => {
@@ -73,6 +75,9 @@ export default function TimelineProfile() {
       // Sharing cancelled
     }
   };
+
+  // always show fresh follower / following / post counts when this screen opens
+  useEffect(() => { refreshCounts(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   if (!user) {
     return (
@@ -143,11 +148,11 @@ export default function TimelineProfile() {
                 <strong>{user.posts ?? 0}</strong>
                 <span>Posts</span>
               </div>
-              <div>
+              <div role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSheet('followers')}>
                 <strong>{user.followers ?? 0}</strong>
                 <span>Followers</span>
               </div>
-              <div>
+              <div role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSheet('following')}>
                 <strong>{user.following ?? 0}</strong>
                 <span>Following</span>
               </div>
@@ -178,6 +183,16 @@ export default function TimelineProfile() {
         {/* Only this Timeline Profile displays the creator */}
         <ProfilePosts onChanged={refreshCounts} />
       </main>
+
+      {sheet && (
+        <PeopleSheet
+          title={sheet === 'followers' ? 'Followers' : 'Following'}
+          userId={user.id}
+          kind={sheet}
+          onClose={() => setSheet(null)}
+          onOpen={x => { setSheet(null); if (!x.isMe) nav(`/people/${x.id}`); }}
+        />
+      )}
     </div>
   );
 }

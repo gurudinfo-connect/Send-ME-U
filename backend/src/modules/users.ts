@@ -27,14 +27,16 @@ const mmss = (s?: number | null) => (s == null ? null : `${Math.floor(s / 60)}:$
 
 async function myDto(userId: string) {
   const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: userInclude });
-  const [posts, friends, albums, couple] = await Promise.all([
+  const [posts, friends, albums, couple, followers, following] = await Promise.all([
     prisma.post.count({ where: { userId, deletedAt: null, archivedAt: null } }),
     prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM follows a JOIN follows b ON a."followerId" = b."followeeId" AND a."followeeId" = b."followerId" WHERE a."followerId" = ${userId}::uuid`,
     prisma.coupleMemory.groupBy({ by: ['album'], where: { ownerId: userId, deletedAt: null } }),
     prisma.coupleConnection.findFirst({ where: { status: 'ACTIVE', OR: [{ inviterId: userId }, { inviteeId: userId }] }, select: { inviterId: true, inviteeId: true } }),
+    prisma.follow.count({ where: { followeeId: userId } }),
+    prisma.follow.count({ where: { followerId: userId } }),
   ]);
   const partnerId = couple ? (couple.inviterId === userId ? couple.inviteeId : couple.inviterId) : null;
-  return meDto(u, { posts, friends: Number(friends[0]?.n ?? 0), albums: albums.length, partnerId });
+  return meDto(u, { posts, friends: Number(friends[0]?.n ?? 0), albums: albums.length, partnerId, followers, following });
 }
 
 // ── me ──

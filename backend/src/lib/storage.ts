@@ -38,6 +38,7 @@ function pickRoot(): string {
   return fallback;
 }
 const root = pickRoot();
+export const uploadRoot = root;
 const secret = env.JWT_ACCESS_SECRET + ':media';
 const sign = (key: string, exp: number) => crypto.createHmac('sha256', secret).update(`${key}.${exp}`).digest('base64url').slice(0, 32);
 

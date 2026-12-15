@@ -8,7 +8,7 @@ import { env, isAllowedOrigin, isProd, isTest } from './config/env';
 import { prisma } from './lib/db';
 import { redis } from './lib/redis';
 import { logger } from './lib/logger';
-import { readObject, verifySigned } from './lib/storage';
+import { readObject, verifySigned, uploadRoot } from './lib/storage';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { globalLimiter } from './middleware/rateLimit';
 import { uploadMemoryGuard } from './middleware/upload';
@@ -85,7 +85,7 @@ export function createApp(): Express {
       if (start > end || start >= obj.size) { res.status(416).setHeader('Content-Range', `bytes */${obj.size}`).end(); return; }
       const fs = await import('node:fs');
       res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${obj.size}`).setHeader('Content-Length', String(end - start + 1));
-      fs.createReadStream(path.join(path.resolve(env.UPLOAD_DIR), key), { start, end }).pipe(res); return;
+      fs.createReadStream(path.join(uploadRoot, key), { start, end }).pipe(res); return;
     }
     if (obj.size) res.setHeader('Content-Length', String(obj.size));
     stream.on('error', () => res.destroy());

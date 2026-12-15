@@ -37,11 +37,13 @@ export const Logo = ({ size = 80, dark = false, tagline = false }) => (
 // `moreMenu` (optional) renders a dropdown anchored under the 3-dot button.
 export function BrandBar({ search = true, bell = false, more = true, logo = true, onSearch, onMore, moreMenu = null, moreOpen = false }) {
   const nav = useNavigate();
+  // the dot was always drawn; show it only while there are unread chat messages (kept up to date by NotificationHub)
+  const unread = useUI((st) => st.unread);
   return (
     <div className="brand-bar">
       <div className="brand-mini">{logo && <BrandLogo width={150} className="brand-logo-bar" />}</div>
       {search && <button className="icon-btn" aria-label="Search" onClick={onSearch}><Search size={26} /></button>}
-      {bell && <button className="icon-btn" aria-label="Notifications" onClick={() => nav('/notifications')}><Bell size={26} /><i style={{ position: 'absolute', top: 5, right: 6, width: 12, height: 12, borderRadius: '50%', background: '#ff8a00', border: '2px solid #fff' }} /></button>}
+      {bell && <button className="icon-btn" aria-label="Notifications" onClick={() => nav('/notifications')}><Bell size={26} />{unread > 0 && <i style={{ position: 'absolute', top: 5, right: 6, width: 12, height: 12, borderRadius: '50%', background: '#ff8a00', border: '2px solid #fff' }} />}</button>}
       {more && (
         <span className="more-wrap">
           <button className="icon-btn" aria-label="More" aria-haspopup={moreMenu ? 'menu' : undefined} aria-expanded={moreMenu ? !!moreOpen : undefined} onClick={onMore}><MoreVertical size={26} /></button>
