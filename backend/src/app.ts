@@ -4,7 +4,7 @@ import compression from 'compression';
 import cors from 'cors';
 import express, { Express } from 'express';
 import helmet from 'helmet';
-import { corsOrigins, env, isProd, isTest } from './config/env';
+import { env, isAllowedOrigin, isProd, isTest } from './config/env';
 import { prisma } from './lib/db';
 import { redis } from './lib/redis';
 import { logger } from './lib/logger';
@@ -30,11 +30,8 @@ export function createApp(): Express {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false })); // the API serves JSON and media, not pages
   app.use(cors({
   origin: (origin, callback) => {
-    const allowed =
-      !origin ||
-      (!isProd && origin === 'https://localhost') ||
-      corsOrigins.includes(origin);
-
+    const allowed = isAllowedOrigin(origin);
+    if (!allowed) logger.warn({ origin }, 'CORS blocked: add this origin to CORS_ORIGINS');
     callback(null, allowed);
   },
   credentials: true,

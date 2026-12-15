@@ -85,3 +85,10 @@ if (isProd) {
   }
 }
 export const corsOrigins = env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+
+// The installed Android/iOS app (Capacitor WebView) sends one of these as its Origin. They are NOT web sites anyone can visit,
+// and the API authenticates with Bearer tokens (not cookies), so allowing them in production is safe. Without this, every
+// request from the phone app is blocked by CORS and shows up as a bare "Network Error".
+const NATIVE_APP_ORIGINS = ['https://localhost', 'http://localhost', 'capacitor://localhost', 'ionic://localhost'];
+export const isAllowedOrigin = (origin?: string | null): boolean =>
+  !origin || NATIVE_APP_ORIGINS.includes(origin) || corsOrigins.includes(origin);

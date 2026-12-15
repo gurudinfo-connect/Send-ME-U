@@ -80,7 +80,14 @@ function refreshSession() {
   return refreshing;
 }
 
-export const http = axios.create({ baseURL: API_BASE, timeout: 15000 });
+// A Render instance that went to sleep needs 30-60 s to wake up, so 15 s made every first request after a pause fail.
+export const http = axios.create({ baseURL: API_BASE, timeout: 45000 });
+// Wake the server as soon as the app opens or returns to the foreground (cheap, never throws).
+export const wakeServer = () => { if (USE_MOCK) return; axios.get(API_BASE.replace(/\/api\/v1\/?$/, '') + '/health', { timeout: 60000 }).catch(() => {}); };
+if (typeof document !== 'undefined') {
+  wakeServer();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeServer(); });
+}
 // The access token lives 15 minutes. A normal call that hits an expired token gets a 401 and is retried after a refresh. A big upload cannot:
 // the server answers 401 while the phone is still sending the file, the connection closes, and the app only sees "Network Error".
 // So before any file upload we make sure the token is fresh.
@@ -100,6 +107,12 @@ http.interceptors.response.use(
   (r) => r,
   async (err) => {
     const cfg = err.config;
+    // Connection-level failure (no response: server waking up, signal blip). Safe to repeat a read, so retry up to 3 times with a pause.
+    if (cfg && !err.response && String(cfg.method).toLowerCase() === 'get' && (cfg._netTry || 0) < 3) {
+      cfg._netTry = (cfg._netTry || 0) + 1;
+      await sleep(1500 * cfg._netTry);
+      return http(cfg);
+    }
     const isAuthCall = /\/auth\/(login|register|refresh|google|firebase-phone)(?:$|[/?])/.test(cfg?.url || '');
     if (err.response?.status === 401 && tokenStore.get() && cfg && !cfg._retried && !isAuthCall && tokenStore.getRefresh()) {
       cfg._retried = true;

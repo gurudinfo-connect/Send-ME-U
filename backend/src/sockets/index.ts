@@ -2,7 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, Socket } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { z } from 'zod';
-import { corsOrigins, env } from '../config/env';
+import { env, isAllowedOrigin } from '../config/env';
 import { prisma } from '../lib/db';
 import { logger } from '../lib/logger';
 import { addSocket, onlineSet, removeSocket, touch } from '../lib/presence';
@@ -31,7 +31,7 @@ const signalSchema = z.object({ callId: z.guid(), type: z.enum(['offer', 'answer
 
 export function initSockets(http: HttpServer) {
   const io = new Server(http, {
-    cors: { origin: corsOrigins, credentials: true },
+    cors: { origin: (o, cb) => cb(null, isAllowedOrigin(o)), credentials: true },
     maxHttpBufferSize: 64 * 1024, // signalling and typing only; media travels over HTTP
     pingInterval: 25_000, pingTimeout: 20_000,
     connectionStateRecovery: { maxDisconnectionDuration: 2 * 60_000, skipMiddlewares: false },
