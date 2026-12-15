@@ -6,17 +6,9 @@ export const BADGES = {
   3: ['Spark', '✨'], 7: ['Flame', '🔥'], 14: ['Bonfire', '🪵'], 30: ['Blaze', '☄️'], 50: ['Inferno', '🌋'], 100: ['Legend', '👑'], 365: ['Eternal', '💫'],
 };
 
-// Flame drawn as SVG so its colour is exact: orange = chat streak alive, blue = the streak ended and nobody has talked since.
+// Real 🔥 emoji for the chat streak. Cold (the streak ended and nobody has talked since) is the same flame tinted blue.
 export function Flame({ cold = false, size = 16 }) {
-  const id = cold ? 'flc' : 'flw';
-  const [a, b, c] = cold ? ['#7dd3ff', '#2f7bff', '#1b3fd1'] : ['#ffd23d', '#ff8a1f', '#ff3d2e'];
-  return (
-    <svg className="fire" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <defs><linearGradient id={id} x1="0" y1="1" x2="0" y2="0"><stop offset="0" stopColor={c} /><stop offset=".55" stopColor={b} /><stop offset="1" stopColor={a} /></linearGradient></defs>
-      <path fill={`url(#${id})`} d="M12.6 2.2c.4 2.7-.8 4.4-2.2 6-1.3 1.5-2.7 3.1-2.7 5.5 0 1.3.5 2.4 1.3 3.2-.2-1.9.8-3.1 1.9-4.2.9 1.8 3.6 3.3 3.6 6.1 0 1.2-.4 2.1-1 2.8 2.6-.7 4.5-3 4.5-5.9 0-3.2-1.6-5.2-3-7.1-1-1.4-1.9-2.8-2.4-4.4z" />
-      <path fill={cold ? '#d9f1ff' : '#fff3b0'} opacity=".9" d="M12 21.3c-1.7 0-3-1.2-3-2.8 0-1.6 1.1-2.4 2-3.4.3 1.2 1.9 1.7 1.9 3.3 0 .6-.2 1.1-.5 1.5.5-.1.8-.1 1.2-.4-.1 1.1-.7 1.8-1.6 1.8z" />
-    </svg>
-  );
+  return <span className={`fire emo ${cold ? 'cold-fire' : ''}`} style={{ fontSize: size, width: size, height: size }} aria-hidden="true">🔥</span>;
 }
 
 // Round camera badge for the photo streak: the ring + count fade out as the streak is about to be lost / has been lost.
@@ -25,7 +17,7 @@ export function PhotoStreakBadge({ p, size = 'sm', friendName = 'your friend' })
   const label = p.fade === 2 ? `Photo streak of ${p.count} days lost` : `${p.count} day photo streak${p.fade === 1 ? ', fading, send a photo to keep it' : ''} with ${friendName}`;
   return (
     <span className={`ph-badge ${size} fade-${p.fade}`} role="img" aria-label={label} title={label}>
-      <span className="ph-ring" aria-hidden><Camera size={size === 'sm' ? 10 : 14} strokeWidth={2.4} /></span><b>{p.count}</b>
+      <span className="ph-ring" aria-hidden style={{ fontSize: size === 'sm' ? 16 : 22 }}>📸</span><b>{p.count}</b>
     </span>
   );
 }

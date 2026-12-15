@@ -25,7 +25,13 @@ export const MUTES = [['8 hours', 8 * 3600e3], ['1 week', 7 * 86400e3], ['Always
 export const REASONS = ['Spam', 'Harassment or bullying', 'Inappropriate content', 'Fake account or scam', 'Something else'];
 const URL_RE = /https?:\/\/[^\s]+/gi;
 
-const Ticks = ({ status }) => status === 'read' || status === 'delivered' ? <CheckCheck size={17} /> : <Check size={16} />;
+// ✓ sent (the other person is offline)  ·  ✓✓ delivered (they were online / have come online)  ·  orange ✓✓ seen
+const SEEN_TICK = '#ff8a00';
+const Ticks = ({ status }) => {
+  if (status === 'read') return <CheckCheck size={17} color={SEEN_TICK} strokeWidth={2.6} className="tick seen" aria-label="Seen" />;
+  if (status === 'delivered') return <CheckCheck size={17} className="tick delivered" aria-label="Delivered" />;
+  return <Check size={16} className="tick sent" aria-label="Sent" />;
+};
 
 function VoiceNote({ m, mine }) {
   const [playing, setPlaying] = useState(false);

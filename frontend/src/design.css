@@ -2608,3 +2608,9 @@ input[type="tel"]::placeholder {
 .ph-badge.fade-2 { opacity: .28; filter: grayscale(1); }
 .ph-badge.fade-2 b { text-decoration: line-through; }
 .st-bar .st-flame { display: inline-flex; }
+
+/* streak symbols are the real emoji: 🔥 chat streak, 📸 photo streak */
+.fire.emo { display: inline-grid; place-items: center; line-height: 1; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.fire.emo.cold-fire { filter: hue-rotate(195deg) saturate(1.3) drop-shadow(0 0 3px rgba(61, 139, 255, .45)); animation: none; }
+.ph-badge .ph-ring { width: auto; height: auto; border: 0; border-radius: 0; line-height: 1; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.ph-badge.lg .ph-ring { width: auto; height: auto; }

@@ -66,3 +66,9 @@ Top-right ⋮ in the photo viewer and the Reels viewer. Your own posts: **Archiv
 | Horizontal story video was cropped to a tall frame (Daily > My Story card and the story viewer) | The server returns the editor settings (crop/fit, filter, drawings, music) inside `meta`, but the viewer read `item.transform`, which was always empty, so it fell back to "cover" (crop). The My Story card also forced `cover`. | `api.stories()` now maps `meta` onto each item. Default fit is now "contain": a vertical video stays vertical, a horizontal video sits in the middle with plain black space above and below. The My Story card uses the same fit. (Blurred background removed; the editor's Fill button still crops on purpose.) |
 | Videos longer than 1 minute were only rejected by the server after a long upload | No check in the app | The app reads the video length when you pick it and says "Stories can be up to 1 minute". The in-app camera stops by itself at 1:00 and shows a counter. The server still enforces 60 s (`maxVideoSec` in `routes/stories`). |
 | Story music did not play for stories loaded from the server | Server sends the music as a URL string, viewer expected `{src,name}` | Mapped in the same step |
+
+## Streak symbols (this build)
+Chat streak = real 🔥 emoji with the day count; photo streak = real 📸 emoji with the count (chat list, chat header bar, Streaks screen). The "streak ended" flame is the same 🔥 tinted blue; the photo badge still fades when the streak is about to be lost. Files: `src/streaks/components.jsx`, `src/design.css` (end of file).
+
+## Message ticks (this build)
+✓ single = sent (the other person is offline) · ✓✓ double = delivered (they were online when you sent, or came online later) · ✓✓ ORANGE = they have seen it. Seen ticks only show when the other person has read receipts turned on (server rule). File: `src/screens/Chat.jsx` (`Ticks`). The server already tracked sent / delivered / read; the app now shows the orange seen state.
