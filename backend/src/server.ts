@@ -35,6 +35,13 @@ async function main() {
     .then(() => logger.info({ ms: Date.now() - t0 }, '[boot] database reachable'))
     .catch((e: any) => logger.error({ err: e?.message || String(e), ms: Date.now() - t0 }, '[boot] DATABASE NOT REACHABLE: check DATABASE_URL (use the INTERNAL url, same region) and that the database is running'));
 
+  // memory watch: shows in the Render logs how close the instance is to its limit (512 MB on the free plan)
+  const mem = setInterval(() => {
+    const m = process.memoryUsage(); const mb = (n: number) => Math.round(n / 1048576);
+    const rss = mb(m.rss); const fields = { rssMB: rss, heapMB: mb(m.heapUsed), externalMB: mb(m.external + m.arrayBuffers) };
+    if (rss > 400) logger.warn(fields, '[mem] high memory use'); else if (process.env.LOG_MEM === '1') logger.info(fields, '[mem]');
+  }, 30_000); mem.unref();
+
   if (env.RUN_JOBS) startJobs();
 
   let closing = false;

@@ -44,7 +44,7 @@ export async function compressVideo(buf: Buffer, opts: { startSec?: number; endS
   return withTmp(buf, async (f, dir) => {
     const out = path.join(dir, 'o.mp4');
     const args = ['-y', ...(opts.startSec ? ['-ss', String(opts.startSec)] : []), '-i', f, ...(opts.endSec ? ['-to', String(Math.max(0.1, opts.endSec - (opts.startSec || 0)))] : []),
-      '-vf', "scale='min(1280,iw)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out];
+      '-vf', "scale='min(1280,iw)':-2", '-threads', '1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out];
     const r = await run('ffmpeg', args, 420_000);
     if (r.code !== 0) return null;
     try { return await fs.readFile(out); } catch { return null; }

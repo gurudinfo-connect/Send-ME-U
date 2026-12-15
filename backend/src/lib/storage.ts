@@ -6,6 +6,17 @@ import { compressVideo, probeDurationMs, videoPoster } from './ffmpeg';
 import { env } from '../config/env';
 import { HttpError } from './errors';
 
+// Memory protection (Render's free instance has only 512 MB): no sharp result cache, one sharp worker, a cap on decoded
+// image size, and at most 2 uploads processed at the same time (the rest wait their turn instead of all sitting in RAM).
+sharp.cache(false); sharp.concurrency(1);
+const MAX_PIXELS = 60_000_000; // a 48 MP phone photo fits; a decompression bomb does not
+let running = 0; const waiting: Array<() => void> = [];
+async function gate<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= 2) await new Promise<void>((r) => waiting.push(r));
+  running++;
+  try { return await fn(); } finally { running--; waiting.shift()?.(); }
+}
+
 // Media is addressed by *storage key* (e.g. "chat/2026/11/ab12….jpg"). DB columns named *Url hold that key (or an
 // absolute http(s) URL for external/seed assets). toUrl() turns a key into a time-limited signed URL, so private media
 // is never publicly guessable. Local driver: HMAC-signed /media/<key>?exp&sig. S3 driver: presigned GET.
@@ -59,7 +70,8 @@ export interface Upload { buffer: Buffer; originalname: string; mimetype: string
 export interface Saved { key: string; thumbKey?: string; mime: string; size: number; width?: number; height?: number; durationMs?: number; kind: Kind; fileName: string }
 
 /** Validate + (for images) re-encode: strips EXIF/GPS metadata, caps size, writes a thumbnail. */
-export async function saveUpload(file: Upload, opts: { folder: string; accept: Kind[]; thumb?: number; maxDim?: number; trim?: { startSec?: number; endSec?: number }; maxVideoSec?: number }): Promise<Saved> {
+export function saveUpload(file: Upload, opts: Parameters<typeof saveUploadNow>[1]): Promise<Saved> { return gate(() => saveUploadNow(file, opts)); }
+async function saveUploadNow(file: Upload, opts: { folder: string; accept: Kind[]; thumb?: number; maxDim?: number; trim?: { startSec?: number; endSec?: number }; maxVideoSec?: number }): Promise<Saved> {
   const kindOf = sniff(file.buffer);
   let family = kindOf?.family;
   let mime = kindOf?.mime; let ext = kindOf?.ext;
@@ -81,7 +93,7 @@ export async function saveUpload(file: Upload, opts: { folder: string; accept: K
   const base = `${opts.folder}/${day.getUTCFullYear()}/${String(day.getUTCMonth() + 1).padStart(2, '0')}/${crypto.randomBytes(16).toString('hex')}`;
   let buf = file.buffer; let width: number | undefined; let height: number | undefined; let thumbKey: string | undefined;
   if (kind === 'image' && mime !== 'image/heic') {
-    const img = sharp(buf, { failOn: 'error' }).rotate(); // honour EXIF orientation, then drop metadata on output
+    const img = sharp(buf, { failOn: 'error', limitInputPixels: MAX_PIXELS }).rotate(); // honour EXIF orientation, then drop metadata on output
     const meta = await img.metadata();
     const max = opts.maxDim ?? 2048;
     const out = await img.clone().resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true });
@@ -102,7 +114,7 @@ export async function saveUpload(file: Upload, opts: { folder: string; accept: K
     if (opts.maxVideoSec && durationMs && durationMs > opts.maxVideoSec * 1000) throw new HttpError(400, `Videos can be up to ${opts.maxVideoSec} seconds`, 'video_too_long');
     if (opts.thumb) {
       const poster = await videoPoster(buf);
-      if (poster) { thumbKey = `${base}_t.webp`; await put(thumbKey, await sharp(poster).resize({ width: opts.thumb, height: opts.thumb, fit: 'cover' }).webp({ quality: 70 }).toBuffer(), 'image/webp'); }
+      if (poster) { thumbKey = `${base}_t.webp`; await put(thumbKey, await sharp(poster, { limitInputPixels: MAX_PIXELS }).resize({ width: opts.thumb, height: opts.thumb, fit: 'cover' }).webp({ quality: 70 }).toBuffer(), 'image/webp'); }
     }
   }
   const key = `${base}.${ext}`;

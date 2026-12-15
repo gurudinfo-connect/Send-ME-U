@@ -11,6 +11,7 @@ import { logger } from './lib/logger';
 import { readObject, verifySigned } from './lib/storage';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { globalLimiter } from './middleware/rateLimit';
+import { uploadMemoryGuard } from './middleware/upload';
 import { adminRouter } from './modules/admin';
 import { authRouter } from './modules/auth';
 import { callEventsRouter, callsRouter } from './modules/calls';
@@ -99,6 +100,7 @@ export function createApp(): Express {
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
   const api = express.Router();
+  api.use(uploadMemoryGuard);
   api.use(globalLimiter);
   api.get('/', (_req, res) => { res.json({ name: 'Send Me/U API', version: 'v1' }); });
   // public + prefix-scoped routers first

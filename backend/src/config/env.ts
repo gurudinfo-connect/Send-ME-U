@@ -30,7 +30,7 @@ const schema = z.object({
   RUN_JOBS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   UPLOAD_DIR: z.string().default('./uploads'),
   MAX_UPLOAD_MB: z.coerce.number().default(50),
-  MAX_VIDEO_UPLOAD_MB: z.coerce.number().default(200),
+  MAX_VIDEO_UPLOAD_MB: z.coerce.number().default(100),
   S3_BUCKET: z.string().optional().default(''),
   S3_REGION: z.string().default('ap-south-1'),
   S3_ENDPOINT: z.string().optional().default(''),

@@ -1,5 +1,10 @@
-import { Router } from 'express';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import express, { Router } from 'express';
 import { z } from 'zod';
+import { env } from '../config/env';
 import { hashPassword, randomId, verifyPassword } from '../lib/crypto';
 import { prisma, Prisma } from '../lib/db';
 import { HttpError, bad, notFound } from '../lib/errors';
@@ -395,16 +400,81 @@ const postVisible = async (me: string, postId: string) => {
   }
   return p;
 };
+// Shared by the one-shot upload and the resumable (chunked) upload below.
+async function makePost(userId: string, f: { buffer: Buffer; originalname: string; mimetype: string; size: number }, posterFile: { buffer: Buffer; originalname: string; mimetype: string; size: number } | undefined, body: any) {
+  const saved = await saveUpload(f, { folder: 'posts', accept: ['image', 'video'], thumb: 480 });
+  let poster = saved.thumbKey;
+  if (saved.kind === 'video' && posterFile) poster = (await saveUpload(posterFile, { folder: 'posts', accept: ['image'], maxDim: 1080 })).key;
+  const caption = String(body.caption || '').slice(0, 2200);
+  const tagIds: string[] = [].concat(body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== userId).slice(0, 10);
+  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, tags: { create: tagIds.map((id) => ({ userId: id })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
+  return postDto(post, userId, {});
+}
 socialRouter.post('/posts', uploadLimiter, uploadVideo.fields([{ name: 'media', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {
   const files = req.files as Record<string, Express.Multer.File[]>;
   const f = files?.media?.[0]; if (!f) throw bad('Choose a photo or video');
-  const saved = await saveUpload(f, { folder: 'posts', accept: ['image', 'video'], thumb: 480 });
-  let poster = saved.thumbKey;
-  if (saved.kind === 'video' && files.poster?.[0]) poster = (await saveUpload(files.poster[0], { folder: 'posts', accept: ['image'], maxDim: 1080 })).key;
-  const caption = String(req.body.caption || '').slice(0, 2200);
-  const tagIds: string[] = [].concat(req.body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== req.user.id).slice(0, 10);
-  const post = await prisma.post.create({ data: { userId: req.user.id, mediaType: saved.kind === 'video' ? 'video' : 'image', mediaUrl: saved.key, posterUrl: poster, durationS: Number(req.body.durationS) || null, caption, tags: { create: tagIds.map((userId) => ({ userId })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
-  res.status(201).json(postDto(post, req.user.id, {}));
+  res.status(201).json(await makePost(req.user.id, f, files.poster?.[0], req.body));
+}));
+
+// ── Resumable (chunked) upload: the phone sends the file in 1 MB pieces. A dropped connection only repeats the piece that failed,
+// and the app can ask which pieces already arrived and carry on. Pieces live in the temp folder until /complete (or 6 h).
+const CHUNK_SIZE = 1024 * 1024;
+const chunkRoot = path.join(os.tmpdir(), 'smu-chunks');
+const UP_ID = /^[a-f0-9]{32}$/;
+const upDir = (userId: string, id: string) => path.join(chunkRoot, userId, id);
+const readMeta = async (userId: string, id: string) => {
+  if (!UP_ID.test(id)) throw notFound('Upload not found');
+  try { return JSON.parse(await fsp.readFile(path.join(upDir(userId, id), 'meta.json'), 'utf8')) as { size: number; chunks: number; name: string; type: string }; }
+  catch { throw new HttpError(404, 'This upload expired, please start again', 'upload_not_found'); }
+};
+async function sweepChunks() {
+  try {
+    for (const u of await fsp.readdir(chunkRoot)) for (const d of await fsp.readdir(path.join(chunkRoot, u))) {
+      const dir = path.join(chunkRoot, u, d); const st = await fsp.stat(dir);
+      if (Date.now() - st.mtimeMs > 6 * 3600_000) await fsp.rm(dir, { recursive: true, force: true });
+    }
+  } catch { /* nothing to sweep */ }
+}
+socialRouter.post('/posts/uploads', wrap(async (req, res) => {
+  const b = z.object({ size: z.number().int().min(1).max(env.MAX_VIDEO_UPLOAD_MB * 1024 * 1024), name: z.string().max(200).default('media'), type: z.string().max(100).default('') }).parse(req.body);
+  void sweepChunks();
+  const id = crypto.randomBytes(16).toString('hex');
+  const dir = upDir(req.user.id, id); await fsp.mkdir(dir, { recursive: true });
+  const chunks = Math.ceil(b.size / CHUNK_SIZE);
+  await fsp.writeFile(path.join(dir, 'meta.json'), JSON.stringify({ size: b.size, chunks, name: b.name, type: b.type }));
+  res.status(201).json({ uploadId: id, chunkSize: CHUNK_SIZE, totalChunks: chunks });
+}));
+socialRouter.get('/posts/uploads/:uploadId', wrap(async (req, res) => {
+  const m = await readMeta(req.user.id, req.params.uploadId);
+  const received: number[] = [];
+  for (const f of await fsp.readdir(upDir(req.user.id, req.params.uploadId))) { const mm = /^c(\d+)$/.exec(f); if (mm) received.push(Number(mm[1])); }
+  res.json({ received: received.sort((x, y) => x - y), totalChunks: m.chunks });
+}));
+socialRouter.put('/posts/uploads/:uploadId/chunks/:index', express.raw({ type: () => true, limit: '2mb' }), wrap(async (req, res) => {
+  const m = await readMeta(req.user.id, req.params.uploadId);
+  const i = Number(req.params.index);
+  if (!Number.isInteger(i) || i < 0 || i >= m.chunks) throw bad('Bad chunk number');
+  const body = req.body as Buffer;
+  const expected = i === m.chunks - 1 ? m.size - i * CHUNK_SIZE : CHUNK_SIZE;
+  if (!Buffer.isBuffer(body) || body.length !== expected) throw new HttpError(400, 'Chunk size mismatch, resend it', 'chunk_mismatch');
+  const dir = upDir(req.user.id, req.params.uploadId);
+  const tmp = path.join(dir, `t${i}-${crypto.randomBytes(4).toString('hex')}`);
+  await fsp.writeFile(tmp, body); await fsp.rename(tmp, path.join(dir, `c${i}`)); // atomic: a half-written piece never counts as received
+  res.json({ ok: true, index: i });
+}));
+socialRouter.post('/posts/uploads/:uploadId/complete', uploadLimiter, upload.fields([{ name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {
+  const dir = upDir(req.user.id, req.params.uploadId);
+  // the answer to a /complete whose reply got lost is kept, so retrying it never posts twice
+  try { const done = JSON.parse(await fsp.readFile(path.join(dir, 'done.json'), 'utf8')); res.status(200).json(done); return; } catch { /* first time */ }
+  const m = await readMeta(req.user.id, req.params.uploadId);
+  const buffer = Buffer.allocUnsafe(m.size); let off = 0; const missing: number[] = [];
+  for (let i = 0; i < m.chunks; i++) { try { const c = await fsp.readFile(path.join(dir, `c${i}`)); off += c.copy(buffer, off); } catch { missing.push(i); } }
+  if (missing.length || off !== m.size) throw new HttpError(409, 'Some pieces have not arrived yet', 'chunks_missing');
+  const posterFile = (req.files as Record<string, Express.Multer.File[]>)?.poster?.[0];
+  const dto = await makePost(req.user.id, { buffer, originalname: m.name, mimetype: m.type, size: buffer.length }, posterFile, req.body);
+  await fsp.writeFile(path.join(dir, 'done.json'), JSON.stringify(dto));
+  for (let i = 0; i < m.chunks; i++) void fsp.rm(path.join(dir, `c${i}`), { force: true });
+  res.status(201).json(dto);
 }));
 // Delete = gone for good: the row is soft-deleted AND the photo/video/poster files are removed from storage.
 socialRouter.delete('/posts/:id', validate({ params: idParam }), wrap(async (req, res) => {
