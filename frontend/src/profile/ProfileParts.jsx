@@ -76,12 +76,13 @@ export function PostGrid({ items, onOpen }) {
 // ---- 3-dot menu: Delete / Archive / Lock for my own posts & reels, Report for everyone else's ----------------------------
 const REPORT_REASONS = ['Spam', 'Nudity or sexual content', 'Hate or harassment', 'Violence or dangerous acts', 'False information', 'Scam or fraud', 'Something else'];
 
-export function PostMenu({ post, onClose, onChanged, onRemoved }) {
+export function PostMenu({ post, canManage, onClose, onChanged, onRemoved }) {
   const me = useAuth(s => s.user);
   const notify = useUI(s => s.notify);
   const [view, setView] = useState('menu'); // menu | delete | report
   const [busy, setBusy] = useState(false);
-  const mine = !!me && post.userId === me.id;
+  // canManage is passed by my own profile (Posts / Reels / Archive tabs: always mine). Elsewhere fall back to comparing ids.
+  const mine = canManage ?? (!!me && (post.userId === me.id || post.owner?.id === me.id));
   const what = post.type === 'video' ? 'reel' : 'post';
   const run = async (fn, done) => {
     if (busy) return;
@@ -155,7 +156,7 @@ export function PostMenu({ post, onClose, onChanged, onRemoved }) {
 const lostHint = (mine, what) => mine ? `It may have been lost when the server restarted. Tap ⋮ and choose Delete to remove this ${what}.` : '';
 
 // ---- Instagram-style profile reels. Swipe the viewer (not the whole profile). -----------------------
-function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove }) {
+function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove, canManage }) {
   const notify = useUI(s => s.notify);
   const me = useAuth(s => s.user);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -301,7 +302,7 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove }
           <button aria-label={paused ? 'Play reel' : 'Pause reel'} onClick={togglePlay}>{paused ? <Play size={27}/> : <Pause size={27}/>}</button>
         </div>
       </div>
-      {menuOpen && <PostMenu post={post} onClose={() => { setMenuOpen(false); if (!paused) videoRef.current?.play().catch(() => {}); }} onChanged={patchPost} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
+      {menuOpen && <PostMenu post={post} canManage={canManage} onClose={() => { setMenuOpen(false); if (!paused) videoRef.current?.play().catch(() => {}); }} onChanged={patchPost} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
       {commentOpen && (
         <div className="smu-reels-comment-backdrop" onClick={() => setCommentOpen(false)}>
           <section className="smu-reels-comment-sheet" role="dialog" aria-label="Reel comments" onClick={e => e.stopPropagation()}>
@@ -321,13 +322,13 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove }
 }
 
 // ---- full post / video viewer --------------------------------------------------------------------------------------
-export function PostViewer({ post, reels = [], onClose, onChange, onOpenOwner, onRemove }) {
+export function PostViewer({ post, reels = [], onClose, onChange, onOpenOwner, onRemove, canManage }) {
   return post.type === 'video'
-    ? <ReelViewer initial={post} reels={reels} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} onRemove={onRemove} />
-    : <PhotoViewer initial={post} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} onRemove={onRemove} />;
+    ? <ReelViewer initial={post} reels={reels} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} onRemove={onRemove} canManage={canManage} />
+    : <PhotoViewer initial={post} onClose={onClose} onChange={onChange} onOpenOwner={onOpenOwner} onRemove={onRemove} canManage={canManage} />;
 }
 
-function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove }) {
+function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove, canManage }) {
   const notify = useUI((s) => s.notify);
   const me = useAuth((s) => s.user);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -413,7 +414,7 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove }) {
           </div>
         ))}
       </div>
-      {menuOpen && <PostMenu post={post} onClose={() => setMenuOpen(false)} onChanged={update} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
+      {menuOpen && <PostMenu post={post} canManage={canManage} onClose={() => setMenuOpen(false)} onChanged={update} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
       <form className="pv-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={inputRef} value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" aria-label="Add a comment" />
         <button type="submit" disabled={!text.trim() || sending}>Post</button>

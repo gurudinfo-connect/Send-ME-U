@@ -389,6 +389,7 @@ export default function ProfilePosts() {
           onClose={() => setViewing(null)}
           onChange={updateViewedPost}
           onRemove={removePost}
+          canManage={tab !== 'tagged'}
           onOpenOwner={() => setViewing(null)}
         />
       )}
