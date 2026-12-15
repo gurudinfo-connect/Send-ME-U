@@ -1,23 +1,57 @@
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Settings,
   Share2,
   Pencil,
+  Camera,
   UserRound
 } from 'lucide-react';
 
 import { useAuth, useUI } from '../store';
+import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
 
 export default function TimelineProfile() {
   const nav = useNavigate();
   const user = useAuth(s => s.user);
+  const setUser = useAuth(s => s.setUser);
   const notify = useUI(s => s.notify);
 
   const name = user?.name || 'My Profile';
   const handle = (user?.handle || '').replace(/^@/, '');
   const avatar = user?.avatar;
+  const avatarInput = useRef(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  const pickAvatar = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.type && !file.type.startsWith('image/')) {
+      notify('Please choose a photo');
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      const updated = await api.uploadAvatar(file);
+      setUser({ ...user, ...updated });
+      notify('Profile photo updated');
+    } catch (error) {
+      notify(errMsg(error));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  // after a post / reel is published or removed, refresh the Posts counter
+  const refreshCounts = async () => {
+    try {
+      const fresh = await api.me();
+      if (fresh) setUser({ ...useAuth.getState().user, ...fresh });
+    } catch { /* counter updates next time */ }
+  };
 
   const shareProfile = async () => {
     const url = handle
@@ -81,13 +115,28 @@ export default function TimelineProfile() {
       <main className="scroll timeline-me-scroll">
         <section className="timeline-me-hero">
           <div className="timeline-me-top">
-            <div className="timeline-me-avatar">
+            <button
+              type="button"
+              className="timeline-me-avatar"
+              aria-label="Change profile photo"
+              disabled={avatarBusy}
+              onClick={() => avatarInput.current?.click()}
+            >
               {avatar ? (
                 <img src={avatar} alt={name} />
               ) : (
                 <UserRound size={48} />
               )}
-            </div>
+              <span className="tm-cam"><Camera size={14} /></span>
+              {avatarBusy && <span className="tm-busy">…</span>}
+              <input
+                ref={avatarInput}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={pickAvatar}
+              />
+            </button>
 
             <div className="timeline-me-stats">
               <div>
@@ -127,7 +176,7 @@ export default function TimelineProfile() {
         </section>
 
         {/* Only this Timeline Profile displays the creator */}
-        <ProfilePosts />
+        <ProfilePosts onChanged={refreshCounts} />
       </main>
     </div>
   );

@@ -14,7 +14,12 @@ const TABS = [
   ['archived', 'Archive', Archive]
 ];
 
-export default function ProfilePosts() {
+// Some Android pickers (and .mov / .3gp / .mkv / HEIC files) report an EMPTY mime type, which made every such
+// file get rejected with "Please choose a video". Fall back to the file extension.
+const isVideoFile = f => /^video\//.test(f?.type || '') || (!f?.type && /\.(mp4|m4v|mov|3gp|3gpp|webm|mkv|avi)$/i.test(f?.name || ''));
+const isImageFile = f => /^image\//.test(f?.type || '') || (!f?.type && /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f?.name || ''));
+
+export default function ProfilePosts({ onChanged }) {
   const user = useAuth(s => s.user);
   const notify = useUI(s => s.notify);
 
@@ -95,11 +100,11 @@ export default function ProfilePosts() {
     if (!selected) return;
     const wantsVideo = createType === 'reel';
 
-    if (wantsVideo && !selected.type.startsWith('video/')) {
+    if (wantsVideo && !isVideoFile(selected)) {
       notify('Please choose a video for your reel');
       return;
     }
-    if (!wantsVideo && !selected.type.startsWith('image/')) {
+    if (!wantsVideo && !isImageFile(selected)) {
       notify('Please choose a photo for your post');
       return;
     }
@@ -270,7 +275,7 @@ export default function ProfilePosts() {
   // A video can have no server-generated poster if ffmpeg is absent.
   // Capture one client-side frame so new reels still show in the profile grid.
   const makeReelPoster = async videoFile => {
-    if (!videoFile?.type?.startsWith('video/')) return null;
+    if (!isVideoFile(videoFile)) return null;
     const objectUrl = URL.createObjectURL(videoFile);
     const el = document.createElement('video');
     el.preload = 'auto';
@@ -317,6 +322,7 @@ export default function ProfilePosts() {
 
       const result = await api.userPosts(user.id, targetTab);
       setItems(result.items || []);
+      onChanged?.();
       notify('Published successfully');
     } catch (error) {
       notify(uploadErrMsg(error));
@@ -331,6 +337,7 @@ export default function ProfilePosts() {
   const removePost = gone => {
     clearAsyncCache();
     setItems(old => old.filter(p => p.id !== gone.id));
+    onChanged?.();
   };
 
   const updateViewedPost = updated => {
@@ -481,7 +488,7 @@ export default function ProfilePosts() {
 
                 {file && (
                   <div className="my-posts-preview">
-                    {file.type.startsWith('video/') ? (
+                    {isVideoFile(file) ? (
                       <video src={previewUrl} controls playsInline />
                     ) : (
                       <img src={previewUrl} alt="Selected post" />

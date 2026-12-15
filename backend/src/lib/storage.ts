@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { compressVideo, probeDurationMs, videoPoster } from './ffmpeg';
@@ -21,7 +23,21 @@ async function gate<T>(fn: () => Promise<T>): Promise<T> {
 // absolute http(s) URL for external/seed assets). toUrl() turns a key into a time-limited signed URL, so private media
 // is never publicly guessable. Local driver: HMAC-signed /media/<key>?exp&sig. S3 driver: presigned GET.
 
-const root = path.resolve(env.UPLOAD_DIR);
+// A mounted disk (e.g. Render at /data) is usually owned by root while the container runs as user "node", so every write
+// failed with EACCES and photos, profile pictures and reels all answered 500. Check the folder once at start-up; if it cannot
+// be written, fall back to a temp folder (so uploads work, though they are lost on restart) and say so loudly in the log.
+function pickRoot(): string {
+  const wanted = path.resolve(env.UPLOAD_DIR);
+  if (env.STORAGE_DRIVER === 's3') return wanted;
+  const writable = (dir: string) => { try { fsSync.mkdirSync(dir, { recursive: true }); fsSync.accessSync(dir, fsSync.constants.W_OK); return true; } catch { return false; } };
+  if (writable(wanted)) return wanted;
+  const fallback = path.join(os.tmpdir(), 'sendmeu-uploads');
+  // eslint-disable-next-line no-console
+  console.error(`[storage] UPLOAD_DIR ${wanted} is NOT writable by this process. Using ${fallback} instead, uploads will vanish on restart. Fix the disk permissions (chown to the node user) or set STORAGE_DRIVER=s3.`);
+  fsSync.mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
+const root = pickRoot();
 const secret = env.JWT_ACCESS_SECRET + ':media';
 const sign = (key: string, exp: number) => crypto.createHmac('sha256', secret).update(`${key}.${exp}`).digest('base64url').slice(0, 32);
 
