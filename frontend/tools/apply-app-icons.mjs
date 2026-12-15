@@ -18,7 +18,7 @@ if (fs.existsSync(androidRes)) {
   // remove the default Capacitor icons so only the new ones remain
   for (const f of ['drawable/ic_launcher_background.xml', 'drawable-v24/ic_launcher_foreground.xml']) fs.rmSync(path.join(androidRes, f), { force: true });
   for (const d of fs.readdirSync(androidRes).filter((n) => n.startsWith('mipmap-') && !n.includes('anydpi'))) {
-    for (const f of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png', 'ic_launcher_round_foreground.png']) fs.rmSync(path.join(androidRes, d, f), { force: true });
+    for (const f of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) fs.rmSync(path.join(androidRes, d, f), { force: true });
   }
   copyDir(path.join(root, 'resources/android/res'), androidRes);
   console.log('Android icons updated'); did = true;
