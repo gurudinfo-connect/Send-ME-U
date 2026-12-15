@@ -8,6 +8,7 @@ import { prisma } from '../lib/db';
 import { HttpError, bad } from '../lib/errors';
 import { validate, wrap } from '../lib/http';
 import { ClientInfo, revokeAllSessions, revokeSession, rotateRefresh, startSession } from '../lib/auth';
+import { logger } from '../lib/logger';
 import { sendOtp } from '../lib/mail';
 import { requireAuth } from '../middleware/auth';
 import { authLimiter, otpLimiter } from '../middleware/rateLimit';
@@ -162,25 +163,13 @@ authRouter.post('/login', authLimiter, validate({ body: loginBody }), wrap(async
 const googleBody = z.object({ ...consentFields, idToken: z.string().min(100).max(10000) });
 authRouter.post('/google', authLimiter, validate({ body: googleBody }), wrap(async (req, res) => {
   let decoded;
- try {
-  decoded = await verifyFirebaseToken(req.body.idToken);
-} catch (error: unknown) {
-  const err = error as {
-    code?: string;
-    message?: string;
-  };
-
-  console.error('ANDROID GOOGLE AUTH DEBUG:', {
-    code: err?.code || 'unknown',
-    message: err?.message || 'No error message'
-  });
-
-  throw new HttpError(
-    401,
-    'Invalid Google authentication token',
-    'invalid_google_token'
-  );
-}
+  try {
+    decoded = await verifyFirebaseToken(req.body.idToken);
+  } catch (error: unknown) {
+    const err = error as { code?: string; message?: string };
+    logger.warn({ code: err?.code || 'unknown', err: err?.message || 'No error message' }, 'google sign-in: token verification failed');
+    throw new HttpError(401, 'Invalid Google authentication token', 'invalid_google_token');
+  }
   if (decoded.firebase?.sign_in_provider !== 'google.com' || !decoded.email || !decoded.email_verified) {
     throw new HttpError(401, 'A verified Google email is required', 'google_email_required');
   }

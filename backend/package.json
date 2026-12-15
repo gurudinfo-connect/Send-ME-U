@@ -5,7 +5,7 @@
   "description": "Send ME/U API: Express + Socket.IO + Prisma + PostgreSQL + Redis",
   "main": "dist/server.js",
   "engines": {
-    "node": ">=24.12.0"
+    "node": ">=24.12.0 <25"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",

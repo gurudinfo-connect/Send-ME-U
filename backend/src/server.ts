@@ -1,3 +1,4 @@
+import { bootStartedAt } from './lib/boot';
 import http from 'node:http';
 import { createApp } from './app';
 import { env } from './config/env';
@@ -7,13 +8,32 @@ import { redis } from './lib/redis';
 import { startJobs, stopJobs } from './jobs';
 import { initSockets } from './sockets';
 
+const since = () => `${((Date.now() - bootStartedAt) / 1000).toFixed(1)}s`;
+const withTimeout = <T>(p: Promise<T>, ms: number, what: string) =>
+  Promise.race([p, new Promise<never>((_, rej) => { const t = setTimeout(() => rej(new Error(`${what} timed out after ${ms / 1000}s`)), ms); t.unref(); })]);
+
 async function main() {
-  await prisma.$queryRaw`SELECT 1`; // fail fast if the database is unreachable
+  logger.info({ after: since() }, '[boot] modules loaded');
   const app = createApp();
   const server = http.createServer(app);
   const io = initSockets(server);
   server.keepAliveTimeout = 65_000; // longer than common load-balancer idle timeouts
-  server.listen(env.PORT, () => logger.info({ port: env.PORT, env: env.NODE_ENV }, 'Send Me/U API listening'));
+  server.headersTimeout = 66_000;
+
+  // Open the port FIRST. Render (and most platforms) mark a deploy "live" only once the port answers; the old code waited for the
+  // database before listening, so a slow or unreachable database left the deploy "In progress" for minutes with no log output.
+  // /health answers immediately; /ready reports the real database / Redis state.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(env.PORT, '0.0.0.0', () => { logger.info({ port: env.PORT, env: env.NODE_ENV, after: since() }, 'Send Me/U API listening'); resolve(); });
+  });
+
+  // Database check in the background: logs success, or the exact reason (timeout / refused / auth) instead of hanging silently.
+  const t0 = Date.now();
+  withTimeout(prisma.$queryRaw`SELECT 1`, 20_000, 'database check')
+    .then(() => logger.info({ ms: Date.now() - t0 }, '[boot] database reachable'))
+    .catch((e: any) => logger.error({ err: e?.message || String(e), ms: Date.now() - t0 }, '[boot] DATABASE NOT REACHABLE: check DATABASE_URL (use the INTERNAL url, same region) and that the database is running'));
+
   if (env.RUN_JOBS) startJobs();
 
   let closing = false;
@@ -29,6 +49,7 @@ async function main() {
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('unhandledRejection', (e: any) => logger.error({ err: e?.message || String(e) }, 'unhandledRejection'));
 }
+// registered before main() so a rejection during start-up is logged, not fatal-silent
+process.on('unhandledRejection', (e: any) => logger.error({ err: e?.message || String(e) }, 'unhandledRejection'));
 main().catch((e) => { logger.fatal({ err: e.message }, 'failed to start'); process.exit(1); });

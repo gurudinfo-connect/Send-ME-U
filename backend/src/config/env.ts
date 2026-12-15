@@ -10,7 +10,9 @@ const schema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   // Folder holding the built frontend (npm run build at the repo root). Defaults to <repo>/dist
   WEB_DIR: z.string().optional(),
-  TRUST_PROXY: z.string().default('0'),
+  // Behind Render / Railway / Fly / nginx every request arrives from the proxy. With 0 hops, req.ip is the proxy's IP for ALL users, so the
+  // rate limiters (keyed on req.ip) shared ONE bucket across the whole app (40 logins / 15 min in total!). Default to 1 hop in production.
+  TRUST_PROXY: z.string().default(process.env.NODE_ENV === 'production' ? '1' : '0'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().optional().default(''),
   JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),

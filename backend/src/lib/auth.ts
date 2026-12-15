@@ -21,9 +21,16 @@ export async function startSession(user: { id: string; role: any }, info: Client
 
 async function issueRefresh(sessionId: string, userId: string, expiresAt: Date, replaces?: string) {
   const token = randomToken(48);
-  const row = await prisma.refreshToken.create({ data: { sessionId, userId, tokenHash: sha256(token), expiresAt } });
-  if (replaces) await prisma.refreshToken.update({ where: { id: replaces }, data: { usedAt: new Date(), replacedById: row.id } });
-  return token;
+  if (!replaces) { await prisma.refreshToken.create({ data: { sessionId, userId, tokenHash: sha256(token), expiresAt } }); return token; }
+  // Rotation: claim the old token atomically (usedAt IS NULL) so two parallel refreshes can never both succeed and fork the session
+  // into two live token chains. The loser gets the same 409 "refresh_race" the grace-window path returns.
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.refreshToken.updateMany({ where: { id: replaces, usedAt: null, revokedAt: null }, data: { usedAt: new Date() } });
+    if (!claimed.count) throw new HttpError(409, 'Token already refreshed, retry with the newest token', 'refresh_race');
+    const row = await tx.refreshToken.create({ data: { sessionId, userId, tokenHash: sha256(token), expiresAt } });
+    await tx.refreshToken.update({ where: { id: replaces }, data: { replacedById: row.id } });
+    return token;
+  });
 }
 
 /**
