@@ -49,3 +49,7 @@
 
 ## 3-dot menu on posts and reels (this build)
 Top-right ⋮ in the photo viewer and the Reels viewer. Your own posts: **Archive / Unarchive, Lock / Unlock, Delete** (with confirmation). Other people's posts: **Report** (reason list). New **Archive** tab on your profile. Locked posts show a small lock badge. Missing media now shows "This reel/photo is no longer available" instead of a broken image or a developer message.
+
+## Reel / post upload "Network Error" (this build)
+* Before any file upload the app refreshes the access token if it is about to expire (it lives 15 min). Before, an expired token made the server answer 401 while the video was still being sent; the connection closed and the app only saw "Network Error".
+* Upload button now shows progress ("Uploading… 45%"). Files over ~95 MB are refused up front with a clear message (hosting proxies reject ~100 MB bodies). Connection failures say what happened instead of "Network Error".

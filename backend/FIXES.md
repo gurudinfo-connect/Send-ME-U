@@ -25,3 +25,7 @@
 * `POST|DELETE /posts/:id/archive`, `POST|DELETE /posts/:id/lock` (owner only). `DELETE /posts/:id` now also deletes the files from storage. Report uses the existing `POST /reports` with `targetType: "post"`.
 * Archived and locked posts are hidden from everyone but the owner (profile grid, tagged tab, activity feed, likes/comments/save, counts). `GET /users/me/posts?tab=archived` lists my archive.
 * **Photos/reels that show as broken are files that were wiped by a redeploy** (`STORAGE_DRIVER=local` on Render). Set `STORAGE_DRIVER=s3` + `S3_*` (Cloudflare R2 / AWS S3 / Backblaze B2) or mount a persistent disk at `UPLOAD_DIR`. Files already wiped cannot be recovered; delete those posts and upload again.
+
+## Upload diagnostics (this build)
+* Requests that die mid-upload are logged as `req aborted before the response was sent` (with content-length and bytes received). Look for it in the Render logs right after a failed upload. If there is no line at all, the request never reached the server.
+* `requestTimeout` raised from Node's 5 min default to 15 min for slow phone uploads.

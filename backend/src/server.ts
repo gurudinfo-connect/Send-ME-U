@@ -19,6 +19,7 @@ async function main() {
   const io = initSockets(server);
   server.keepAliveTimeout = 65_000; // longer than common load-balancer idle timeouts
   server.headersTimeout = 66_000;
+  server.requestTimeout = 15 * 60_000; // Node's default is 5 min, which cuts off slow phone uploads of larger videos
 
   // Open the port FIRST. Render (and most platforms) mark a deploy "live" only once the port answers; the old code waited for the
   // database before listening, so a slow or unreachable database left the deploy "In progress" for minutes with no log output.

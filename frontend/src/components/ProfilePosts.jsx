@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Camera, Video, Images, Clapperboard, Tag, X, Archive } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { useAuth, useUI } from '../store';
-import { api, errMsg } from '../services/api';
+import { api, errMsg, uploadErrMsg } from '../services/api';
 import { PostGrid, PostViewer } from '../profile/ProfileParts';
 import { clearAsyncCache } from './ui';
 
@@ -30,6 +30,7 @@ export default function ProfilePosts() {
   const [tags, setTags] = useState([]);
   const [people, setPeople] = useState([]);
   const [posting, setPosting] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [cameraError, setCameraError] = useState('');
@@ -303,9 +304,10 @@ export default function ProfilePosts() {
     if (!file || posting) return;
 
     setPosting(true);
+    setProgress(0);
     try {
       const poster = createType === 'reel' ? await makeReelPoster(file) : null;
-      await api.createPost({ file, poster, caption, tags });
+      await api.createPost({ file, poster, caption, tags, onProgress: setProgress });
       const targetTab = createType === 'reel' ? 'reels' : 'posts';
 
       closeCreator();
@@ -316,9 +318,10 @@ export default function ProfilePosts() {
       setItems(result.items || []);
       notify('Published successfully');
     } catch (error) {
-      notify(errMsg(error));
+      notify(uploadErrMsg(error));
     } finally {
       setPosting(false);
+      setProgress(0);
     }
   };
 
@@ -519,7 +522,7 @@ export default function ProfilePosts() {
                   disabled={!file || posting}
                   onClick={publish}
                 >
-                  {posting ? 'Publishing...' : 'Publish'}
+                  {posting ? (progress > 0 && progress < 100 ? `Uploading… ${progress}%` : progress >= 100 ? 'Finishing…' : 'Preparing…') : 'Publish'}
                 </button>
               </>
             )}

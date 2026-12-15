@@ -81,7 +81,16 @@ function refreshSession() {
 }
 
 export const http = axios.create({ baseURL: API_BASE, timeout: 15000 });
-http.interceptors.request.use((cfg) => {
+// The access token lives 15 minutes. A normal call that hits an expired token gets a 401 and is retried after a refresh. A big upload cannot:
+// the server answers 401 while the phone is still sending the file, the connection closes, and the app only sees "Network Error".
+// So before any file upload we make sure the token is fresh.
+const tokenExpiresInMs = (t) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 - Date.now(); } catch { return Infinity; } };
+async function ensureFreshToken() {
+  const t = tokenStore.get();
+  if (t && tokenExpiresInMs(t) < 90_000 && tokenStore.getRefresh()) { try { await refreshSession(); } catch { /* the normal 401 path will handle a real logout */ } }
+}
+http.interceptors.request.use(async (cfg) => {
+  if (typeof FormData !== 'undefined' && cfg.data instanceof FormData) await ensureFreshToken();
   const t = tokenStore.get();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
   if (privateAccessToken) cfg.headers['X-Private-Token'] = privateAccessToken;
@@ -114,6 +123,14 @@ http.interceptors.response.use(
 );
 
 export const errMsg = (e) => e?.response?.data?.message || e?.message || 'Something went wrong';
+// For uploads: axios reports every connection-level failure as the bare words "Network Error", which tells the person nothing.
+export const uploadErrMsg = (e) => {
+  if (e?.response?.data?.message) return e.response.data.message;
+  if (e?.code === 'ECONNABORTED' || /timeout/i.test(e?.message || '')) return 'The upload took too long. Check your connection and try again.';
+  if (!e?.response && /network error/i.test(e?.message || '')) return 'Upload failed: the connection dropped before it finished. Check your internet and try again. If it keeps failing, choose a shorter or smaller video.';
+  return e?.message || 'Upload failed. Please try again.';
+};
+export const MAX_UPLOAD_BYTES = 95 * 1024 * 1024; // hosting proxies reject request bodies of about 100 MB
 const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -359,8 +376,9 @@ export const api = {
   // follow requests I have received (server only: the demo has no incoming requests)
   followRequests: () => call(() => http.get('/follow-requests'), () => []),
   respondFollowRequest: (id, accept) => call(() => (accept ? http.post(`/follow-requests/${id}/accept`) : http.delete(`/follow-requests/${id}`)), () => ({ ok: true })),
-  createPost: async ({ file, poster = null, caption = '', tags = [] }) => {
+  createPost: async ({ file, poster = null, caption = '', tags = [], onProgress }) => {
   if (!file) throw new Error('Choose an image or video');
+  if (file.size > MAX_UPLOAD_BYTES) throw new Error(`That file is ${Math.round(file.size / 1048576)} MB. Please choose one under ${Math.round(MAX_UPLOAD_BYTES / 1048576)} MB (a shorter video or lower quality).`);
 
   const data = new FormData();
   data.append('media', file);
@@ -372,7 +390,8 @@ export const api = {
   });
 
   const response = await http.post('/posts', data, {
-    timeout: UPLOAD_TIMEOUT
+    timeout: UPLOAD_TIMEOUT,
+    onUploadProgress: (e) => { if (onProgress && e.total) onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))); }
   });
 
   return response.data;

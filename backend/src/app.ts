@@ -49,7 +49,10 @@ export function createApp(): Express {
   maxAge: 600
 }));
   app.use(compression());
-  if (!isTest) app.use((req, res, next) => { const t = Date.now(); res.on('finish', () => { if (req.path !== '/health' && !req.path.startsWith('/media/')) logger.info({ m: req.method, p: req.path, s: res.statusCode, ms: Date.now() - t }, 'req'); }); next(); });
+  if (!isTest) app.use((req, res, next) => { const t = Date.now();
+    // a request that dies mid-upload (phone lost signal, proxy cut it, app killed) never reaches 'finish': log it, otherwise it is invisible
+    res.on('close', () => { if (!res.writableFinished) logger.warn({ m: req.method, p: req.path, ms: Date.now() - t, contentLength: req.headers['content-length'], received: req.socket.bytesRead }, 'req aborted before the response was sent'); });
+    res.on('finish', () => { if (req.path !== '/health' && !req.path.startsWith('/media/')) logger.info({ m: req.method, p: req.path, s: res.statusCode, ms: Date.now() - t }, 'req'); }); next(); });
 
   // ── liveness / readiness (no auth, no rate limit)
   app.get('/health', (_req, res) => { res.json({ status: 'ok', uptime: Math.round(process.uptime()) }); });
