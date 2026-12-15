@@ -31,6 +31,7 @@ export default function ProfilePosts() {
   const [people, setPeople] = useState([]);
   const [posting, setPosting] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [cameraError, setCameraError] = useState('');
@@ -307,7 +308,7 @@ export default function ProfilePosts() {
     setProgress(0);
     try {
       const poster = createType === 'reel' ? await makeReelPoster(file) : null;
-      await api.createPost({ file, poster, caption, tags, onProgress: setProgress });
+      await api.createPost({ file, poster, caption, tags, onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
       const targetTab = createType === 'reel' ? 'reels' : 'posts';
 
       closeCreator();
@@ -322,6 +323,7 @@ export default function ProfilePosts() {
     } finally {
       setPosting(false);
       setProgress(0);
+      setStatus('');
     }
   };
 
@@ -522,7 +524,7 @@ export default function ProfilePosts() {
                   disabled={!file || posting}
                   onClick={publish}
                 >
-                  {posting ? (progress > 0 && progress < 100 ? `Uploading… ${progress}%` : progress >= 100 ? 'Finishing…' : 'Preparing…') : 'Publish'}
+                  {posting ? (progress > 0 && progress < 100 ? `Uploading… ${progress}%` : progress >= 100 ? 'Finishing…' : (status || 'Preparing…')) : 'Publish'}
                 </button>
               </>
             )}

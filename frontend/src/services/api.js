@@ -8,6 +8,7 @@ import { coupleService } from './coupleService';
 import { callEventService } from '../callEvents/eventService';
 import { randomId } from '../callEvents/logic';
 import { withDefaultAvatars } from './defaultAvatar';
+import { compressVideoForUpload } from './videoCompress';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api/v1';
 // Demo mode is ON unless explicitly turned off (VITE_USE_MOCK=false) - so a deploy without env vars still works instead of calling localhost
@@ -389,25 +390,48 @@ export const api = {
   // follow requests I have received (server only: the demo has no incoming requests)
   followRequests: () => call(() => http.get('/follow-requests'), () => []),
   respondFollowRequest: (id, accept) => call(() => (accept ? http.post(`/follow-requests/${id}/accept`) : http.delete(`/follow-requests/${id}`)), () => ({ ok: true })),
-  createPost: async ({ file, poster = null, caption = '', tags = [], onProgress }) => {
+  createPost: async ({ file, poster = null, caption = '', tags = [], onProgress, onStatus }) => {
   if (!file) throw new Error('Choose an image or video');
+  // 1) shrink big phone videos on the device first (30-80 MB -> a few MB): this is what stops "connection dropped"
+  let durationS = null;
+  if (/^video\//.test(file.type || '')) {
+    onStatus?.('Optimising video…');
+    const r = await compressVideoForUpload(file, { onProgress: (p) => onProgress?.(0, p) });
+    file = r.file; durationS = r.durationS;
+  }
   if (file.size > MAX_UPLOAD_BYTES) throw new Error(`That file is ${Math.round(file.size / 1048576)} MB. Please choose one under ${Math.round(MAX_UPLOAD_BYTES / 1048576)} MB (a shorter video or lower quality).`);
+  // 2) make sure the (possibly sleeping) server is awake before sending the body, otherwise the upload dies while it boots
+  onStatus?.('Connecting…');
+  await axios.get(API_BASE.replace(/\/api\/v1\/?$/, '') + '/health', { timeout: 70000 }).catch(() => {});
 
-  const data = new FormData();
-  data.append('media', file);
-  if (poster) data.append('poster', poster);
-  data.append('caption', caption);
-
-  tags.slice(0, 10).forEach(id => {
-    data.append('tags', id);
-  });
-
-  const response = await http.post('/posts', data, {
-    timeout: UPLOAD_TIMEOUT,
-    onUploadProgress: (e) => { if (onProgress && e.total) onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))); }
-  });
-
-  return response.data;
+  const build = () => {
+    const data = new FormData();
+    data.append('media', file);
+    if (poster) data.append('poster', poster);
+    data.append('caption', caption);
+    if (durationS) data.append('durationS', String(durationS));
+    tags.slice(0, 10).forEach((id) => data.append('tags', id));
+    return data;
+  };
+  // 3) upload; if the connection drops BEFORE the file finished sending (so nothing was saved), retry automatically
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let sentAll = false;
+    try {
+      onStatus?.(attempt ? `Retrying upload (${attempt + 1}/3)…` : 'Uploading…');
+      const response = await http.post('/posts', build(), {
+        timeout: UPLOAD_TIMEOUT,
+        onUploadProgress: (e) => { if (e.total) { const pct = Math.min(100, Math.round((e.loaded / e.total) * 100)); if (pct >= 100) sentAll = true; onProgress?.(pct); } },
+      });
+      return response.data;
+    } catch (e) {
+      lastErr = e;
+      const noReply = !e?.response;
+      if (!noReply || sentAll || attempt === 2) throw e; // server answered, or the file already arrived: do not post twice
+      await sleep(2000 * (attempt + 1));
+    }
+  }
+  throw lastErr;
 },
   // post interactions
   likePost: (id) => call(() => http.post(`/posts/${id}/like`), () => { const p = findPost(id); postState.liked[id] = true; keepPosts(); return { liked: true, likes: postView(p).likes }; }),
