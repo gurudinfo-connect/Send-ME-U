@@ -2600,8 +2600,7 @@ input[type="tel"]::placeholder {
 .st-badge .fire { flex: none; }
 .st-badge.cold { color: #3d8bff; }
 .st-badge.cold .fire { animation: none; filter: drop-shadow(0 0 3px rgba(61, 139, 255, .45)); }
-.ph-badge { display: inline-flex; align-items: center; gap: 3px; line-height: 1; color: #1236c9; font-weight: 400; white-space: nowrap; transition: opacity .6s ease, filter .6s ease; }
-[data-theme='dark'] .ph-badge { color: #3d7bff; } /* lighter logo blue for contrast on dark */
+.ph-badge { display: inline-flex; align-items: center; gap: 3px; line-height: 1; color: #2f6bff; font-weight: 400; white-space: nowrap; transition: opacity .6s ease, filter .6s ease; }
 .ph-badge.sm { font-size: 13px; } .ph-badge.lg { font-size: 18px; }
 .ph-badge .ph-ring { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
 .ph-badge.lg .ph-ring { width: 26px; height: 26px; }

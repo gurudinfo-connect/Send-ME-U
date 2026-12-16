@@ -72,3 +72,6 @@ Chat streak = real 🔥 emoji with the day count; photo streak = real 📸 emoji
 
 ## Message ticks (this build)
 ✓ single = sent (the other person is offline) · ✓✓ double = delivered (they were online when you sent, or came online later) · ✓✓ ORANGE = they have seen it. Seen ticks only show when the other person has read receipts turned on (server rule). File: `src/screens/Chat.jsx` (`Ticks`). The server already tracked sent / delivered / read; the app now shows the orange seen state.
+
+## Camera streak count colour (this build)
+The 📸 photo-streak count now uses the brand blue (#2f6bff) instead of sky blue. File: `src/design.css` (`.ph-badge`).
