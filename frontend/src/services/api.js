@@ -328,10 +328,13 @@ export const api = {
   privateSetup: (pin) => call(() => http.post('/private/setup', { pin }), () => ({ token: 'demo-private' })),
   privateUnlock: (pin) => call(() => http.post('/private/unlock', { pin }), () => ({ token: 'demo-private' })),
   createConversation: (b) => call(() => http.post('/conversations', b), () => {
-    const who = !b.group && db.people.find((x) => x.id === b.userId); const c = { id: uid(), type: b.group ? 'group' : 'direct', friendId: b.userId, name: b.name || who?.name || 'Chat', avatar: b.avatar ?? who?.avatar, memberIds: b.userIds, last: b.group ? 'You created this group' : 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages' };
+    const who = !b.group && db.people.find((x) => x.id === b.userId); const c = { id: uid(), type: b.group ? 'group' : 'direct', friendId: b.userId, name: b.name || who?.name || 'Chat', avatar: b.avatar ?? who?.avatar, memberIds: b.userIds, last: b.group ? 'You created this group' : 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages', ...(b.group ? { role: 'admin' } : {}) };
     db.conversations.unshift(c); return c;
   }),
   conversation: (id) => call(() => http.get(`/conversations/${id}`), () => db.conversations.find((c) => c.id === id)),
+  // group picture (admins only on the server): upload a new one, or remove it to go back to the default icon
+  setGroupAvatar: (id, file) => call(() => http.post(`/conversations/${id}/group/avatar`, form({ avatar: file }), multipart), () => { const c = db.conversations.find((x) => x.id === id); if (c) c.avatar = URL.createObjectURL(file); return c; }),
+  removeGroupAvatar: (id) => call(() => http.delete(`/conversations/${id}/group/avatar`), () => { const c = db.conversations.find((x) => x.id === id); if (c) c.avatar = null; return c; }),
   messages: (id, page = 1) => call(() => http.get(`/conversations/${id}/messages`, { params: { page, limit: 20 } }), () => {
     db.messages[id] ||= mock.messagesFor(id);
     return { items: page === 1 ? db.messages[id] : [], hasMore: false };

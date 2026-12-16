@@ -662,6 +662,15 @@ chatRouter.post('/:id/group/avatar', uploadLimiter, upload.single('avatar'), wra
   const old = m.conversation.group!.avatarUrl;
   await prisma.group.update({ where: { id: m.conversation.group!.id }, data: { avatarUrl: saved.key } });
   await removeObject(old);
+  emitToConversation(req.params.id, 'conversation:updated', { id: req.params.id });
+  res.json(await oneConversation(req.user.id, req.params.id));
+}));
+chatRouter.delete('/:id/group/avatar', validate({ params: idParam }), wrap(async (req, res) => {
+  const m = await needAdmin(req.user.id, req.params.id);
+  const old = m.conversation.group!.avatarUrl;
+  await prisma.group.update({ where: { id: m.conversation.group!.id }, data: { avatarUrl: null } });
+  await removeObject(old);
+  emitToConversation(req.params.id, 'conversation:updated', { id: req.params.id });
   res.json(await oneConversation(req.user.id, req.params.id));
 }));
 chatRouter.post('/:id/members', validate({ params: idParam, body: z.object({ userIds: z.array(uuid).min(1).max(100) }) }), wrap(async (req, res) => {

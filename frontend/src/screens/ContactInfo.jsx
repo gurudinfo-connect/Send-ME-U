@@ -6,6 +6,7 @@ import { api, errMsg } from '../services/api';
 import { useAuth, useUI, useMenu, useChatPrefs, isMuted } from '../store';
 import { WALLS, MUTES, REASONS } from './Chat';
 import { lastSeenText } from '../services/lastSeen';
+import GroupIconViewer from '../components/GroupIconViewer';
 
 const Row = ({ icon: I, label, value, onClick, right, danger, sub }) => {
   const Tag = onClick ? 'button' : 'div';
@@ -35,6 +36,7 @@ export default function ContactInfo() {
   const [cName, setCName] = useState(''); const [cPhone, setCPhone] = useState('');
   const [reason, setReason] = useState(REASONS[0]); const [alsoBlock, setAlsoBlock] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [groupIcon, setGroupIcon] = useState(false); // full-screen group picture (admins can change it from here)
 
   const c = convo.data;
   if (convo.loading) return <div className="screen"><header className="app-header"><button className="icon-btn" aria-label="Back" onClick={() => nav(-1)}><ArrowLeft size={22} /></button></header><ListSkeleton n={3} /></div>;
@@ -84,7 +86,7 @@ export default function ContactInfo() {
 
       <div className="scroll ci-scroll">
         <section className="ci-hero">
-          <button className="ci-photo" aria-label="View profile photo" onClick={() => setPreview(c.avatar)}><img src={c.avatar} alt="" />{c.online && direct && <i className="dot-online" />}</button>
+          <button className="ci-photo" aria-label="View profile photo" onClick={() => (isGroup ? setGroupIcon(true) : setPreview(c.avatar))}><img src={c.avatar} alt="" />{c.online && direct && <i className="dot-online" />}</button>
           <h1>{title}{c.heart && ' ❤️'}</h1>
           {phone && <p className="ci-sub">{phone}</p>}
           {!phone && handle && <p className="ci-sub">{handle}</p>}
@@ -182,6 +184,7 @@ export default function ContactInfo() {
         {direct && !blocked && <label className="check" style={{ margin: '12px 4px' }}><input type="checkbox" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} /> Also block this contact</label>}
         <Button style={{ marginTop: 8 }} onClick={sendReport}>Send report</Button>
       </Modal>
+      {groupIcon && <GroupIconViewer convo={c} canEdit={c.role === 'admin' || c.role === 'owner'} onClose={() => setGroupIcon(false)} onChanged={(u) => { if (u) convo.setData((d) => ({ ...d, ...u })); convo.reload(); }} />}
       {preview && (
         <div className="story-view" onClick={() => setPreview(null)} style={{ zIndex: 60 }}>
           <button className="icon-btn" style={{ position: 'absolute', top: 16, right: 12, color: '#fff', zIndex: 3 }} aria-label="Close preview"><X size={26} /></button>
