@@ -40,7 +40,8 @@ export default function TimelineProfile() {
   const stories = useAsync(() => api.stories(), []);
   const myStory = (Array.isArray(stories.data) ? stories.data : []).find(g => g.mine && g.items?.length);
   const hasStory = !!myStory;
-  const storySeen = hasStory && !!myStory.seen;
+  // the server always flags your own stories as "seen", so the ring for your own story never turns grey
+  const storySeen = false;
 
   // long-press (≈0.45 s) opens the menu; a short tap opens the gallery. `pressed` stops the tap that ends a long-press.
   const press = useRef({ timer: 0, fired: false });

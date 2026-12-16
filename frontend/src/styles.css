@@ -792,13 +792,7 @@ ul { list-style: none; }
   background: none;
 }
 .timeline-me-screen .timeline-me-avatar.has-story {
-  background: conic-gradient(
-    #1e67f5,
-    #1ed0de,
-    #f3aa2b,
-    #ed638e,
-    #1e67f5
-  );
+  background: conic-gradient(from 210deg, #1236c9, #2f7bff, #ff8a00, #ff5a1f, #1236c9);
 }
 .timeline-me-screen .timeline-me-avatar.has-story.seen { background: #c9ccd8; }
 

@@ -334,6 +334,9 @@ export function Chat() {
     try { await navigator.clipboard.writeText(`${window.location.origin}/chats/${id}`); notify('Chat link copied. Add it to your home screen from your browser menu'); } catch { notify('Could not copy the chat link'); }
   };
 
+  const chatStars = starred.filter((x) => x.convoId === id);
+  const starIds = new Set(chatStars.map((x) => x.id));
+
   const mainItems = [
     { key: 'media', label: 'Media, links, and docs', onSelect: () => { setMtab('media'); setSheet('media'); } },
     { key: 'starred', label: chatStars.length ? `Starred (${chatStars.length})` : 'Starred', onSelect: () => setSheet('starred') },
@@ -358,8 +361,6 @@ export function Chat() {
     { key: 'shortcut', label: 'Add shortcut', onSelect: addShortcut },
     { key: 'settings', label: 'Chat settings', onSelect: () => nav('/you/chats') },
   ];
-  const chatStars = starred.filter((x) => x.convoId === id);
-  const starIds = new Set(chatStars.map((x) => x.id));
   // starred messages that are not on screen yet (older pages) are rebuilt from what was saved when they were starred
   const starMsgs = [...msgs.filter((m) => starIds.has(m.id)), ...chatStars.filter((x) => !msgs.some((m) => m.id === x.id)).map((x) => ({ id: x.id, from: x.from, type: x.type, text: x.text, src: x.src, at: x.at || x.starredAt }))]
     .sort((a, b) => new Date(a.at) - new Date(b.at));
