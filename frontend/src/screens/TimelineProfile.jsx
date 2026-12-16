@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
   Settings,
   Share2,
   Pencil,
@@ -13,6 +12,8 @@ import { useAuth, useUI } from '../store';
 import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
 import { PeopleSheet } from '../profile/ProfileParts';
+import ProfileHighlights from '../profile/ProfileHighlights';
+import { t } from '../i18n';
 
 export default function TimelineProfile() {
   const nav = useNavigate();
@@ -90,15 +91,7 @@ export default function TimelineProfile() {
   return (
     <div className="screen timeline-me-screen">
       <header className="timeline-me-header">
-        <button
-          type="button"
-          aria-label="Back to Timeline"
-          onClick={() => nav('/timeline')}
-        >
-          <ArrowLeft size={24} />
-        </button>
-
-        <h2>{handle || 'My Timeline Profile'}</h2>
+        <h2>{handle || name}</h2>
 
         <button
           type="button"
@@ -110,16 +103,29 @@ export default function TimelineProfile() {
 
         <button
           type="button"
-          aria-label="Edit profile"
+          aria-label={t('Edit profile')}
           onClick={() => nav('/profile/edit')}
         >
           <Pencil size={22} />
+        </button>
+
+        <button
+          type="button"
+          aria-label={t('Settings')}
+          onClick={() => nav('/profile/settings')}
+        >
+          <Settings size={22} />
         </button>
       </header>
 
       <main className="scroll timeline-me-scroll">
         <section className="timeline-me-hero">
           <div className="timeline-me-top">
+            {/* Followers sits left of the photo, Following right of it (Posts moved to the tabs below) */}
+            <div className="timeline-me-stat left" role="button" tabIndex={0} onClick={() => setSheet('followers')} onKeyDown={x => x.key === 'Enter' && setSheet('followers')}>
+              <strong>{user.followers ?? 0}</strong>
+              <span>{t('Followers')}</span>
+            </div>
             <button
               type="button"
               className="timeline-me-avatar"
@@ -143,19 +149,9 @@ export default function TimelineProfile() {
               />
             </button>
 
-            <div className="timeline-me-stats">
-              <div>
-                <strong>{user.posts ?? 0}</strong>
-                <span>Posts</span>
-              </div>
-              <div role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSheet('followers')}>
-                <strong>{user.followers ?? 0}</strong>
-                <span>Followers</span>
-              </div>
-              <div role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSheet('following')}>
-                <strong>{user.following ?? 0}</strong>
-                <span>Following</span>
-              </div>
+            <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('following')} onKeyDown={x => x.key === 'Enter' && setSheet('following')}>
+              <strong>{user.following ?? 0}</strong>
+              <span>{t('Following')}</span>
             </div>
           </div>
 
@@ -170,17 +166,29 @@ export default function TimelineProfile() {
             </p>
           )}
 
-          <button
-            type="button"
-            className="timeline-me-edit"
-            onClick={() => nav('/profile/edit')}
-          >
-            <Settings size={17} />
-            Edit Profile
-          </button>
+          <div className="tm-actions">
+            <button
+              type="button"
+              className="timeline-me-edit"
+              onClick={() => nav('/profile/edit')}
+            >
+              <Pencil size={17} />
+              {t('Edit profile')}
+            </button>
+            <button
+              type="button"
+              className="timeline-me-edit"
+              onClick={() => nav('/profile/settings')}
+            >
+              <Settings size={17} />
+              {t('Settings')}
+            </button>
+          </div>
         </section>
 
-        {/* Only this Timeline Profile displays the creator */}
+        <ProfileHighlights userId={user.id} isMe />
+
+        {/* posts, reels, tagged and archive of this account */}
         <ProfilePosts onChanged={refreshCounts} />
       </main>
 

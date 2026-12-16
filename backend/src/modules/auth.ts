@@ -12,7 +12,7 @@ import { logger } from '../lib/logger';
 import { sendOtp } from '../lib/mail';
 import { requireAuth } from '../middleware/auth';
 import { authLimiter, otpLimiter } from '../middleware/rateLimit';
-import { USERNAME_RE, RESERVED, audit, isEmail, meDto, normEmail, normPhone, normUsername, userInclude, toDate } from './common';
+import { USERNAME_RE, RESERVED, audit, isEmail, meDto, normEmail, normPhone, normUsername, phoneCandidates, userInclude, toDate } from './common';
 
 export const authRouter = Router();
 
@@ -70,6 +70,19 @@ authRouter.get('/username-available', wrap(async (req, res) => {
   res.json({ available: !taken, reason: taken ? 'Already taken' : undefined });
 }));
 
+// ── is this email / phone already registered? (lets the sign-up form warn before the person fills in the rest) ──
+authRouter.post('/identifier-available', otpLimiter, validate({ body: z.object({ identifier }) }), wrap(async (req, res) => {
+  const idf = String(req.body.identifier).trim();
+  if (isEmail(idf)) {
+    const taken = await prisma.user.findUnique({ where: { email: normEmail(idf) }, select: { id: true } });
+    return res.json({ kind: 'email', available: !taken });
+  }
+  const forms = phoneCandidates(normPhone(idf), env.DEFAULT_COUNTRY_CODE);
+  if (!forms.length) return res.json({ kind: 'phone', available: false, reason: 'Enter a valid phone number' });
+  const taken = await prisma.user.findFirst({ where: { phone: { in: [...new Set([normPhone(idf), ...forms])] } }, select: { id: true } });
+  res.json({ kind: 'phone', available: !taken });
+}));
+
 // ── register ──
 const registerBody = z.object({
   ...consentFields,
@@ -106,8 +119,14 @@ authRouter.post('/register', authLimiter, validate({ body: registerBody }), wrap
     username = base.length >= 3 ? base : `${base}user`;
     for (let i = 0; i < 6 && (await prisma.user.findUnique({ where: { username }, select: { id: true } })); i++) username = `${base}${Math.floor(100 + Math.random() * 9000)}`.slice(0, 30);
   }
-  const clash = await prisma.user.findFirst({ where: { OR: [{ username }, ...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])] }, select: { username: true, email: true, phone: true } });
-  if (clash) throw new HttpError(409, clash.username === username ? 'That username is taken' : 'An account with those details already exists', 'conflict');
+  // The same number can be typed many ways ("98765 43210", "+91 98765 43210", "919876543210"): compare every spelling, not just the typed one.
+  const phoneForms = phone ? phoneCandidates(phone, env.DEFAULT_COUNTRY_CODE) : [];
+  if (phone && !phoneForms.length) throw bad('Enter a valid phone number');
+  const clash = await prisma.user.findFirst({ where: { OR: [{ username }, ...(email ? [{ email }] : []), ...(phoneForms.length ? [{ phone: { in: [...new Set([phone!, ...phoneForms])] } }] : [])] }, select: { username: true, email: true, phone: true } });
+  if (clash) {
+    if (clash.username === username && !(phone && clash.phone && phoneForms.includes(clash.phone)) && !(email && clash.email === email)) throw new HttpError(409, 'That username is taken', 'conflict');
+    throw new HttpError(409, phone ? 'This phone number already has an account. Please log in instead.' : 'This email already has an account. Please log in instead.', 'account_exists');
+  }
 
   const passwordHash = await hashPassword(b.password);
   const user = await prisma.user.create({
@@ -274,8 +293,8 @@ authRouter.post(
     } else {
       // Never automatically take over an existing
       // password or Google account by matching its phone.
-      const existing = await prisma.user.findUnique({
-        where: { phone },
+      const existing = await prisma.user.findFirst({
+        where: { phone: { in: [...new Set([phone, ...phoneCandidates(phone, env.DEFAULT_COUNTRY_CODE)])] } }, // same number, any spelling
         select: { id: true }
       });
 

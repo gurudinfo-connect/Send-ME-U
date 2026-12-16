@@ -11,12 +11,12 @@ import { HttpError, bad, notFound } from '../lib/errors';
 import { idParam, page, q, uuid, validate, wrap } from '../lib/http';
 import { revokeAllSessions } from '../lib/auth';
 import { notify } from '../lib/notify';
-import { onlineSet } from '../lib/presence';
+import { onlineSet, presenceVisibleTo } from '../lib/presence';
 import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
 import { upload, uploadVideo } from '../middleware/upload';
-import { RESERVED, USERNAME_RE, audit, blockedIds, card, isBlockedBetween, isEmail, meDto, normEmail, normPhone, normUsername, userInclude } from './common';
+import { RESERVED, USERNAME_RE, audit, blockedIds, card, isBlockedBetween, isEmail, meDto, normEmail, normPhone, normUsername, phoneCandidates, userInclude } from './common';
 import { setStreakBlocked } from './streaks';
 
 export const usersRouter = Router();
@@ -114,7 +114,7 @@ usersRouter.delete('/me/avatar', wrap(async (req, res) => {
 
 // ── settings ──
 const settingsBody = z.object({
-  showLastSeen: z.boolean(), showOnlineStatus: z.boolean(), readReceipts: z.boolean(), defaultStoryPrivacy: z.enum(['EVERYONE', 'FOLLOWERS', 'SELECTED', 'COUPLE']),
+  showLastSeen: z.boolean(), showOnlineStatus: z.boolean(), lastSeenAudience: z.enum(['EVERYONE', 'FOLLOWERS', 'CONTACTS', 'NOBODY']), readReceipts: z.boolean(), defaultStoryPrivacy: z.enum(['EVERYONE', 'FOLLOWERS', 'SELECTED', 'COUPLE']),
   pushEnabled: z.boolean(), notifyMessages: z.boolean(), notifyCalls: z.boolean(), notifyStories: z.boolean(), notifyFollows: z.boolean(), notifyCouple: z.boolean(),
   notifyCalendar: z.boolean(), notifyStreaks: z.boolean(), notifyGroups: z.boolean(), quietHoursEnabled: z.boolean(),
   quietStartMin: z.number().int().min(0).max(1439), quietEndMin: z.number().int().min(0).max(1439),
@@ -127,7 +127,10 @@ usersRouter.get('/me/settings', wrap(async (req, res) => {
   res.json(publicSettings(s));
 }));
 usersRouter.put('/me/settings', validate({ body: settingsBody }), wrap(async (req, res) => {
-  const s = await prisma.userSettings.upsert({ where: { userId: req.user.id }, create: { userId: req.user.id, ...req.body }, update: req.body });
+  const data = { ...req.body } as Record<string, unknown>;
+  // Choosing "Nobody" also turns the two older switches off; any other choice turns them back on (they are what the realtime layer reads).
+  if (data.lastSeenAudience !== undefined) { const on = data.lastSeenAudience !== 'NOBODY'; data.showLastSeen = on; data.showOnlineStatus = on; }
+  const s = await prisma.userSettings.upsert({ where: { userId: req.user.id }, create: { userId: req.user.id, ...data } as any, update: data as any });
   res.json(publicSettings(s));
 }));
 
@@ -178,12 +181,13 @@ async function personRows(me: string, users: any[]) {
       SELECT b."followeeId" AS id, count(*)::int AS n FROM follows a JOIN follows b ON a."followeeId" = b."followerId"
       WHERE a."followerId" = ${me}::uuid AND b."followeeId" IN (${Prisma.join(ids.map((i) => Prisma.sql`${i}::uuid`))}) GROUP BY b."followeeId"`,
   ]);
+  const seen = await presenceVisibleTo(me, users.map((u) => ({ id: u.id, settings: u.settings })));
   const F = new Set(following.map((x) => x.followeeId)); const R = new Set(followers.map((x) => x.followerId)); const Q = new Set(requests.map((x) => x.targetId));
   const C = new Map(counts.map((c) => [c.id, c])); const M = new Map(mutual.map((m) => [m.id, m.n]));
   return users.map((u) => ({
     ...card(u), bio: u.profile?.bio || u.profile?.about || '', mutual: M.get(u.id) ?? 0,
     followers: fmtCount(C.get(u.id)?.followers ?? 0), following: fmtCount(C.get(u.id)?.following ?? 0),
-    online: u.settings?.showOnlineStatus === false ? false : onlineIds.has(u.id),
+    online: u.settings?.showOnlineStatus === false || !seen.has(u.id) ? false : onlineIds.has(u.id),
     isFollowing: F.has(u.id), follower: R.has(u.id), friend: F.has(u.id) && R.has(u.id), requested: !F.has(u.id) && Q.has(u.id),
     isPrivate: u.isPrivate, interests: u.profile?.interests ?? [], location: u.profile?.location ?? null, distance: null as string | null,
   }));
@@ -196,7 +200,7 @@ usersRouter.get('/search', validate({ query: searchQuery }), wrap(async (req, re
   const hidden = await blockedIds(req.user.id);
   const users = await prisma.user.findMany({
     where: { status: 'ACTIVE', id: { notIn: [req.user.id, ...hidden] }, OR: [{ username: { contains: normUsername(term), mode: 'insensitive' } }, { fullName: { contains: term, mode: 'insensitive' } }] },
-    include: { profile: true, settings: { select: { showOnlineStatus: true } } }, orderBy: [{ fullName: 'asc' }], take: limit, skip: offset,
+    include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } } }, orderBy: [{ fullName: 'asc' }], take: limit, skip: offset,
   });
   res.json(await personRows(req.user.id, users));
 }));
@@ -213,7 +217,7 @@ discoverRouter.get('/people', validate({ query: searchQuery }), wrap(async (req,
       ...(interest ? { profile: { interests: { has: interest } } } : {}),
       ...(term ? { OR: [{ username: { contains: normUsername(term), mode: 'insensitive' } }, { fullName: { contains: term, mode: 'insensitive' } }] } : {}),
     },
-    include: { profile: true, settings: { select: { showOnlineStatus: true } } },
+    include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } } },
     orderBy: [{ createdAt: 'desc' }], take: limit, skip: offset,
   });
   res.json(await personRows(req.user.id, users));
@@ -230,24 +234,6 @@ const contactsBody = z.object({
     emails: z.array(z.string().max(120)).max(10).default([]),
   })).max(600),
 });
-const phoneCandidates = (raw: string, cc: string): string[] => {
-  const t = raw.replace(/[^\d+]/g, '');
-  if (!t) return [];
-  let digits: string; let international = false;
-  if (t.startsWith('+')) { digits = t.slice(1).replace(/\D/g, ''); international = true; }
-  else if (t.startsWith('00')) { digits = t.slice(2); international = true; }
-  else digits = t;
-  if (digits.length < 7 || digits.length > 15) return [];
-  const out = new Set<string>();
-  if (international) { out.add(`+${digits}`); out.add(digits); }
-  else {
-    const national = digits.replace(/^0+/, '');
-    const ccDigits = cc.slice(1);
-    out.add(`${cc}${national}`); out.add(`${ccDigits}${national}`);
-    if (national.startsWith(ccDigits) && national.length > 10) { out.add(`+${national}`); out.add(national); } // already has the country code, just no "+"
-  }
-  return [...out];
-};
 discoverRouter.post('/contacts/match', uploadLimiter, validate({ body: contactsBody }), wrap(async (req, res) => {
   const me = req.user.id; const { contacts, countryCode } = req.body as z.infer<typeof contactsBody>;
   const byPhone = new Map<string, string>(); const byEmail = new Map<string, string>();
@@ -259,7 +245,7 @@ discoverRouter.post('/contacts/match', uploadLimiter, validate({ body: contactsB
   const hidden = await blockedIds(me);
   const users = await prisma.user.findMany({
     where: { status: 'ACTIVE', id: { notIn: [me, ...hidden] }, OR: [...(byPhone.size ? [{ phone: { in: [...byPhone.keys()] } }] : []), ...(byEmail.size ? [{ email: { in: [...byEmail.keys()] } }] : [])] },
-    include: { profile: true, settings: { select: { showOnlineStatus: true } } }, take: 600,
+    include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } } }, take: 600,
   });
   const rows = await personRows(me, users);
   const nameOf = (u: any) => (u.phone && byPhone.get(u.phone)) || (u.phone && byPhone.get(`+${u.phone.replace(/^\+/, '')}`)) || (u.email && byEmail.get(u.email)) || '';
@@ -269,7 +255,7 @@ discoverRouter.post('/contacts/match', uploadLimiter, validate({ body: contactsB
 
 // ── profile of another person ──
 async function visibleTarget(me: string, id: string) {
-  const target = await prisma.user.findFirst({ where: { id, status: 'ACTIVE' }, include: { profile: true, settings: { select: { showOnlineStatus: true } } } });
+  const target = await prisma.user.findFirst({ where: { id, status: 'ACTIVE' }, include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } } } });
   if (!target) throw notFound('This profile could not be found');
   const theyBlockedMe = await prisma.blockedUser.findUnique({ where: { blockerId_blockedId: { blockerId: id, blockedId: me } } });
   if (theyBlockedMe) throw notFound('This profile could not be found');

@@ -3,12 +3,13 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
   Check, Copy, Share2, Mail, MessageCircle, MessageSquare, Plus, Trash2, Crown, Flame, Image as ImageIcon, Palette, Lock,
   Sparkles, RefreshCw, ShieldCheck, Delete, Search, Pencil, AlertTriangle, ExternalLink, Ban, Smartphone,
-  FileText, Flag, Headphones, Info, Download, Users, UserRound, EyeOff, Send,
+  FileText, Flag, Headphones, Info, Download, Users, UserRound, EyeOff, Send, X,
 } from 'lucide-react';
 import { AppHeader, Avatar, Button, Empty, ListSkeleton, Modal, TextField, Toggle, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { applyTheme, useAuth, useChatPrefs, useMenu, useProfile, useUI } from '../store';
 import { APP_VERSION, FAQS, LANGUAGES, PAGES, langLabel } from './registry';
+import { t } from '../i18n';
 
 /* ---------- small helpers ---------- */
 const fmtBytes = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
@@ -28,7 +29,7 @@ const INVITE = (handle) => `https://sendmeu.app/i/${(handle || '').replace(/^@/,
 function Shell({ title, children, right }) {
   return (
     <div className="screen yp">
-      <AppHeader back fallback="/profile" title={title} right={right} />
+      <AppHeader back fallback="/profile/settings" title={title} right={right} />
       <div className="scroll yp-scroll">{children}</div>
     </div>
   );
@@ -39,21 +40,21 @@ function Row({ title, sub, right, onClick, danger, icon: I, tone }) {
   return (
     <Tag className={`yp-row ${danger ? 'danger' : ''}`} type={onClick ? 'button' : undefined} onClick={onClick}>
       {I && <span className="yp-ic" style={tone ? { color: tone } : undefined}><I size={22} /></span>}
-      <span className="yp-t"><b>{title}</b>{sub != null && sub !== '' && <small>{sub}</small>}</span>
+      <span className="yp-t"><b>{t(title)}</b>{sub != null && sub !== '' && <small>{typeof sub === 'string' ? t(sub) : sub}</small>}</span>
       {right}
     </Tag>
   );
 }
 
 const Section = ({ h, children }) => (
-  <section className="yp-sec">{h && <h3 className="yp-h">{h}</h3>}{children}</section>
+  <section className="yp-sec">{h && <h3 className="yp-h">{t(h)}</h3>}{children}</section>
 );
 
 function Radio({ on, label, desc, onClick }) {
   return (
     <button type="button" role="radio" aria-checked={on} className={`mx-radio ${on ? 'on' : ''}`} onClick={onClick}>
       <span className="dot">{on && <i />}</span>
-      <span className="grow"><b>{label}</b>{desc && <small>{desc}</small>}</span>
+      <span className="grow"><b>{t(label)}</b>{desc && <small>{desc}</small>}</span>
     </button>
   );
 }
@@ -63,7 +64,7 @@ function Confirm({ open, title, text, cta = 'Confirm', danger, onCancel, onOk })
     <Modal open={open} onClose={onCancel} title={title}>
       <p className="muted" style={{ marginBottom: 16, fontSize: 14 }}>{text}</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <Button variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
         <Button variant={danger ? 'danger' : 'primary'} onClick={onOk}>{cta}</Button>
       </div>
     </Modal>
@@ -85,7 +86,7 @@ function Item({ it, ctx, actions }) {
   if (it.t === 'toggle') {
     return (
       <div className="yp-row" onClick={(e) => { if (!e.target.closest('button')) setSetting(it.k, !cur); }}>
-        <span className="yp-t"><b>{it.label}</b>{it.desc && <small>{txt(it.desc)}</small>}</span>
+        <span className="yp-t"><b>{t(it.label)}</b>{it.desc && <small>{t(txt(it.desc))}</small>}</span>
         <Toggle on={!!cur} onChange={(v) => setSetting(it.k, v)} label={it.label} />
       </div>
     );
@@ -94,8 +95,8 @@ function Item({ it, ctx, actions }) {
     const o = it.options.find((x) => x.v === cur) || it.options[0];
     return (
       <>
-        <Row title={it.label} sub={o.label} onClick={() => setOpen(true)} />
-        <Modal open={open} onClose={() => setOpen(false)} title={it.label}>
+        <Row title={it.label} sub={t(o.label)} onClick={() => setOpen(true)} />
+        <Modal open={open} onClose={() => setOpen(false)} title={t(it.label)}>
           {it.desc && <p className="muted" style={{ margin: '-4px 0 12px' }}>{it.desc}</p>}
           <div role="radiogroup" aria-label={it.label}>
             {it.options.map((x) => <Radio key={x.v} on={x.v === o.v} label={x.label} desc={x.desc} onClick={() => { setSetting(it.k, x.v); setOpen(false); }} />)}
@@ -272,52 +273,134 @@ function BlockedPage() {
 
 const LIST_EMOJI = ['⭐', '🎉', '🏠', '💼', '❤️', '🎓', '🎮', '✈️'];
 const SUGGEST = [['Favourites', '⭐'], ['Friends', '🎉'], ['Family', '🏠'], ['Work', '💼']];
+/* ---------- Lists: make a list, then add people / groups to it ---------- */
+// Everyone you can put in a list: people you chat with, groups, and people you follow. A person is always stored by their user id.
+function useListCandidates() {
+  const me = useAuth((s) => s.user);
+  const chats = useAsync(() => api.conversations({}), []);
+  const following = useAsync(() => (me?.id ? api.userFollowing(me.id) : Promise.resolve([])), [me?.id]);
+  const map = new Map();
+  (chats.data || []).filter((c) => !c.locked && c.type !== 'couple').forEach((c) => {
+    if (c.type === 'group' || c.kind === 'groups') map.set(c.id, { id: c.id, name: c.name, avatar: c.avatar, kind: 'group', sub: 'Group' });
+    else map.set(c.friendId || c.id, { id: c.friendId || c.id, name: c.name, avatar: c.avatar, kind: 'person', sub: c.handle || '' });
+  });
+  (following.data || []).filter((p) => p && !p.isMe).forEach((p) => { if (!map.has(p.id)) map.set(p.id, { id: p.id, name: p.name, avatar: p.avatar, kind: 'person', sub: p.handle || 'Following' }); });
+  const byChatId = new Map((chats.data || []).filter((c) => c.friendId).map((c) => [c.id, c.friendId])); // older lists stored the chat id
+  return { all: [...map.values()].sort((x, y) => String(x.name).localeCompare(String(y.name))), byId: map, upgrade: (id) => byChatId.get(id) || id, loading: chats.loading && !chats.data };
+}
+
 function ListsPage() {
   const { lists, addList, updateList, deleteList } = useProfile();
   const notify = useUI((s) => s.notify);
-  const r = useAsync(() => api.conversations({}), []);
-  const people = (r.data || []).filter(isDirect);
-  const [ed, setEd] = useState(null);
-  const byId = (id) => people.find((p) => p.id === id);
-  const save = () => {
-    const name = ed.name.trim(); if (!name) return notify('Give your list a name');
-    ed.id ? updateList(ed.id, { name, emoji: ed.emoji, members: ed.members }) : addList({ name, emoji: ed.emoji, members: ed.members });
-    setEd(null); notify('List saved');
+  const cand = useListCandidates();
+  const [openId, setOpenId] = useState(null);   // list being looked at
+  const [naming, setNaming] = useState(null);    // { id?, name, emoji } create / rename
+  const [picking, setPicking] = useState(null);  // { listId, sel:Set, q }
+  const [confirmDel, setConfirmDel] = useState(false);
+
+  const cur = lists.find((l) => l.id === openId);
+  const infoOf = (l, id) => cand.byId.get(id) || l.info?.[id] || { id, name: 'Unknown', avatar: null, kind: 'person' };
+  const membersOf = (l) => [...new Set((l.members || []).map(cand.upgrade))];
+
+  const saveName = () => {
+    const name = naming.name.trim(); if (!name) return notify('Give your list a name');
+    if (naming.id) { updateList(naming.id, { name, emoji: naming.emoji }); setNaming(null); notify('List renamed'); return; }
+    const item = addList({ name, emoji: naming.emoji, members: [], info: {} });
+    setNaming(null); setOpenId(item.id); setPicking({ listId: item.id, sel: new Set(), q: '' }); // straight on to choosing people
   };
+  const startPick = () => setPicking({ listId: cur.id, sel: new Set(), q: '' });
+  const confirmPick = () => {
+    const l = lists.find((x) => x.id === picking.listId); if (!l) return setPicking(null);
+    const ids = [...picking.sel]; const info = { ...(l.info || {}) };
+    ids.forEach((id) => { const c = cand.byId.get(id); if (c) info[id] = { name: c.name, avatar: c.avatar, kind: c.kind }; });
+    updateList(l.id, { members: [...new Set([...membersOf(l), ...ids])], info });
+    setPicking(null); notify(ids.length ? `${ids.length} added` : 'No one added');
+  };
+  const removeMember = (l, id) => updateList(l.id, { members: membersOf(l).filter((x) => x !== id) });
+
+  const pickList = picking ? cand.all.filter((c) => !membersOf(lists.find((x) => x.id === picking.listId) || { members: [] }).includes(c.id) && `${c.name} ${c.sub}`.toLowerCase().includes(picking.q.trim().toLowerCase())) : [];
+  const togglePick = (id) => setPicking((p) => { const sel = new Set(p.sel); sel.has(id) ? sel.delete(id) : sel.add(id); return { ...p, sel }; });
+
   return (
-    <Shell title="Lists" right={<button className="icon-btn" aria-label="New list" onClick={() => setEd({ name: '', emoji: '⭐', members: [] })}><Plus size={24} /></button>}>
-      <p className="yp-note" style={{ marginTop: 0 }}>Organise people into lists so you can find them fast and send broadcasts.</p>
+    <Shell title="Lists" right={<button className="icon-btn" aria-label={t('New list')} onClick={() => setNaming({ name: '', emoji: '⭐' })}><Plus size={24} /></button>}>
+      <p className="yp-note" style={{ marginTop: 0 }}>Organise people and groups into lists so you can find them fast and send broadcasts. Open a list to add people to it.</p>
       {!lists.length && (
         <>
           <Empty icon={Sparkles} title="No lists yet" text="Start with one of these, or tap + to make your own." />
-          <div className="yp-chips" style={{ justifyContent: 'center' }}>{SUGGEST.map(([n, e]) => <button key={n} className="yp-chip" onClick={() => setEd({ name: n, emoji: e, members: [] })}>{e} {n}</button>)}</div>
+          <div className="yp-chips" style={{ justifyContent: 'center' }}>{SUGGEST.map(([n, e]) => <button key={n} className="yp-chip" onClick={() => setNaming({ name: n, emoji: e })}>{e} {n}</button>)}</div>
         </>
       )}
-      {lists.map((l) => (
-        <Row key={l.id} title={`${l.emoji} ${l.name}`} sub={l.members.length ? l.members.map((m) => byId(m)?.name).filter(Boolean).join(', ') || `${l.members.length} people` : 'No one yet'}
-          right={<Pencil size={18} className="yp-faint" />} onClick={() => setEd({ ...l })} />
-      ))}
-      <Modal open={!!ed} onClose={() => setEd(null)} title={ed?.id ? 'Edit list' : 'New list'}>
-        {ed && (
+      {lists.map((l) => {
+        const ms = membersOf(l);
+        return <Row key={l.id} title={`${l.emoji} ${l.name}`} sub={ms.length ? `${ms.length} ${ms.length === 1 ? 'person' : 'people'} · ${ms.slice(0, 3).map((id) => infoOf(l, id).name).join(', ')}${ms.length > 3 ? '…' : ''}` : 'No one yet · tap to add people'} right={<Plus size={20} className="yp-faint" />} onClick={() => setOpenId(l.id)} />;
+      })}
+
+      {/* the list itself: members + Add people */}
+      <Modal open={!!cur && !picking && !naming} onClose={() => setOpenId(null)} title={cur ? `${cur.emoji} ${cur.name}` : ''}>
+        {cur && (
           <>
-            <TextField placeholder="List name" value={ed.name} maxLength={24} onChange={(e) => setEd({ ...ed, name: e.target.value })} />
-            <div className="yp-chips" style={{ marginBottom: 8 }}>{LIST_EMOJI.map((e) => <button key={e} aria-label={`Icon ${e}`} className={`yp-chip sq ${ed.emoji === e ? 'on' : ''}`} onClick={() => setEd({ ...ed, emoji: e })}>{e}</button>)}</div>
-            <h3 className="yp-h" style={{ margin: '8px 2px' }}>People</h3>
-            {people.map((p) => {
-              const on = ed.members.includes(p.id);
-              return (
-                <button key={p.id} type="button" role="checkbox" aria-checked={on} className="yp-chk" onClick={() => setEd({ ...ed, members: on ? ed.members.filter((x) => x !== p.id) : [...ed.members, p.id] })}>
-                  <span className={`box ${on ? 'on' : ''}`}>{on && <Check size={16} strokeWidth={3} />}</span><Avatar src={p.avatar} size={36} />{p.name}
-                </button>
-              );
-            })}
-            <div style={{ display: 'grid', gridTemplateColumns: ed.id ? '1fr 2fr' : '1fr', gap: 10, marginTop: 12 }}>
-              {ed.id && <Button variant="outline" onClick={() => { deleteList(ed.id); setEd(null); notify('List deleted'); }}><Trash2 size={18} /> Delete</Button>}
-              <Button onClick={save}>Save list</Button>
+            <Button onClick={startPick} style={{ marginBottom: 12 }}><Plus size={18} /> {t('Add people')}</Button>
+            <div style={{ maxHeight: '42vh', overflowY: 'auto' }}>
+              {!membersOf(cur).length && <p className="muted" style={{ textAlign: 'center', padding: '14px 0' }}>No one in this list yet.</p>}
+              {membersOf(cur).map((id) => {
+                const m = infoOf(cur, id);
+                return (
+                  <div key={id} className="yp-chk" style={{ cursor: 'default' }}>
+                    <Avatar src={m.avatar} size={40} /><span style={{ flex: 1 }}>{m.name}{m.kind === 'group' && <small className="muted"> · Group</small>}</span>
+                    <button type="button" className="icon-btn" aria-label={`Remove ${m.name}`} onClick={() => removeMember(cur, id)}><X size={18} /></button>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+              <Button variant="outline" onClick={() => setNaming({ id: cur.id, name: cur.name, emoji: cur.emoji })}><Pencil size={18} /> Rename</Button>
+              <Button variant="outline" onClick={() => setConfirmDel(true)}><Trash2 size={18} /> {t('Delete')}</Button>
             </div>
           </>
         )}
       </Modal>
+
+      {/* choose who to add */}
+      <Modal open={!!picking} onClose={() => setPicking(null)} title={t('Add people')}>
+        {picking && (
+          <>
+            <label className="input" style={{ marginBottom: 8 }}>
+              <Search size={18} /><input autoFocus placeholder={t('Search')} aria-label={t('Search')} value={picking.q} onChange={(e) => setPicking({ ...picking, q: e.target.value })} />
+            </label>
+            <div style={{ maxHeight: '44vh', overflowY: 'auto' }}>
+              {cand.loading && <ListSkeleton n={3} />}
+              {!cand.loading && !pickList.length && <p className="muted" style={{ textAlign: 'center', padding: '14px 0' }}>{cand.all.length ? 'No one else to add.' : 'Start a chat or follow someone first — they will show up here.'}</p>}
+              {pickList.map((p) => {
+                const on = picking.sel.has(p.id);
+                return (
+                  <button key={p.id} type="button" role="checkbox" aria-checked={on} className="yp-chk" onClick={() => togglePick(p.id)}>
+                    <span className={`box ${on ? 'on' : ''}`}>{on && <Check size={16} strokeWidth={3} />}</span><Avatar src={p.avatar} size={36} />
+                    <span style={{ flex: 1, textAlign: 'start' }}>{p.name}{p.kind === 'group' && <small className="muted"> · Group</small>}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10, marginTop: 12 }}>
+              <Button variant="outline" onClick={() => setPicking(null)}>{t('Cancel')}</Button>
+              <Button onClick={confirmPick} disabled={!picking.sel.size}>{picking.sel.size ? `Add ${picking.sel.size}` : t('Add people')}</Button>
+            </div>
+          </>
+        )}
+      </Modal>
+
+      {/* name + icon */}
+      <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Rename list' : t('New list')}>
+        {naming && (
+          <>
+            <TextField placeholder="List name" value={naming.name} maxLength={24} onChange={(e) => setNaming({ ...naming, name: e.target.value })} />
+            <div className="yp-chips" style={{ marginBottom: 8 }}>{LIST_EMOJI.map((e) => <button key={e} aria-label={`Icon ${e}`} className={`yp-chip sq ${naming.emoji === e ? 'on' : ''}`} onClick={() => setNaming({ ...naming, emoji: e })}>{e}</button>)}</div>
+            <Button onClick={saveName}>{naming.id ? t('Save') : 'Create and add people'}</Button>
+          </>
+        )}
+      </Modal>
+
+      <Confirm open={confirmDel} danger title="Delete this list?" text="The list is removed. The people in it are not affected." cta={t('Delete')} onCancel={() => setConfirmDel(false)}
+        onOk={() => { deleteList(cur.id); setConfirmDel(false); setOpenId(null); notify('List deleted'); }} />
     </Shell>
   );
 }
@@ -726,7 +809,7 @@ export default function YouPage() {
   const { user } = useAuth();
   const { settings, setSetting, theme, notify } = useUI();
   const [, bump] = useState(0);
-  if (!def) return <Navigate to="/profile" replace />;
+  if (!def) return <Navigate to="/profile/settings" replace />;
   if (def.custom) { const C = CUSTOM[def.custom]; return <C />; }
 
   const saved = localStorage.getItem('smu_theme');

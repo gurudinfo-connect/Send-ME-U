@@ -288,12 +288,19 @@ export const api = {
     return { token: 'demo-token', user: db.me };
   }),
   signup: (b) => call(() => http.post('/auth/register', b), () => ({ token: 'demo-token', user: { ...db.me, name: b.name } })),
+  // is this email / phone already registered? ({ available: false } = it already has an account)
+  identifierAvailable: (identifier) => call(() => http.post('/auth/identifier-available', { identifier }), () => ({ available: true })),
   forgot: (b) => call(() => http.post('/auth/forgot-password', b), () => ({ ok: true })),
   reset: (b) => call(() => http.post('/auth/reset-password', b), () => ({ ok: true })),
   me: () => call(() => http.get('/users/me'), () => db.me),
   createSupportTicket: (body) => call(() => http.post('/support/tickets', body), () => ({ id: `demo-${Date.now()}`, ...body, status: 'OPEN' })),
   supportTickets: () => call(() => http.get('/support/tickets'), () => ({ items: [] })),
   deleteMe: () => call(() => http.delete('/users/me'), () => ({ ok: true })),
+  mySettings: () => call(() => http.get('/users/me/settings'), () => ({})),
+  saveMySettings: (b) => call(() => http.put('/users/me/settings', b), () => b),
+  highlights: (userId) => call(() => http.get(`/highlights/user/${userId}`), () => []),
+  createHighlight: (title, storyIds) => call(() => http.post('/highlights', { title, storyIds }), () => ({})),
+  deleteHighlight: (id) => call(() => http.delete(`/highlights/${id}`), () => ({ ok: true })),
   updateMe: (b) => call(() => http.put('/users/me', b), () => Object.assign(db.me, b)),
   uploadAvatar: (file) => call(() => http.post('/users/me/avatar', form({ avatar: file }), multipart), () => { db.me.avatar = URL.createObjectURL(file); return db.me; }),
   // chats

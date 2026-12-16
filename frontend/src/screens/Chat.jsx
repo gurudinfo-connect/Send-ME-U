@@ -11,6 +11,7 @@ import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneCon
 import { useStreak, useStreakEvents } from '../streaks/hooks';
 import { StreakBar, Celebration, shareMilestoneCard } from '../streaks/components';
 import { EmojiPanel, AttachSheet } from '../chat/ChatPanels';
+import { lastSeenText } from '../services/lastSeen';
 
 const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 const BARS = [8, 16, 11, 20, 14, 22, 10, 18, 12, 20, 9, 15, 21, 11, 17, 8, 14, 19, 10, 13];
@@ -359,7 +360,7 @@ export function Chat() {
               <b>{c?.name}{c?.heart && ' ❤️'}{muted && <BellOff size={14} aria-label="Muted" style={{ marginLeft: 6, opacity: .7 }} />}</b>
               {typing
                 ? <small className="cv-status on"><span className="cv-dots" aria-hidden><i /><i /><i /></span> typing</small>
-                : <small className={`cv-status ${c?.online ? 'on' : ''}`}>{c?.type === 'group' ? 'Group · tap for info' : c?.online ? 'online' : 'last seen recently'}</small>}
+                : <small className={`cv-status ${c?.online ? 'on' : ''}`}>{c?.type === 'group' ? 'Group · tap for info' : c?.online ? 'online' : lastSeenText(c?.lastSeen)}</small>}
             </div>
           </button>
         </div>

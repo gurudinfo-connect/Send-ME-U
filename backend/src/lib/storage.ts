@@ -209,3 +209,26 @@ export async function readObject(key: string, requestedRange?: string): Promise<
 }
 const MIME: Record<string, string> = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png', gif: 'image/gif', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', pdf: 'application/pdf', txt: 'text/plain', zip: 'application/zip' };
 const mimeFromKey = (k: string) => MIME[k.split('.').pop() || ''] || 'application/octet-stream';
+
+// Does the stored file still exist? Local disks on free hosts are wiped on restart while the DB rows survive, which left stories
+// that opened as a black screen. Only a definite "not found" counts as missing; any other error (network, permissions) says "exists"
+// so a hiccup never deletes real content. Positive answers are cached for 5 minutes.
+const seen = new Map<string, number>();
+export async function objectExists(key?: string | null): Promise<boolean> {
+  if (!key || /^(https?:)?\//.test(key) || key.startsWith('data:')) return true;
+  const hit = seen.get(key); if (hit && hit > Date.now()) return true;
+  let ok = true;
+  try {
+    if (env.STORAGE_DRIVER === 's3') {
+      const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
+      await (await s3Client()).send(new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
+    } else {
+      const file = path.join(root, key);
+      if (file.startsWith(root + path.sep)) await fs.stat(file);
+    }
+  } catch (e: any) {
+    ok = !(e?.code === 'ENOENT' || e?.name === 'NotFound' || e?.$metadata?.httpStatusCode === 404);
+  }
+  if (ok) { if (seen.size > 5000) seen.clear(); seen.set(key, Date.now() + 5 * 60_000); }
+  return ok;
+}

@@ -5,7 +5,7 @@ import { HttpError, bad, forbidden, notFound } from '../lib/errors';
 import { idParam, uuid, validate, wrap } from '../lib/http';
 import { notify } from '../lib/notify';
 import { emitToUser } from '../lib/realtime';
-import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
+import { objectExists, removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
 import { upload, uploadVideo } from '../middleware/upload';
@@ -62,6 +62,11 @@ async function feed(me: string) {
   });
   const groups = new Map<string, { user: (typeof rows)[number]['user']; items: StoryRow[] }>();
   for (const r of rows) {
+    // the photo/video file is gone (wiped disk): retire the story instead of showing a black screen
+    if ((r.type === 'PHOTO' || r.type === 'VIDEO') && !(await objectExists(r.mediaKey || r.mediaUrl))) {
+      await prisma.story.updateMany({ where: { id: r.id, deletedAt: null }, data: { deletedAt: new Date() } }).catch(() => {});
+      continue;
+    }
     if (!(await canSee(me, r))) continue;
     (groups.get(r.userId) ?? groups.set(r.userId, { user: r.user, items: [] }).get(r.userId)!).items.push(r);
   }

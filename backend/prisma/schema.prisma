@@ -68,6 +68,14 @@ enum StoryType {
   TEXT
 }
 
+/// Who may see my "last seen" and "online" status.
+enum PresenceAudience {
+  EVERYONE
+  FOLLOWERS // people who follow me
+  CONTACTS  // people I have a direct chat with
+  NOBODY
+}
+
 enum StoryPrivacy {
   EVERYONE
   FOLLOWERS
@@ -269,6 +277,7 @@ model UserSettings {
   // privacy
   showLastSeen      Boolean @default(true)
   showOnlineStatus  Boolean @default(true)
+  lastSeenAudience  PresenceAudience @default(EVERYONE)
   readReceipts      Boolean @default(true)
   defaultStoryPrivacy StoryPrivacy @default(FOLLOWERS)
   // notifications

@@ -353,10 +353,22 @@ export function SignUp() {
   const signup = useAuth((s) => s.signup);
   const [error, setError] = useState('');
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(signupSchema), defaultValues: { terms: false } });
+  // "This number already has an account": checked as soon as the person leaves the field, and again by the server when they tap Sign Up
+  const [taken, setTaken] = useState(''); // '' | 'phone' | 'email'
+  const idReg = register('identifier');
+  const checkTaken = async (e) => {
+    const v = e.target.value.trim();
+    if (!idRule.safeParse(v).success) return;
+    try { const r = await api.identifierAvailable(v); setTaken(r.available === false ? r.kind || 'phone' : ''); } catch { /* offline: the server still checks on submit */ }
+  };
   const submit = async (v) => {
     setError('');
+    if (taken) return;
     try { await signup({ name: v.name, identifier: v.identifier, password: v.password, termsAccepted: v.terms, termsVersion: TERMS_VERSION }); nav('/home', { replace: true }); }
-    catch (e) { setError(errMsg(e)); }
+    catch (e) {
+      if (e?.response?.data?.error?.code === 'account_exists') setTaken(/email/i.test(errMsg(e)) ? 'email' : 'phone');
+      else setError(errMsg(e));
+    }
   };
   return (
     <div className="screen auth-light" style={{ padding: 'calc(14px + var(--safe-top)) 24px calc(18px + var(--safe-bottom))', overflowY: 'auto' }}>
@@ -372,12 +384,13 @@ export function SignUp() {
       <form onSubmit={handleSubmit(submit)} noValidate>
         <ErrorBox>{error}</ErrorBox>
         <TextField icon={User} placeholder="Full Name" autoComplete="name" reg={register('name')} error={errors.name?.message} />
-        <TextField icon={Mail} placeholder="Email or Phone" autoComplete="username" reg={register('identifier')} error={errors.identifier?.message} />
+        <TextField icon={Mail} placeholder="Email or Phone" autoComplete="username" reg={{ ...idReg, onChange: (e) => { setTaken(''); return idReg.onChange(e); }, onBlur: (e) => { idReg.onBlur(e); checkTaken(e); } }} error={errors.identifier?.message || (taken ? `This ${taken === 'email' ? 'email' : 'phone number'} already has an account.` : undefined)} />
+        {taken && <p className="err" style={{ marginTop: -12, marginBottom: 12 }}>Please <Link className="link" to="/login">log in</Link> instead, or <Link className="link" to="/forgot-password">reset your password</Link> if you forgot it.</p>}
         <TextField icon={Lock} type="password" placeholder="Password" autoComplete="new-password" reg={register('password')} error={errors.password?.message} />
         <TextField icon={Lock} type="password" placeholder="Confirm Password" autoComplete="new-password" reg={register('confirm')} error={errors.confirm?.message} />
         <div className="smu-terms-consent"><input id="signup-terms" type="checkbox" {...register('terms')} /><label htmlFor="signup-terms">I agree to the <Link to="/terms">Terms &amp; Conditions</Link> and <Link to="/privacy">Privacy Policy</Link>.</label></div>
         {errors.terms && <p className="err" style={{ marginTop: -12, marginBottom: 12 }}>{errors.terms.message}</p>}
-        <button className="btn-signup" type="submit" disabled={isSubmitting}>Sign Up<ChevronRight size={26} /></button>
+        <button className="btn-signup" type="submit" disabled={isSubmitting || !!taken}>Sign Up<ChevronRight size={26} /></button>
       </form>
       <div className="divider">or continue with</div>
       <SocialRow />

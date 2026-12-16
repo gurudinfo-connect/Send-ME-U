@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import CallsTabs from '../components/CallsTabs';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Phone, Video, ArrowUpRight, ArrowDownLeft, Delete, CalendarPlus } from 'lucide-react';
 import { BrandBar, DropMenu, PageTitle, Modal, Button, Empty, ListSkeleton, ErrorState, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
 import { callEngine } from '../calls/callEngine';
+import SchedulePanel from './Schedule';
 
 // the server sends ISO timestamps; show "Today, 3:20 PM" like a phone's call log
 const callWhen = (t) => {
@@ -19,19 +20,25 @@ const callWhen = (t) => {
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
 
-// Calls tab — quick actions + recent call history
-export default function Calls() {
+// Calls page — split into two in-page tabs (like Swiggy's Food | Instamart):
+//   Calls    -> recent call log
+//   Schedule -> upcoming scheduled calls
+// The tab is mirrored in the URL (/calls, /calls/schedule) with `replace`, so deep links and
+// "back from an event" land on the right tab without piling up history entries.
+export default function Calls({ initialTab = 'calls' }) {
   const nav = useNavigate();
+  const { pathname } = useLocation();
+  const tab = pathname === '/calls/schedule' ? 'schedule' : pathname === '/calls' ? 'calls' : initialTab;
+  const setTab = (k) => { setMenu(false); nav(k === 'schedule' ? '/calls/schedule' : '/calls', { replace: true }); };
   const notify = useUI((s) => s.notify);
   const calls = useAsync(() => api.calls(), []);
   const [sheet, setSheet] = useState(null); // 'call' | 'keypad'
   const [digits, setDigits] = useState('');
   const [menu, setMenu] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const menuItems = [
-    { key: 'clear', label: 'Clear call log', onSelect: () => setConfirmClear(true) },
-    { key: 'sched', label: 'Scheduled calls', onSelect: () => nav('/calls/schedule') },
-  ];
+  const menuItems = tab === 'schedule'
+    ? [{ key: 'all', label: 'All scheduled calls', onSelect: () => nav('/calls/events') }, { key: 'new', label: 'Create new event', onSelect: () => nav('/calls/events/new?fresh=1') }]
+    : [{ key: 'clear', label: 'Clear call log', onSelect: () => setConfirmClear(true) }];
   const list = (calls.data || []);
 
   // the call log changes when a call starts, ends or is missed
@@ -59,30 +66,34 @@ export default function Calls() {
 
   return (
     <div className="screen">
-      <BrandBar onSearch={() => setSheet('call')} onMore={() => setMenu((m) => !m)} moreOpen={menu} moreMenu={<DropMenu open={menu} onClose={() => setMenu(false)} items={menuItems} label="Calls menu" />} />
+      <BrandBar onSearch={() => setSheet('call')} onMore={() => setMenu((m) => !m)} moreOpen={menu} moreMenu={<DropMenu open={menu} onClose={() => setMenu(false)} items={menuItems} label={tab === 'schedule' ? 'Schedule menu' : 'Calls menu'} />} />
       <div className="scroll" style={{ padding: '0 0 120px' }}>
         <PageTitle title="Calls" sub="Make, schedule and manage your calls" />
-        <CallsTabs onCall={() => setSheet('call')} />
-        <div className="sec-head" style={{ margin: '14px 0 6px' }}>
-          <h2>Recent</h2>
-        </div>
-        {calls.loading && <div style={{ padding: '0 18px' }}><ListSkeleton n={4} /></div>}
-        {calls.error && <ErrorState message={calls.error} onRetry={calls.reload} />}
-        {!calls.loading && !calls.error && list.length === 0 && <Empty icon={Phone} title="No recent calls" text="Calls you make or receive will show up here." />}
-        {list.map((c) => (
-          <div key={c.id} className={`call-row ${c.dir === 'missed' ? 'missed' : ''}`}>
-            <span className="avr"><img src={c.avatar} alt="" /></span>
-            <span className="meta">
-              <span className="nm" style={{ display: 'block' }}>{c.name}</span>
-              <span className="sub"><Dir d={c.dir} />{callWhen(c.when)}</span>
-            </span>
-            <span className="acts">
-              {c.video
-                ? <button aria-label={`Video call ${c.name}`} onClick={() => place(c, true)}><Video size={27} /></button>
-                : <button aria-label={`Call ${c.name}`} onClick={() => place(c, false)}><Phone size={25} /></button>}
-            </span>
+        <CallsTabs value={tab} onChange={setTab} />
+        {tab === 'schedule' ? <SchedulePanel /> : (
+          <div role="tabpanel" id="ct-panel-calls" aria-labelledby="ct-calls" className="ct-panel">
+          <div className="sec-head" style={{ margin: '14px 0 6px' }}>
+            <h2>Recent</h2>
           </div>
-        ))}
+          {calls.loading && <div style={{ padding: '0 18px' }}><ListSkeleton n={4} /></div>}
+          {calls.error && <ErrorState message={calls.error} onRetry={calls.reload} />}
+          {!calls.loading && !calls.error && list.length === 0 && <Empty icon={Phone} title="No recent calls" text="Calls you make or receive will show up here." />}
+          {list.map((c) => (
+            <div key={c.id} className={`call-row ${c.dir === 'missed' ? 'missed' : ''}`}>
+              <span className="avr"><img src={c.avatar} alt="" /></span>
+              <span className="meta">
+                <span className="nm" style={{ display: 'block' }}>{c.name}</span>
+                <span className="sub"><Dir d={c.dir} />{callWhen(c.when)}</span>
+              </span>
+              <span className="acts">
+                {c.video
+                  ? <button aria-label={`Video call ${c.name}`} onClick={() => place(c, true)}><Video size={27} /></button>
+                  : <button aria-label={`Call ${c.name}`} onClick={() => place(c, false)}><Phone size={25} /></button>}
+              </span>
+            </div>
+          ))}
+          </div>
+        )}
       </div>
       <button type="button" className="ev-fab above-nav" aria-label="Schedule a call" onClick={() => nav('/calls/events/new?fresh=1')}><CalendarPlus size={26} /></button>
 

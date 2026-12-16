@@ -155,6 +155,12 @@ export function Stories() {
     return () => { a.pause(); audioEl.current = null; };
   }, [item?.id]); // eslint-disable-line
   useEffect(() => { const a = audioEl.current; if (!a) return; a.muted = muted; if (paused || replying || viewersOpen) a.pause(); else a.play().catch(() => {}); }, [muted, paused, replying, viewersOpen]);
+  // a story whose file can no longer be loaded is removed from the list (the server retires it too) instead of showing a black screen
+  const dropBroken = (id) => {
+    const cleaned = list.map((g) => ({ ...g, items: g.items.filter((m) => m.id !== id) })).filter((g) => g.mine || g.items.length);
+    stories.setData(cleaned); clearAsyncCache(); setTick((t) => t + 1);
+    api.stories().then((fresh) => stories.setData(fresh)).catch(() => {});
+  };
   const next = () => {
     if (!story) return;
     if (ii < story.items.length - 1) { setIi(ii + 1); setTick((t) => t + 1); }
@@ -210,7 +216,7 @@ export function Stories() {
       </div>
 
       <div className="story-card" onPointerDown={onDown} onPointerUp={onUp} onPointerLeave={() => { setPaused(false); swipe.current = null; }}>
-        <StoryMedia item={item} muted={!!item.audio || muted} alt={`${story.name}'s story`} />
+        <StoryMedia key={item.id} item={item} muted={!!item.audio || muted} alt={`${story.name}'s story`} onError={() => dropBroken(item.id)} />
         <StoryOverlay overlay={item.overlay} />
         <div className="shade" />
         <div className="story-bars" aria-hidden>

@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Fragment } from 'react';
 import { useAuth } from './store';
+import { useLang } from './i18n';
 import { Toast, BottomNav, PageTransition } from './components/ui';
 import Splash from './screens/Splash';
 import Onboarding from './screens/Onboarding';
@@ -17,7 +19,6 @@ import Timeline from './screens/Timeline';
 import PersonProfile from './screens/PersonProfile';
 import TimelineProfile from './screens/TimelineProfile';
 import Calls from './screens/Calls';
-import Schedule from './screens/Schedule';
 import { CreateChannel, StatusPrivacy, AdPreferences } from './screens/DailyCallsMenu';
 import PrivateSpace, { LockedChats, SavedLocations } from './screens/PrivateSpace';
 import { Stories, StoryCreate } from './screens/Stories';
@@ -56,6 +57,7 @@ export default function App() {
   const bootstrap = useAuth((s) => s.bootstrap);
   const logout = useAuth((s) => s.logout);
   const nav = useNavigate();
+  const lang = useLang();
 
   useEffect(() => { bootstrap(); }, [bootstrap]);
   useEffect(() => {
@@ -67,6 +69,7 @@ export default function App() {
   return (
     <div className="shell">
       <div className="device">
+        <Fragment key={lang}>{/* new language → screens redraw in it */}
         <Routes>
           <Route element={<Plain />}>
           <Route path="/" element={<Splash />} />
@@ -85,8 +88,8 @@ export default function App() {
               <Route path="/daily" element={<Daily />} />
               <Route path="/timeline" element={<Timeline />} />
               <Route path="/calls" element={<Calls />} />
-              <Route path="/calls/schedule" element={<Schedule />} />
-              <Route path="/profile" element={<Profile />} />
+              <Route path="/calls/schedule" element={<Calls initialTab="schedule" />} />
+              <Route path="/profile" element={<TimelineProfile />} />
             </Route>
             <Route element={<Plain />}>
             <Route element={<PrivateGate />}>
@@ -115,7 +118,8 @@ export default function App() {
             <Route path="/settings/ads" element={<AdPreferences />} />
             <Route path="/you/:page" element={<YouPage />} />
             <Route path="/people/:id" element={<PersonProfile />} />
-            <Route path="/timeline/profile" element={<TimelineProfile />} />
+            <Route path="/timeline/profile" element={<Navigate to="/profile" replace />} />
+            <Route path="/profile/settings" element={<Profile />} />
             <Route path="/discover" element={<Discover />} />
             <Route path="/memories" element={<Memories />} />
             <Route path="/chats/new" element={<NewChat />} />
@@ -142,6 +146,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Fragment>
         <Toast />
       </div>
     </div>

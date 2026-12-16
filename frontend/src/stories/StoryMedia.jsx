@@ -14,7 +14,7 @@ export const FILTERS = [
 export const filterCss = (id) => FILTERS.find((f) => f.id === id)?.css || 'none';
 
 // media (photo or video) with filter + rotate / flip / zoom / pan applied
-export function StoryMedia({ item, muted = true, alt = '' }) {
+export function StoryMedia({ item, muted = true, alt = '', onError }) {
   const t = item.transform || {}; const odd = (t.rot || 0) % 180 !== 0;
   // 'contain' shows the WHOLE picture/video at its own aspect ratio on plain black: a vertical video stays vertical, a horizontal one sits in the
   // middle with black bars above and below. 'cover' (the editor's "Fill" button) fills the screen and crops. The default is contain.
@@ -28,8 +28,8 @@ export function StoryMedia({ item, muted = true, alt = '' }) {
   return (
     <div className="sm-wrap">
       {video
-        ? <video src={item.src} style={style} autoPlay loop playsInline muted={muted} />
-        : <img src={item.src} alt={alt} style={style} draggable={false} />}
+        ? <video src={item.src} style={style} autoPlay loop playsInline muted={muted} onError={onError} />
+        : <img src={item.src} alt={alt} style={style} draggable={false} onError={onError} />}
     </div>
   );
 }

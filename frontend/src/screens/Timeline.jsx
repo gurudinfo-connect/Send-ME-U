@@ -10,8 +10,10 @@ import { blockPerson } from '../profile/actions';
 
 const FILTERS = [['all', 'All'], ['friends', 'Friends'], ['followers', 'Followers'], ['following', 'Following'], ['groups', 'Groups']];
 
-const Ring = ({ src, online, size }) => (
-  <span className="avr" style={size ? { width: size, height: size } : undefined}>
+// The coloured ring only appears when the person has an active story (grey once you've watched it all); otherwise a plain photo.
+const ringClass = (story) => (story ? (story.seen ? 'seen' : '') : 'noring');
+const Ring = ({ src, online, size, story }) => (
+  <span className={`avr ${ringClass(story)}`} style={size ? { width: size, height: size } : undefined}>
     <img src={src} alt="" />{online && <i className="on" />}
   </span>
 );
@@ -63,7 +65,7 @@ function PersonMenu({ anchor, items, label, onClose }) {
   );
 }
 
-function PersonCard({ p, onOpen, onMenu, onToggle }) {
+function PersonCard({ p, story, onOpen, onMenu, onToggle }) {
   const following = !!p.isFollowing, requested = !following && !!p.requested;
   // the button and the three dots never trigger the card's own navigation
   const stop = (fn) => (e) => { e.stopPropagation(); fn(e); };
@@ -71,7 +73,7 @@ function PersonCard({ p, onOpen, onMenu, onToggle }) {
     <article className="pcard glass" role="link" tabIndex={0} aria-label={`Open ${p.name}'s profile`}
       onClick={() => onOpen(p)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(p); } }}>
       <div className="top">
-        <Ring src={p.avatar} online={p.online} />
+        <Ring src={p.avatar} online={p.online} story={story} />
         <div style={{ minWidth: 0, paddingRight: 14 }}>
           <div className="nm">{p.name}</div>
           <div className="hd">{p.handle}</div>
@@ -95,7 +97,7 @@ function PersonCard({ p, onOpen, onMenu, onToggle }) {
 
 // Your own profile, laid out horizontally like Instagram: photo + stats on one row, name/about below, then buttons.
 // Everything is edited on the dedicated pages: /profile (your page) and /profile/edit.
-function MyProfile() {
+function MyProfile({ story }) {
   const nav = useNavigate();
   const notify = useUI((s) => s.notify);
   const user = useAuth((s) => s.user);
@@ -112,7 +114,7 @@ function MyProfile() {
         <div className="mp-avwrap">
           <button
   type="button"
-  className="avr mp-av"
+  className={`avr mp-av ${ringClass(story)}`}
   aria-label="Open your Timeline profile"
   onClick={() => nav('/timeline/profile')}
 ><img src={user.avatar} alt="" /></button>
@@ -147,6 +149,11 @@ export default function Timeline() {
   const [blocking, setBlocking] = useState(false);
   const busy = useRef(new Set()); // people with a request in flight (no duplicate follow requests)
   const people = useAsync(() => api.people({ suggestions: true }), []);
+  // who has an active story right now (the server only returns stories this viewer may see) -> { [userId]: { seen } }
+  const stories = useAsync(() => api.stories(), []);
+  const storyOf = {};
+  (Array.isArray(stories.data) ? stories.data : []).forEach((g) => { if (g.items?.length) storyOf[String(g.userId || String(g.id).replace(/^s-/, ''))] = { seen: !!g.seen }; });
+  const myId = useAuth((x) => x.user?.id);
   const patch = (id, fn) => people.setData((d) => (d || []).map((x) => (x.id === id ? { ...x, ...fn(x) } : x)));
 
   const open = (p) => nav(`/people/${p.id}`);
@@ -202,7 +209,7 @@ export default function Timeline() {
       <BrandBar bell onSearch={() => nav('/discover')} onMore={() => nav('/private')} />
       <div className="scroll" style={{ padding: '0 0 120px' }}>
         <PageTitle title="Timeline" sub="Your people, their moments" />
-        <MyProfile />
+        <MyProfile story={storyOf[String(myId)]} />
         <div className="filter-row" style={{ marginTop: 14 }}>
           <GlassTabs label="Filter people" items={FILTERS} value={filter} onChange={setFilter} />
           <button className="fchip round" aria-label="Filter options" onClick={() => nav('/discover')}><SlidersHorizontal size={20} /></button>
@@ -215,7 +222,7 @@ export default function Timeline() {
         {people.loading && <div style={{ padding: '0 14px' }}><ListSkeleton n={3} /></div>}
         {people.error && <ErrorState message={people.error} onRetry={people.reload} />}
         {!people.loading && !people.error && list.length === 0 && <Empty icon={Users} title="No one here yet" text="People who match this filter will show up here." />}
-        <div className="pgrid" key={filter}>{shown.map((p) => <PersonCard key={p.id} p={p} onOpen={open} onMenu={(person, rect) => setMenu({ id: person.id, rect })} onToggle={toggle} />)}</div>
+        <div className="pgrid" key={filter}>{shown.map((p) => <PersonCard key={p.id} p={p} story={storyOf[String(p.id)]} onOpen={open} onMenu={(person, rect) => setMenu({ id: person.id, rect })} onToggle={toggle} />)}</div>
       </div>
       {menuPerson && <PersonMenu anchor={menu.rect} items={menuItems} label={`Options for ${menuPerson.name}`} onClose={() => setMenu(null)} />}
       <Modal open={!!confirm} onClose={() => !blocking && setConfirm(null)} title={`Block ${confirm?.name || ''}?`}>

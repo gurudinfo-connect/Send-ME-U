@@ -21,6 +21,7 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
   REQUIRE_EMAIL_VERIFICATION: bool.prefault('0'),
   EXPOSE_DEV_OTP: bool.prefault('0'),
+  DEFAULT_COUNTRY_CODE: z.string().regex(/^\+\d{1,4}$/).default('+91'), // assumed when someone types a number without one
   SMTP_HOST: z.string().optional().default(''),
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_USER: z.string().optional().default(''),

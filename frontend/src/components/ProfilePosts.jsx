@@ -5,6 +5,7 @@ import { useAuth, useUI } from '../store';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { PostGrid, PostViewer } from '../profile/ProfileParts';
 import { clearAsyncCache } from './ui';
+import { t } from '../i18n';
 
 
 const TABS = [
@@ -27,6 +28,7 @@ export default function ProfilePosts({ onChanged }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [viewing, setViewing] = useState(null);
+  const [counts, setCounts] = useState({ posts: null, reels: null, tagged: null });
 
   // createType: null | choose | post | reel
   const [createType, setCreateType] = useState(null);
@@ -89,11 +91,21 @@ export default function ProfilePosts({ onChanged }) {
     return () => { active = false; };
   }, [user?.id, tab]);
 
+  // numbers shown next to Posts / Reels / Tagged
+  const loadCounts = () => {
+    if (!user?.id) return;
+    ['posts', 'reels', 'tagged'].forEach(k => {
+      api.userPosts(user.id, k).then(r => setCounts(c => ({ ...c, [k]: (r.items || []).length }))).catch(() => {});
+    });
+  };
+  useEffect(() => { loadCounts(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
+
   const refreshPosts = async () => {
     if (!user?.id) return;
     clearAsyncCache();
     const result = await api.userPosts(user.id, tab);
     setItems(result.items || []);
+    loadCounts();
   };
 
   const selectFile = selected => {
@@ -359,7 +371,8 @@ export default function ProfilePosts({ onChanged }) {
             onClick={() => setTab(key)}
           >
             <Icon size={19} />
-            {label}
+            {t(label)}
+            {counts[key] != null && <b className="mp-count">{counts[key]}</b>}
           </button>
         ))}
       </div>

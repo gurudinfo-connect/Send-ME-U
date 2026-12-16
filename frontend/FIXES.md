@@ -75,3 +75,15 @@ Chat streak = real 🔥 emoji with the day count; photo streak = real 📸 emoji
 
 ## Camera streak count colour (this build)
 The 📸 photo-streak count now uses the brand blue (#2f6bff) instead of sky blue. File: `src/design.css` (`.ph-badge`).
+
+## Feedback round 2 — items 1 to 5 (this build)
+| # | Problem | Cause | Fix |
+|---|---|---|---|
+| 1 | App language did not change | The choice was only saved; nothing in the app read it, every screen had hard-coded English | New `src/i18n/index.js`: `t('Chats')` returns the chosen language (14 languages incl. Arabic/Urdu right-to-left). The screens redraw when the language changes (`App.jsx`). Translated now: bottom tabs, every You-hub menu title, page headers, section headings, privacy choices, profile tabs, list screens. **Text without a translation stays English** — add a row to `ROWS` in `i18n/index.js` and wrap the text in `t(...)` to translate more screens. |
+| 2 | "Last seen and online" had no followers option, and the choice never reached the server | The choice lived only in the phone's storage | New option **My followers** (+ Everyone / My contacts / Nobody). Saved to the server (`lastSeenAudience`), loaded again on sign-in. The chat header and contact info now show the real "last seen today at 10:32" (or nothing when hidden) |
+| 3 | Lists: no way to add items | The list editor only offered people you already chat with and hid the picker inside the edit sheet | Open a list → **Add people** (search, tick, add), remove with ✕, rename, delete. People you chat with, groups and people you follow can all be added. Making a new list goes straight to the picker |
+| 4 | Same number could sign up twice | Server compared the number only as typed. The sign-up form never asked | Form checks as soon as you leave the field ("This phone number already has an account — log in / reset password") and blocks Sign Up. Server refuses every spelling of the number |
+| 5 | Profile tab showed only settings | The **You** tab opened the settings page | **You** tab is now the profile: photo, counts, bio, **Highlights**, Posts / Reels / Tagged / Archive. Settings are one tap away (gear icon or the Settings button) at `/profile/settings`. `/timeline/profile` redirects to `/profile` |
+
+**Highlights**: the round strip under the bio. Tap **New**, pick stories from your story archive, name it. On other people's profiles the strip shows only when they have highlights (file `profile/ProfileHighlights.jsx`).
+**Not built in this round**: items 6 to 11 of the feedback list.

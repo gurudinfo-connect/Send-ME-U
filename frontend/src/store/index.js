@@ -6,6 +6,20 @@ import { connectSocket, disconnectSocket } from '../services/socket';
 import { syncNativeStatusBar } from '../services/statusBarTheme';
 import { removePush } from '../services/push';
 
+// The server is the source of truth for privacy choices that other people's apps depend on
+async function pullServerSettings() {
+  try {
+    const s = await api.mySettings();
+    if (!s?.lastSeenAudience) return;
+    const v = String(s.lastSeenAudience).toLowerCase();
+    const st = useUI.getState();
+    if (st.settings.lastSeenWho !== v) {
+      const settings = { ...st.settings, lastSeenWho: v };
+      localStorage.setItem('smu_settings', JSON.stringify(settings)); useUI.setState({ settings });
+    }
+  } catch { /* offline: keep what this phone has */ }
+}
+
 export const useAuth = create((set, get) => ({
   user: null,
   token: tokenStore.get(),
@@ -18,7 +32,7 @@ export const useAuth = create((set, get) => ({
     try {
       const user = await api.me();
       tokenStore.setUser(user);
-      set({ user, token: tokenStore.get(), ready: true }); connectSocket();
+      set({ user, token: tokenStore.get(), ready: true }); connectSocket(); pullServerSettings();
     } catch (e) {
       const st = e?.response?.status;
       if (st === 401 || st === 403 || !tokenStore.get()) { // the API layer already tried to refresh; the session is really gone
@@ -41,7 +55,7 @@ export const useAuth = create((set, get) => ({
   },
   async login(body) {
     const { token, refreshToken, user } = await api.login(body);
-    tokenStore.set(token); tokenStore.setRefresh(refreshToken); tokenStore.setUser(user); set({ user, token }); connectSocket();
+    tokenStore.set(token); tokenStore.setRefresh(refreshToken); tokenStore.setUser(user); set({ user, token }); connectSocket(); pullServerSettings();
   },
   async loginWithGoogle(idToken, consent) {
     const { token, refreshToken, user } = await api.googleLogin(idToken, consent);
@@ -83,6 +97,10 @@ export const useUI = create((set) => ({
   settings: JSON.parse(localStorage.getItem('smu_settings') || '{"notifications":true,"readReceipts":true,"lastSeen":true,"twoFactor":false,"enterSend":true}'),
   setSetting(k, v) {
     set((s) => { const settings = { ...s.settings, [k]: v }; localStorage.setItem('smu_settings', JSON.stringify(settings)); return { settings }; });
+    // Who can see my last seen / online is enforced by the server, so it has to be saved there too (not only on this phone)
+    if (k === 'lastSeenWho') {
+      api.saveMySettings({ lastSeenAudience: String(v).toUpperCase() }).catch(() => useUI.getState().notify("Couldn't save this privacy setting. Check your connection and try again."));
+    }
   },
 }));
 
@@ -154,4 +172,5 @@ export const applyA11y = (st = {}) => {
   d.motion = st.reduceMotion ? 'reduce' : 'full';
   d.bold = st.boldText ? 'on' : 'off';
   document.documentElement.lang = st.lang || 'en';
+  document.documentElement.dir = ['ar', 'ur'].includes(st.lang) ? 'rtl' : 'ltr'; // Arabic and Urdu read right-to-left
 };

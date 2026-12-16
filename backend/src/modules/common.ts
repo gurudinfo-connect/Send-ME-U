@@ -3,6 +3,29 @@ import { toUrl, toAvatarUrl } from '../lib/storage';
 
 export const normEmail = (s: string) => s.trim().toLowerCase();
 export const normPhone = (s: string) => { const t = s.replace(/[\s()-]/g, ''); return t.startsWith('00') ? `+${t.slice(2)}` : t; };
+/** Every way the same number can be written ("98765 43210", "+91 98765 43210", "919876543210", "0098..."). `cc` is the country code assumed when none was typed. */
+export const phoneCandidates = (raw: string, cc: string): string[] => {
+  const t = raw.replace(/[^\d+]/g, '');
+  if (!t) return [];
+  let digits: string; let international = false;
+  if (t.startsWith('+')) { digits = t.slice(1).replace(/\D/g, ''); international = true; }
+  else if (t.startsWith('00')) { digits = t.slice(2); international = true; }
+  else digits = t;
+  if (digits.length < 7 || digits.length > 15) return [];
+  const out = new Set<string>();
+  if (international) {
+    out.add(`+${digits}`); out.add(digits);
+    const ccDigits = cc.slice(1); // an account saved without the country code ("98765 43210") is the same person as "+91 98765 43210"
+    if (digits.startsWith(ccDigits) && digits.length - ccDigits.length >= 7) out.add(digits.slice(ccDigits.length));
+  }
+  else {
+    const national = digits.replace(/^0+/, '');
+    const ccDigits = cc.slice(1);
+    out.add(`${cc}${national}`); out.add(`${ccDigits}${national}`); out.add(national); // national = how an older account without a country code is stored
+    if (national.startsWith(ccDigits) && national.length > 10) { out.add(`+${national}`); out.add(national.slice(ccDigits.length)); } // already has the country code, just no "+"
+  }
+  return [...out];
+};
 export const normUsername = (s: string) => s.trim().replace(/^@/, '').toLowerCase();
 export const isEmail = (s: string) => /^\S+@\S+\.\S+$/.test(s);
 export const USERNAME_RE = /^[a-z0-9._]{3,30}$/;

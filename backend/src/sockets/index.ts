@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { env, isAllowedOrigin } from '../config/env';
 import { prisma } from '../lib/db';
 import { logger } from '../lib/logger';
-import { addSocket, onlineSet, removeSocket, touch } from '../lib/presence';
+import { addSocket, onlineSet, presenceVisibleTo, removeSocket, touch } from '../lib/presence';
 import { convRoom, emitToUser, emitToUsers, setIo, userRoom } from '../lib/realtime';
 import { redis } from '../lib/redis';
 import { authenticate, AuthUser } from '../middleware/auth';
@@ -106,7 +106,9 @@ export function initSockets(http: HttpServer) {
       const a = ack(cb);
       const p = z.object({ userIds: z.array(z.guid()).max(100) }).safeParse(raw); if (!p.success) return fail(a, 'Invalid request');
       if (!allow(socket, 'presence', 20, 60_000)) return fail(a, 'Slow down');
-      const hidden = new Set((await prisma.userSettings.findMany({ where: { userId: { in: p.data.userIds }, showOnlineStatus: false }, select: { userId: true } })).map((x) => x.userId));
+      const rows = await prisma.userSettings.findMany({ where: { userId: { in: p.data.userIds } }, select: { userId: true, showOnlineStatus: true, lastSeenAudience: true } });
+      const may = await presenceVisibleTo(user.id, p.data.userIds.map((id) => ({ id, settings: rows.find((r) => r.userId === id) })));
+      const hidden = new Set([...rows.filter((x) => !x.showOnlineStatus).map((x) => x.userId), ...p.data.userIds.filter((id) => !may.has(id))]);
       const blocks = await prisma.blockedUser.findMany({ where: { OR: [{ blockerId: user.id, blockedId: { in: p.data.userIds } }, { blockedId: user.id, blockerId: { in: p.data.userIds } }] }, select: { blockerId: true, blockedId: true } });
       const blocked = new Set(blocks.flatMap((b) => [b.blockerId, b.blockedId]));
       const visible = p.data.userIds.filter((id) => !hidden.has(id) && !blocked.has(id));
@@ -172,13 +174,18 @@ export function initSockets(http: HttpServer) {
 /** Tell people who chat with this user directly that they came online / went offline (if the user shares presence). */
 async function broadcastPresence(userId: string, online: boolean) {
   try {
-    const s = await prisma.userSettings.findUnique({ where: { userId }, select: { showOnlineStatus: true, showLastSeen: true } });
-    if (s && !s.showOnlineStatus) return;
+    const s = await prisma.userSettings.findUnique({ where: { userId }, select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } });
+    if (s && (!s.showOnlineStatus || s.lastSeenAudience === 'NOBODY')) return;
     const peers = await prisma.conversationMember.findMany({ where: { leftAt: null, conversation: { type: 'DIRECT', members: { some: { userId, leftAt: null } } }, userId: { not: userId } }, select: { userId: true }, take: 500 });
     const ids = peers.map((p) => p.userId);
     if (!ids.length) return;
     const blocked = await prisma.blockedUser.findMany({ where: { OR: [{ blockerId: userId, blockedId: { in: ids } }, { blockedId: userId, blockerId: { in: ids } }] }, select: { blockerId: true, blockedId: true } });
     const hide = new Set(blocked.flatMap((b) => [b.blockerId, b.blockedId]));
+    // "My followers" only: everyone else in my chats does not get told
+    if (s?.lastSeenAudience === 'FOLLOWERS') {
+      const f = new Set((await prisma.follow.findMany({ where: { followeeId: userId, followerId: { in: ids } }, select: { followerId: true } })).map((x) => x.followerId));
+      ids.forEach((id) => { if (!f.has(id)) hide.add(id); });
+    }
     const payload = { userId, online, lastSeenAt: s?.showLastSeen === false ? null : new Date().toISOString() };
     for (const id of ids) if (!hide.has(id)) emitToUser(id, 'presence:update', payload);
   } catch (e: any) { logger.debug({ err: e.message }, 'presence broadcast failed'); }

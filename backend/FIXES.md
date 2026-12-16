@@ -29,3 +29,9 @@
 ## Upload diagnostics (this build)
 * Requests that die mid-upload are logged as `req aborted before the response was sent` (with content-length and bytes received). Look for it in the Render logs right after a failed upload. If there is no line at all, the request never reached the server.
 * `requestTimeout` raised from Node's 5 min default to 15 min for slow phone uploads.
+
+## Feedback round 2 — items 2 and 4 (this build)
+* **Run once on deploy:** `npx prisma migrate deploy` (new migration `20261216000000_last_seen_audience`) and `npx prisma generate`.
+* **Last seen / online audience.** New setting `lastSeenAudience`: `EVERYONE | FOLLOWERS | CONTACTS | NOBODY` (`PUT /users/me/settings`). `NOBODY` also switches the older `showLastSeen` / `showOnlineStatus` off. Enforced in the chat list (`online`, new `lastSeen`), people lists, `presence:get` and the live `presence:update` broadcast (`presenceVisibleTo` in `lib/presence.ts`). FOLLOWERS = people who follow me; CONTACTS = people I have a direct chat with.
+* **Same number signing up twice.** Numbers were compared exactly as typed. Now every spelling is compared ("98765 43210", "+91 98765 43210", "919876543210", "098765 43210"), for password sign-up and phone-OTP sign-up (`phoneCandidates` in `modules/common.ts`). The error is `409 account_exists`. New `POST /auth/identifier-available` `{ identifier }` → `{ available }` (limited to 10 per hour per IP) so the sign-up form can warn early. New setting `DEFAULT_COUNTRY_CODE` (default `+91`) for numbers typed without a country code.
+* Accounts that already share a number are not merged or removed; only new sign-ups are blocked.

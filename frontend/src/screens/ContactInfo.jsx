@@ -5,6 +5,7 @@ import { Modal, Button, TextField, DropMenu, ErrorState, ListSkeleton, useAsync 
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI, useMenu, useChatPrefs, isMuted } from '../store';
 import { WALLS, MUTES, REASONS } from './Chat';
+import { lastSeenText } from '../services/lastSeen';
 
 const Row = ({ icon: I, label, value, onClick, right, danger, sub }) => {
   const Tag = onClick ? 'button' : 'div';
@@ -88,7 +89,7 @@ export default function ContactInfo() {
           {phone && <p className="ci-sub">{phone}</p>}
           {!phone && handle && <p className="ci-sub">{handle}</p>}
           {isGroup && <p className="ci-sub">Group · {members.length} members</p>}
-          {direct && <p className="ci-sub small">{c.online ? 'Online' : 'Last seen recently'}</p>}
+          {direct && (c.online || c.lastSeen) && <p className="ci-sub small">{c.online ? 'Online' : lastSeenText(c.lastSeen)}</p>}
           <div className="ci-actions">
             <button onClick={() => nav(-1)}><span><MessageCircle size={22} /></span>Message</button>
             <button onClick={() => notify('Calling…')}><span><Phone size={22} /></span>Audio</button>

@@ -5,6 +5,7 @@ import { Button, Modal } from '../components/ui';
 import { useAuth, useUI, useProfile, moodActive } from '../store';
 import { api, errMsg } from '../services/api';
 import { MENU, buildIndex } from '../profile/registry';
+import { t } from '../i18n';
 
 const PRESETS = [['😊', 'Happy'], ['🥰', 'Feeling loved'], ['🎧', 'Vibing'], ['🔥', 'Focused'], ['😴', 'Sleepy'], ['🌧️', 'Need some space'], ['✈️', 'On the move'], ['🍿', 'Movie mode']];
 const FOR = [['1h', 'For 1 hour'], ['today', 'Today'], ['week', 'This week'], ['never', "Don't clear"]];
@@ -70,19 +71,20 @@ export function Profile() {
 
   return (
     <div className="screen yh" ref={screenRef} style={{ '--p': 0 }}>
-      <header className={`yh-bar ${searching ? 'solid' : ''}`}>
+      <header className="yh-bar solid">
         {searching ? (
           <>
             <button className="yh-ib" aria-label="Close search" onClick={() => { setSearching(false); setQ(''); }}><ArrowLeft size={22} /></button>
-            <input className="yh-search" autoFocus type="search" placeholder="Search settings" aria-label="Search settings" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="yh-search" autoFocus type="search" placeholder={t('Search')} aria-label="Search settings" value={q} onChange={(e) => setQ(e.target.value)} />
             {q && <button className="yh-ib" aria-label="Clear" onClick={() => setQ('')}><X size={20} /></button>}
           </>
         ) : (
           <>
-            <h2 className="yh-bar-title">{user?.name}</h2>
+            <button className="yh-ib" aria-label="Back" onClick={() => (window.history.state && window.history.state.idx > 0 ? nav(-1) : nav('/profile', { replace: true }))}><ArrowLeft size={22} /></button>
+            <h2 className="yh-bar-title" style={{ opacity: 1, transform: 'none' }}>{t('Settings')}</h2>
             <button className="yh-ib" aria-label="Search settings" onClick={() => { scrollRef.current?.scrollTo({ top: 0 }); setSearching(true); }}><Search size={22} /></button>
             <button className="yh-ib" aria-label="Share profile" onClick={share}><Share2 size={22} /></button>
-            <button className="yh-ib" aria-label="Edit profile" onClick={() => nav('/profile/edit')}><Pencil size={22} /></button>
+            <button className="yh-ib" aria-label={t('Edit profile')} onClick={() => nav('/profile/edit')}><Pencil size={22} /></button>
           </>
         )}
       </header>
@@ -123,7 +125,7 @@ export function Profile() {
                 return (
                   <button key={m.id} className="yh-row" style={{ '--i': i }} onClick={() => nav(m.to)}>
                     <span className="yh-ic"><I size={24} strokeWidth={1.9} /></span>
-                    <span className="yh-t"><b>{m.title}</b>{sub && <small>{sub}</small>}</span>
+                    <span className="yh-t"><b>{t(m.title)}</b>{sub && <small>{t(sub)}</small>}</span>
                     {badge && <em className="yh-badge">{badge}</em>}
                   </button>
                 );
@@ -132,7 +134,7 @@ export function Profile() {
 
             <div className="yh-div" />
             <button className="yh-row out" onClick={() => setSheet('logout')}>
-              <span className="yh-ic"><LogOut size={24} strokeWidth={1.9} /></span><span className="yh-t"><b>Log out</b></span>
+              <span className="yh-ic"><LogOut size={24} strokeWidth={1.9} /></span><span className="yh-t"><b>{t('Log out')}</b></span>
             </button>
             <p className="yh-foot">Send ME/U</p>
           </>

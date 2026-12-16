@@ -5,6 +5,7 @@ import { ArrowLeft, MessageSquareText, Users, Phone, Video, Info, X, Inbox, Aler
 import { useUI, useAuth } from '../store';
 import { api, errMsg } from '../services/api';
 import { logoIcon } from '../data/art';
+import { t } from '../i18n';
 
 // Brand: the bubble + paper-plane mark, plus a live-text wordmark so it stays legible on light AND dark screens.
 export const Mark = ({ size = 40 }) => <img src={logoIcon} alt="" aria-hidden="true" width={size} style={{ width: size, height: 'auto', display: 'block', objectFit: 'contain' }} />;
@@ -172,7 +173,7 @@ export function AppHeader({ title, back, right, dark, children, fallback }) {
   return (
     <header className="app-header" style={dark ? { color: '#fff' } : undefined}>
       {back && <button className="icon-btn" aria-label="Back" onClick={() => goBack()}><ArrowLeft size={22} /></button>}
-      <div className="title">{title}{children}</div>
+      <div className="title">{typeof title === 'string' ? t(title) : title}{children}</div>
       {right}
     </header>
   );
@@ -211,7 +212,7 @@ export function BottomNav() {
             {it.icon || <img className="bn-av" src={user?.avatar} alt="" />}
             {it.badge > 0 && <b className="bn-badge">{it.badge > 99 ? '99+' : it.badge}</b>}
           </span>
-          {it.label}
+          {t(it.label)}
         </NavLink>
       ))}
     </nav>

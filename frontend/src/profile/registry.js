@@ -27,6 +27,8 @@ export const langLabel = (code = 'en') => {
   return code === 'en' ? "English (device's language)" : `${l[1]} (${l[2]})`;
 };
 
+// "Last seen and online" also has "My followers": people who follow me. It is saved on the server (settings.lastSeenAudience).
+const WHO_SEEN = [{ v: 'everyone', label: 'Everyone' }, { v: 'followers', label: 'My followers' }, { v: 'contacts', label: 'My contacts' }, { v: 'nobody', label: 'Nobody' }];
 const WHO = [{ v: 'everyone', label: 'Everyone' }, { v: 'contacts', label: 'My contacts' }, { v: 'nobody', label: 'Nobody' }];
 const TONES = [{ v: 'default', label: 'Default' }, { v: 'chime', label: 'Chime' }, { v: 'bubble', label: 'Bubble' }, { v: 'pop', label: 'Pop' }, { v: 'silent', label: 'Silent' }];
 const VIBES = [{ v: 'off', label: 'Off' }, { v: 'default', label: 'Default' }, { v: 'short', label: 'Short' }, { v: 'long', label: 'Long' }];
@@ -63,7 +65,7 @@ export const PAGES = {
     title: 'Privacy',
     sections: [
       { h: 'Who can see my personal info', items: [
-        { t: 'choice', k: 'lastSeenWho', label: 'Last seen and online', def: 'everyone', options: WHO },
+        { t: 'choice', k: 'lastSeenWho', label: 'Last seen and online', desc: 'Who can see when you were last online, or that you are online now. My followers = people who follow you; My contacts = people you chat with.', def: 'everyone', options: WHO_SEEN },
         { t: 'choice', k: 'photoWho', label: 'Profile photo', def: 'everyone', options: WHO },
         { t: 'choice', k: 'aboutWho', label: 'About', def: 'everyone', options: WHO },
         { t: 'link', label: 'Status privacy', desc: 'Choose who can see your daily status', to: '/settings/status-privacy' },
@@ -250,6 +252,6 @@ export function buildIndex() {
       out.push({ label: it.label, trail: pg.title, to: it.to || `/you/${key}`, words: `${it.label} ${typeof it.desc === 'string' ? it.desc : ''} ${pg.title}` });
     }));
   });
-  out.push({ label: 'Mood', trail: 'Profile', to: '/profile', words: 'current mood status bubble' });
+  out.push({ label: 'Mood', trail: 'Profile', to: '/profile/settings', words: 'current mood status bubble' });
   return out;
 }

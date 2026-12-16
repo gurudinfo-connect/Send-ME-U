@@ -5,7 +5,7 @@ import { prisma, Prisma } from '../lib/db';
 import { HttpError, bad, forbidden, notFound } from '../lib/errors';
 import { idParam, page, q, uuid, validate, wrap } from '../lib/http';
 import { inQuietHours, notify, sendPush } from '../lib/notify';
-import { isOnline, onlineSet } from '../lib/presence';
+import { isOnline, onlineSet, presenceVisibleTo } from '../lib/presence';
 import { emitToConversation, emitToUser, emitToUsers, isViewingConversation } from '../lib/realtime';
 import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
@@ -99,7 +99,7 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
       ...(opts.onlyLocked ? { conversationId: { in: locked } } : { conversationId: { notIn: locked } }),
       ...(opts.archived === undefined ? {} : opts.archived ? { archivedAt: { not: null } } : { archivedAt: null }),
     },
-    include: { conversation: { include: { group: true, members: { where: { leftAt: null }, include: { user: { include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true } } } } } } } } },
+    include: { conversation: { include: { group: true, members: { where: { leftAt: null }, include: { user: { include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } } } } } } } } },
   });
   if (!memberships.length) return [];
   const ids = memberships.map((m) => m.conversationId);
@@ -119,6 +119,7 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
     blockedIds(me),
     prisma.coupleConnection.findMany({ where: { conversationId: { in: ids }, status: 'ACTIVE' }, select: { conversationId: true } }),
   ]);
+  const seenBy = await presenceVisibleTo(me, memberships.flatMap((m) => (m.conversation.type === 'GROUP' ? [] : m.conversation.members.filter((x) => x.userId !== me).map((x) => ({ id: x.userId, settings: x.user.settings })))));
   const lastMsgs = await prisma.message.findMany({ where: { id: { in: lasts.map((l) => l.id) } }, include: { attachments: { select: { fileName: true } } } });
   const L = new Map(lastMsgs.map((m) => [m.conversationId, m])); const U = new Map(unread.map((u) => [u.cid, u.n]));
   const hiddenSet = new Set(hidden); const coupleSet = new Set(couples.map((c) => c.conversationId));
@@ -139,7 +140,8 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
       last: last ? previewText(last as any) : '', time: (last?.createdAt ?? c.createdAt), lastMessageAt: c.lastMessageAt, lastFrom: last ? (last.senderId === me ? 'me' : 'them') : undefined,
       unread: muted ? U.get(c.id) ?? 0 : U.get(c.id) ?? 0, locked: opts.onlyLocked ? true : false, pinned: !!m.pinnedAt, pinnedAt: m.pinnedAt, archived: !!m.archivedAt, muted,
       mutedUntil: muted && m.mutedUntil!.getTime() < FOREVER.getTime() ? m.mutedUntil : null, wallpaper: m.wallpaper ?? undefined, disappearAfterSec: c.disappearAfterSec,
-      online: other ? other.settings?.showOnlineStatus !== false && online.has(other.id) : false, memberIds: c.members.map((x) => x.userId), created: c.createdAt,
+      online: other ? other.settings?.showOnlineStatus !== false && seenBy.has(other.id) && online.has(other.id) : false,
+      lastSeen: other && other.settings?.showLastSeen !== false && seenBy.has(other.id) ? other.lastSeenAt ?? null : null, memberIds: c.members.map((x) => x.userId), created: c.createdAt,
       role: m.role.toLowerCase(), blockedByMe: other ? hiddenSet.has(other.id) : false, onlyAdminsPost: c.group?.onlyAdminsPost,
     };
   });

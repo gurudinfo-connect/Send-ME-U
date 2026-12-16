@@ -129,6 +129,7 @@ export default function Home() {
     { key: 'payments', label: 'Payments', onSelect: () => nav('/payments') },
     { key: 'readall', label: 'Read all', onSelect: readAll },
     { key: 'archived', label: showArchived ? 'Show active chats' : 'Archived chats', onSelect: () => setShowArchived(v => !v) },
+    { key: 'settings', label: 'Settings', onSelect: () => nav('/profile/settings') },
   ];
 
   const list = all.filter((c) => (filter === 'unread' ? c.unread > 0 : filter === 'favorites' ? c.favorite : filter === 'groups' ? c.kind === 'groups' : filter === 'streaks' ? (streaks.byId[c.id]?.count > 0) : true))
