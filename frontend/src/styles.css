@@ -1382,3 +1382,64 @@ ul { list-style: none; }
 .gi-emojis button { font-size: 26px; padding: 6px 0; border-radius: 10px; }
 .gi-emojis button.on { background: rgba(255, 255, 255, .18); }
 .gi-done { width: 100%; padding: 14px; border-radius: 26px; background: linear-gradient(135deg, #1236c9, #2f7bff); color: #fff; font-weight: 600; font-size: 16px; }
+
+/* ============================================
+   CREATE POST / REEL — full-screen picker (rendered on document.body so the bottom nav can never cover it)
+   ============================================ */
+.cx-root {
+  position: fixed; inset: 0; z-index: 100000;
+  display: flex; flex-direction: column;
+  background: #0b0f19; color: #fff;
+  padding-top: env(safe-area-inset-top, 0px);
+  font-family: inherit; overflow: hidden;
+}
+.cx-head { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 14px; flex: none; }
+.cx-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: #fff; }
+.cx-icon { width: 40px; height: 40px; display: grid; place-items: center; background: none; border: 0; color: #fff; cursor: pointer; }
+.cx-next { background: none; border: 0; color: #6d8dff; font-size: 16px; font-weight: 700; cursor: pointer; padding: 8px 4px; }
+.cx-next:disabled { color: #4a5578; cursor: default; }
+.cx-preview { flex: none; height: 38vh; min-height: 220px; background: #000; display: grid; place-items: center; overflow: hidden; }
+.cx-preview img, .cx-preview video { max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+.cx-preview p { color: #8793b3; font-size: 14px; margin: 0; }
+.cx-bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 10px; flex: none; }
+.cx-recents { display: inline-flex; align-items: center; gap: 4px; font-size: 18px; font-weight: 700; }
+.cx-pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 999px; background: #1c2336; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cx-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; align-content: start; padding-bottom: 96px; -webkit-overflow-scrolling: touch; }
+.cx-grid.reel { grid-template-columns: repeat(3, 1fr); }
+.cx-tile { position: relative; aspect-ratio: 1; padding: 0; border: 0; background: #141a2b; overflow: hidden; cursor: pointer; display: grid; place-items: center; color: #fff; }
+.cx-grid.reel .cx-tile { aspect-ratio: 9 / 14; }
+.cx-tile img, .cx-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cx-tile.sel::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.38); }
+.cx-check { position: absolute; right: 6px; top: 6px; z-index: 2; width: 22px; height: 22px; border-radius: 50%; background: #3b6bff; display: grid; place-items: center; border: 2px solid #fff; }
+.cx-cam { background: #1a2033; }
+.cx-add { flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; background: #10162a; color: #9db4ff; align-content: center; }
+.cx-modes {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex; gap: 4px; padding: 6px; border-radius: 999px;
+  background: rgba(24, 28, 40, .96); box-shadow: 0 8px 28px rgba(0,0,0,.5);
+}
+.cx-modes button { border: 0; background: none; color: #8d97b3; font-size: 14px; font-weight: 700; letter-spacing: .1em; padding: 11px 26px; border-radius: 999px; cursor: pointer; }
+.cx-modes button.on { background: #fff; color: #0b0f19; }
+.cx-details { flex: 1; overflow-y: auto; padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.cx-thumb { height: 240px; border-radius: 16px; overflow: hidden; background: #000; display: grid; place-items: center; }
+.cx-thumb.reel { height: 320px; width: 180px; margin: 0 auto; }
+.cx-thumb img, .cx-thumb video { width: 100%; height: 100%; object-fit: contain; }
+.cx-details textarea { width: 100%; box-sizing: border-box; min-height: 96px; margin-top: 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid #263150; background: #141a2b; color: #fff; font: inherit; resize: vertical; }
+.cx-details h3 { font-size: 16px; margin: 18px 0 10px; color: #fff; }
+.cx-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.cx-tags label { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 999px; background: #1c2336; color: #cfd8f5; font-size: 14px; cursor: pointer; border: 1px solid transparent; }
+.cx-tags label.on { background: #1d3a8a; border-color: #6d8dff; color: #fff; }
+.cx-tags input { display: none; }
+.cx-muted { color: #8793b3; font-size: 14px; margin: 0; }
+.cx-progress { position: relative; margin-top: 18px; height: 34px; border-radius: 10px; background: #1c2336; overflow: hidden; }
+.cx-progress > div { position: absolute; inset: 0 auto 0 0; background: #2f5bea; transition: width .2s; }
+.cx-progress span { position: relative; z-index: 1; display: grid; place-items: center; height: 100%; font-size: 13px; font-weight: 600; }
+.cx-camera { position: absolute; inset: 0; z-index: 5; background: #000; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
+.cx-camera video { flex: 1; min-height: 0; width: 100%; object-fit: cover; }
+.cx-camera p { color: #fff; text-align: center; margin: auto; padding: 24px; }
+.cx-cam-actions { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 18px 28px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.cx-cancel { background: none; border: 0; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+.cx-shutter { width: 72px; height: 72px; border-radius: 50%; border: 5px solid #fff; background: transparent; cursor: pointer; position: absolute; left: 50%; transform: translateX(-50%); }
+.cx-shutter::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #fff; transition: all .15s; }
+.cx-shutter.rec::after { inset: 18px; border-radius: 6px; background: #ff3b3b; }

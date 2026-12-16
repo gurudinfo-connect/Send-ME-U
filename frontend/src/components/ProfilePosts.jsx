@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Camera, Video, Images, Clapperboard, Tag, X, Archive } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Plus, Camera, Video, Images, Clapperboard, Tag, X, Archive, ChevronDown, ChevronLeft, Check, FolderOpen } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { useAuth, useUI } from '../store';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { PostGrid, PostViewer } from '../profile/ProfileParts';
 import { clearAsyncCache } from './ui';
 import { t } from '../i18n';
+import { gallery as snapGallery, asFile } from '../streaks/gallery';
 
 
 const TABS = [
@@ -30,8 +32,11 @@ export default function ProfilePosts({ onChanged }) {
   const [viewing, setViewing] = useState(null);
   const [counts, setCounts] = useState({ posts: null, reels: null, tagged: null });
 
-  // createType: null | choose | post | reel
+  // createType: null | post | reel     step: pick (gallery grid) | details (caption + tags)
   const [createType, setCreateType] = useState(null);
+  const [step, setStep] = useState('pick');
+  const [picks, setPicks] = useState([]);      // media available in the grid: { id, file, url, video }
+  const [selId, setSelId] = useState(null);
   const [file, setFile] = useState(null);
   const [caption, setCaption] = useState('');
   const [tags, setTags] = useState([]);
@@ -121,7 +126,10 @@ export default function ProfilePosts({ onChanged }) {
       return;
     }
 
+    const entry = { id: 'c' + Date.now().toString(36), file: selected, url: URL.createObjectURL(selected), video: wantsVideo, owned: true };
+    setPicks(old => [entry, ...old]);
     setFile(selected);
+    setSelId(entry.id);
     stopCamera();
     setCameraOpen(false);
   };
@@ -132,6 +140,7 @@ export default function ProfilePosts({ onChanged }) {
     fileInput.current.removeAttribute('capture');
     fileInput.current.accept =
       createType === 'reel' ? 'video/*' : 'image/*';
+    fileInput.current.multiple = true;
     fileInput.current.click();
   };
 
@@ -156,6 +165,7 @@ export default function ProfilePosts({ onChanged }) {
       if (!input) return;
       input.value = '';
       input.accept = createType === 'reel' ? 'video/*' : 'image/*';
+      input.multiple = false;
       input.setAttribute('capture', 'environment');
       input.click();
       return;
@@ -259,30 +269,53 @@ export default function ProfilePosts({ onChanged }) {
     }
   };
 
-  const openCreator = async type => {
-    setCreateType(type);
+  const revokePicks = list => list.forEach(x => { if (x.owned) URL.revokeObjectURL(x.url); });
+
+  const resetCreator = () => {
+    stopCamera();
+    setCameraOpen(false);
     setFile(null);
+    setSelId(null);
     setCaption('');
     setTags([]);
+    setStep('pick');
+    setPicks(old => { revokePicks(old); return []; });
+  };
 
-    if (type !== 'choose') {
-      try {
-        const result = await api.people();
-        setPeople(Array.isArray(result) ? result : []);
-      } catch {
-        setPeople([]);
-      }
-    }
+  const openCreator = type => {
+    resetCreator();
+    setCreateType(type);
+    api.people().then(r => setPeople(Array.isArray(r) ? r : [])).catch(() => setPeople([]));
+    // photos saved from the in-app camera show up in the grid too
+    snapGallery.list().then(rows => {
+      const snaps = rows.slice(0, 60).map(r => ({ id: r.id, file: asFile(r), url: URL.createObjectURL(r.blob), video: false, owned: true }));
+      setPicks(old => [...old, ...snaps]);
+    }).catch(() => {});
   };
 
   const closeCreator = () => {
-    stopCamera();
-    setCameraOpen(false);
+    resetCreator();
     setCreateType(null);
-    setFile(null);
-    setCaption('');
-    setTags([]);
   };
+
+  const switchMode = type => {
+    if (type === createType) return;
+    setCreateType(type);
+    if (file && isVideoFile(file) !== (type === 'reel')) { setFile(null); setSelId(null); }
+  };
+
+  // add files from the device picker (several at once) and select the first one
+  const addFiles = list => {
+    const wantsVideo = createType === 'reel';
+    const ok = Array.from(list || []).filter(f => wantsVideo ? isVideoFile(f) : isImageFile(f));
+    if (!ok.length) { notify(wantsVideo ? 'Please choose a video for your reel' : 'Please choose a photo for your post'); return; }
+    const added = ok.map(f => ({ id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), file: f, url: URL.createObjectURL(f), video: isVideoFile(f), owned: true }));
+    setPicks(old => [...added, ...old]);
+    setFile(added[0].file);
+    setSelId(added[0].id);
+  };
+
+  const choosePick = pick => { setFile(pick.file); setSelId(pick.id); };
 
   // A video can have no server-generated poster if ffmpeg is absent.
   // Capture one client-side frame so new reels still show in the profile grid.
@@ -382,7 +415,7 @@ export default function ProfilePosts({ onChanged }) {
           type="button"
           className="my-posts-plus"
           aria-label="Create a post or reel"
-          onClick={() => openCreator('choose')}
+          onClick={() => openCreator('post')}
         >
           <Plus size={32} strokeWidth={2.5} />
         </button>
@@ -419,137 +452,136 @@ export default function ProfilePosts({ onChanged }) {
         />
       )}
 
-      {createType && (
-        <div className="my-posts-overlay" role="presentation">
-          <div className="my-posts-sheet" role="dialog" aria-modal="true">
-            <button className="my-posts-close" onClick={closeCreator} aria-label="Close">
-              <X size={24} />
+      {createType && createPortal(
+        <div className="cx-root" role="dialog" aria-modal="true" aria-label={createType === 'reel' ? 'New reel' : 'New post'}>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            multiple
+            accept={createType === 'reel' ? 'video/*' : 'image/*'}
+            onChange={e => {
+              addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+
+          <header className="cx-head">
+            <button type="button" className="cx-icon" aria-label={step === 'details' ? 'Back' : 'Close'}
+              onClick={() => (step === 'details' ? setStep('pick') : closeCreator())} disabled={posting}>
+              {step === 'details' ? <ChevronLeft size={26} /> : <X size={26} />}
             </button>
-
-            {createType === 'choose' ? (
-              <>
-                <h2>Create content</h2>
-                <button className="my-posts-choice" onClick={() => openCreator('post')}>
-                  <Images size={22} /> Create Post
-                </button>
-                <button className="my-posts-choice" onClick={() => openCreator('reel')}>
-                  <Clapperboard size={22} /> Create Reel
-                </button>
-              </>
+            <h2>{createType === 'reel' ? 'New reel' : 'New post'}</h2>
+            {step === 'pick' ? (
+              <button type="button" className="cx-next" disabled={!file} onClick={() => setStep('details')}>Next</button>
             ) : (
-              <>
-                <h2>{createType === 'post' ? 'Create Post' : 'Create Reel'}</h2>
-
-                <input
-                  ref={fileInput}
-                  type="file"
-                  hidden
-                  accept={createType === 'reel' ? 'video/*' : 'image/*'}
-                  onChange={e => {
-                    selectFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-
-                {!file && !cameraOpen && (
-                  <div className="my-posts-media-actions">
-                    <button type="button" onClick={openCamera}>
-                      {createType === 'post'
-                        ? <Camera size={22} />
-                        : <Video size={22} />}
-                      {createType === 'post' ? 'Take Photo' : 'Record Video'}
-                    </button>
-
-                    <button type="button" onClick={chooseGallery}>
-                      <Images size={22} /> Upload from Gallery
-                    </button>
-                  </div>
-                )}
-
-                {cameraOpen && (
-                  <div className="my-posts-camera">
-                    {cameraError ? (
-                      <p role="alert">{cameraError}</p>
-                    ) : (
-                      <video ref={videoRef} autoPlay muted playsInline />
-                    )}
-
-                    {!cameraError && (
-                      <button
-                        type="button"
-                        onClick={createType === 'post'
-                          ? takePhoto
-                          : recording ? stopRecording : startRecording}
-                      >
-                        {createType === 'post'
-                          ? 'Capture Photo'
-                          : recording ? 'Stop Recording' : 'Start Recording'}
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopCamera();
-                        setCameraOpen(false);
-                      }}
-                    >
-                      Cancel Camera
-                    </button>
-                  </div>
-                )}
-
-                {file && (
-                  <div className="my-posts-preview">
-                    {isVideoFile(file) ? (
-                      <video src={previewUrl} controls playsInline />
-                    ) : (
-                      <img src={previewUrl} alt="Selected post" />
-                    )}
-                    <button type="button" onClick={() => setFile(null)}>
-                      Change media
-                    </button>
-                  </div>
-                )}
-
-                <textarea
-                  placeholder="Write a caption..."
-                  value={caption}
-                  maxLength={2200}
-                  onChange={e => setCaption(e.target.value)}
-                />
-
-                <h3>Tag friends</h3>
-                <div className="my-posts-tags">
-                  {people.filter(p => p.friend || p.isFollowing).map(p => (
-                    <label key={p.id}>
-                      <input
-                        type="checkbox"
-                        checked={tags.includes(p.id)}
-                        disabled={!tags.includes(p.id) && tags.length >= 10}
-                        onChange={e => setTags(old =>
-                          e.target.checked
-                            ? [...old, p.id]
-                            : old.filter(id => id !== p.id)
-                        )}
-                      />
-                      <span>{p.name}</span>
-                    </label>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  className="my-posts-publish"
-                  disabled={!file || posting}
-                  onClick={publish}
-                >
-                  {posting ? (progress > 0 && progress < 100 ? `Uploading… ${progress}%` : progress >= 100 ? 'Finishing…' : (status || 'Preparing…')) : 'Publish'}
-                </button>
-              </>
+              <button type="button" className="cx-next" disabled={!file || posting} onClick={publish}>
+                {posting ? (progress > 0 && progress < 100 ? `${progress}%` : '…') : 'Share'}
+              </button>
             )}
-          </div>
-        </div>
+          </header>
+
+          {step === 'pick' ? (
+            <>
+              <div className={'cx-preview' + (createType === 'reel' ? ' reel' : '')}>
+                {file ? (
+                  isVideoFile(file)
+                    ? <video key={selId} src={previewUrl} autoPlay muted loop playsInline />
+                    : <img src={previewUrl} alt="Selected" />
+                ) : (
+                  <p>{createType === 'reel' ? 'Choose a video for your reel' : 'Choose a photo for your post'}</p>
+                )}
+              </div>
+
+              <div className="cx-bar">
+                <span className="cx-recents">Recents <ChevronDown size={18} /></span>
+                <button type="button" className="cx-pill" onClick={chooseGallery}>
+                  <FolderOpen size={16} /> Gallery
+                </button>
+              </div>
+
+              <div className={'cx-grid' + (createType === 'reel' ? ' reel' : '')}>
+                <button type="button" className="cx-tile cx-cam" onClick={openCamera} aria-label={createType === 'reel' ? 'Record video' : 'Take photo'}>
+                  {createType === 'reel' ? <Video size={30} /> : <Camera size={30} />}
+                </button>
+                {picks.filter(x => x.video === (createType === 'reel')).map(x => (
+                  <button type="button" key={x.id} className={'cx-tile' + (selId === x.id ? ' sel' : '')} onClick={() => choosePick(x)} aria-label="Select media">
+                    {x.video
+                      ? <video src={x.url + '#t=0.1'} preload="metadata" muted playsInline />
+                      : <img src={x.url} alt="" loading="lazy" />}
+                    {selId === x.id && <i className="cx-check"><Check size={14} strokeWidth={3} /></i>}
+                  </button>
+                ))}
+                <button type="button" className="cx-tile cx-add" onClick={chooseGallery}>
+                  <Images size={26} />
+                  <span>{createType === 'reel' ? 'Pick videos' : 'Pick photos'}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="cx-details">
+              <div className={'cx-thumb' + (createType === 'reel' ? ' reel' : '')}>
+                {file && (isVideoFile(file)
+                  ? <video src={previewUrl} controls playsInline />
+                  : <img src={previewUrl} alt="Selected post" />)}
+              </div>
+
+              <textarea
+                placeholder="Write a caption..."
+                value={caption}
+                maxLength={2200}
+                onChange={e => setCaption(e.target.value)}
+              />
+
+              <h3>Tag friends</h3>
+              <div className="cx-tags">
+                {people.filter(p => p.friend || p.isFollowing).map(p => (
+                  <label key={p.id} className={tags.includes(p.id) ? 'on' : ''}>
+                    <input
+                      type="checkbox"
+                      checked={tags.includes(p.id)}
+                      disabled={!tags.includes(p.id) && tags.length >= 10}
+                      onChange={e => setTags(old =>
+                        e.target.checked ? [...old, p.id] : old.filter(id => id !== p.id)
+                      )}
+                    />
+                    <span>{p.name}</span>
+                  </label>
+                ))}
+                {!people.some(p => p.friend || p.isFollowing) && <p className="cx-muted">No friends to tag yet</p>}
+              </div>
+
+              {posting && (
+                <div className="cx-progress" aria-live="polite">
+                  <div style={{ width: Math.max(4, progress) + '%' }} />
+                  <span>{progress > 0 && progress < 100 ? `Uploading… ${progress}%` : progress >= 100 ? 'Finishing…' : (status || 'Preparing…')}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === 'pick' && (
+            <nav className="cx-modes" role="tablist" aria-label="Create type">
+              <button type="button" role="tab" aria-selected={createType === 'post'} className={createType === 'post' ? 'on' : ''} onClick={() => switchMode('post')}>POST</button>
+              <button type="button" role="tab" aria-selected={createType === 'reel'} className={createType === 'reel' ? 'on' : ''} onClick={() => switchMode('reel')}>REEL</button>
+            </nav>
+          )}
+
+          {cameraOpen && (
+            <div className="cx-camera">
+              {cameraError ? <p role="alert">{cameraError}</p> : <video ref={videoRef} autoPlay muted playsInline />}
+              <div className="cx-cam-actions">
+                <button type="button" className="cx-cancel" onClick={() => { stopCamera(); setCameraOpen(false); }}>Cancel</button>
+                {!cameraError && (
+                  <button type="button" className={'cx-shutter' + (recording ? ' rec' : '')}
+                    aria-label={createType === 'post' ? 'Capture photo' : recording ? 'Stop recording' : 'Start recording'}
+                    onClick={createType === 'post' ? takePhoto : recording ? stopRecording : startRecording} />
+                )}
+              </div>
+            </div>
+          )}
+        </div>,
+        document.body
       )}
     </section>
   );
