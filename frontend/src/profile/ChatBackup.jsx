@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Lock, ShieldCheck, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { AppHeader, Button, Modal, Toggle } from '../components/ui';
 import { api, errMsg, USE_MOCK } from '../services/api';
 import { useAuth, useUI } from '../store';
+import { pickGoogleAccount } from '../services/googleAuth';
 import { cryptoSupported, decryptJson, deriveKey, encryptJson, forgetKey, hasKey, makeCheck, newSalt, setKey, unlock } from '../services/backupCrypto';
 
 /* ---------- helpers ---------- */
 const fmtBytes = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
 const fmtWhen = (d) => { const x = new Date(d); return Number.isNaN(x.getTime()) ? '' : `${x.toLocaleDateString([], { month: 'long', day: 'numeric' })}, ${x.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
 const FREQ = [{ v: 'off', label: 'Off' }, { v: 'daily', label: 'Daily' }, { v: 'weekly', label: 'Weekly' }, { v: 'monthly', label: 'Monthly' }];
+
+// Google accounts the person has picked for backups, remembered on this phone (per Send ME/U user): { list: [emails], sel: email }
+const acctKey = (id) => `backup-account:${id || 'me'}`;
+const loadAccts = (id) => { try { const v = JSON.parse(localStorage.getItem(acctKey(id)) || 'null'); return { list: Array.isArray(v?.list) ? v.list : [], sel: v?.sel || '' }; } catch { return { list: [], sel: '' }; } };
+const saveAccts = (id, v) => { try { localStorage.setItem(acctKey(id), JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 
 function Shell({ title, children }) {
   return (
@@ -84,7 +90,20 @@ export function ChatBackupPage() {
   const settings = useUI((s) => s.settings); const setSetting = useUI((s) => s.setSetting); const notify = useUI((s) => s.notify);
   const { status, error, reload } = useBackupStatus();
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState(null); // freq | pw | e2e | e2eOff | delete | restore
+  const [sheet, setSheet] = useState(null); // freq | acct | pw | e2e | e2eOff | delete | restore
+  // which Google account the person wants shown as the backup account (the signed-in account is the default)
+  const [accts, setAccts] = useState(() => loadAccts(user?.id));
+  const [picking, setPicking] = useState(false);
+  const defaultEmail = user?.email || '';
+  const acctList = [...new Set([defaultEmail, ...accts.list].filter(Boolean))];
+  const acctSel = acctList.includes(accts.sel) ? accts.sel : defaultEmail;
+  const chooseAcct = (email) => { const v = { list: acctList, sel: email }; setAccts(v); saveAccts(user?.id, v); setSheet(null); notify('Backup account changed'); };
+  const addAcct = async () => {
+    if (picking) return; setPicking(true);
+    try { const a = await pickGoogleAccount(); chooseAcct(a.email); }
+    catch (e) { const m = errMsg(e); if (!/cancel|closed|popup|12501|dismiss|no credential/i.test(m)) notify(m); }
+    finally { setPicking(false); }
+  };
   const [intent, setIntent] = useState(null); // what to do once the password is right: 'backup' | 'restore'
   const [pw, setPw] = useState(''); const [pw2, setPw2] = useState(''); const [pwErr, setPwErr] = useState('');
 
@@ -155,7 +174,7 @@ export function ChatBackupPage() {
       </section>
 
       <section className="yp-sec">
-        <Row title="Backup account" sub={user?.email || 'Your Send ME/U account'} />
+        <Row title="Backup account" sub={acctSel || 'Your Send ME/U account'} onClick={() => setSheet('acct')} right={<ChevronRight size={18} />} />
         <Row title="Manage cloud storage" sub={status ? `${fmtBytes(status.usedBytes)} of ${fmtBytes(status.quotaBytes)} used` : ''} onClick={() => nav('/you/cloud-storage')} right={<ChevronRight size={18} />} />
         <Row title="Automatic backups" sub={FREQ.find((f) => f.v === freq)?.label} onClick={() => setSheet('freq')} />
         <SwitchRow title="Back up over mobile data" on={settings.backupMobile} onChange={(v) => setSetting('backupMobile', v)} />
@@ -177,6 +196,18 @@ export function ChatBackupPage() {
         <Row title="Restore from backup" sub={b ? `From ${fmtWhen(b.createdAt)}` : 'No backup to restore'} onClick={b ? () => setSheet('restore') : undefined} />
         <Row title="Delete backup" sub="Free up your cloud storage" danger onClick={b ? () => setSheet('delete') : undefined} />
       </section>
+
+      <Modal open={sheet === 'acct'} onClose={() => setSheet(null)} title="Choose account">
+        <p className="yp-note" style={{ marginTop: 0 }}>Pick the Google account to use for your chat backup.</p>
+        <div role="radiogroup" aria-label="Backup account">
+          {acctList.map((email) => (
+            <button key={email} type="button" role="radio" aria-checked={email === acctSel} className={`mx-radio ${email === acctSel ? 'on' : ''}`} onClick={() => chooseAcct(email)}>
+              <span className="dot">{email === acctSel && <i />}</span><span className="grow"><b>{email}</b>{email === defaultEmail && <small className="muted" style={{ display: 'block' }}>Your Send ME/U account</small>}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="yh-act" disabled={picking} onClick={addAcct}><Plus size={22} />{picking ? 'Opening…' : 'Choose another Google account'}</button>
+      </Modal>
 
       <Modal open={sheet === 'freq'} onClose={() => setSheet(null)} title="Automatic backups">
         <div role="radiogroup" aria-label="Automatic backups">
