@@ -4,7 +4,7 @@ import { Button, TextField, Modal, Empty, ErrorState, Skeleton } from '../compon
 import { api, errMsg } from '../services/api';
 import { subscribeCouple } from '../services/socket';
 import { useUI } from '../store';
-import { apptLabel } from '../couple/scheduling';
+import { apptLabel, startsInPast, PAST_MESSAGE } from '../couple/scheduling';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -19,13 +19,14 @@ const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZon
 const DAY_FROM = 7 * 60, DAY_TO = 23 * 60; // the part of the day couples plan around (local)
 const range = (a, b, step = 30) => Array.from({ length: Math.max(0, Math.floor((b - a) / step) + 1) }, (_, i) => a + i * step);
 
-export function CoupleCalendar({ partner }) {
+export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
   const today = new Date();
   const [cur, setCur] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [picked, setPicked] = useState(keyOf(today));
   const [sheet, setSheet] = useState(null);            // { date, edit?: appointment, kind?: string }
   const [appts, setAppts] = useState([]);
   const [upcoming, setUpcoming] = useState([]);
+  const [plans, setPlans] = useState([]);
   const [status, setStatus] = useState('loading');    // loading | ready | error
   const [error, setError] = useState('');
 
@@ -40,52 +41,63 @@ export function CoupleCalendar({ partner }) {
 
   const load = useCallback(async () => {
     try {
-      const [month, next] = await Promise.all([
+      const [month, next, all] = await Promise.all([
         api.coupleAppointments({ from: fromIso, to: toIso }),
         api.coupleAppointments({ from: new Date().toISOString(), to: new Date(Date.now() + 60 * 864e5).toISOString() }),
+        api.couplePlans({ from: fromIso, to: toIso }),
       ]);
-      setAppts(month); setUpcoming(next.slice(0, 3)); setStatus('ready'); setError('');
+      setAppts(month); setPlans(all); setUpcoming(next.slice(0, 3)); setStatus('ready'); setError('');
     } catch (e) { setError(errMsg(e)); setStatus('error'); }
   }, [fromIso, toIso]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => subscribeCouple((name) => { if (name.startsWith('appointment:') || name === 'socket:reconnected') load(); }), [load]);
+  useEffect(() => subscribeCouple((name) => { if (name.startsWith('appointment:') || name === 'availability:updated' || name === 'socket:reconnected') load(); }), [load]);
 
-  const byDay = useMemo(() => appts.reduce((m, a) => { const k = keyOf(new Date(a.start_time)); (m[k] ||= []).push(a); return m; }, {}), [appts]);
+  const sideOf = (p) => (p.mine === iAmHim ? 'him' : 'her');
+  const plansOn = (k) => plans.filter((p) => new Date(p.start_time) < atMin(k, 1440) && new Date(p.end_time) > atMin(k, 0))
+    .map((p) => ({ ...p, side: sideOf(p), a: Math.max(0, minOf(p.start_time, k)), b: Math.min(1440, minOf(p.end_time, k)) }));
+  const past = picked < keyOf(today);
+  const solo = !partner;
   const open = (k, extra = {}) => { setPicked(k); setSheet({ date: k, ...extra }); };
   const first = (partner?.name || 'your partner').split(' ')[0];
 
   return (
-    <section className="cc" aria-label="Couple calendar">
-      <div className="cc-head">
+    <section className="cc" aria-label="Calendar">
+      <div className="cal-head">
         <button className="icon-btn" aria-label="Previous month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() - 1, 1))}><ChevronLeft size={20} /></button>
-        <h2 aria-live="polite">{cur.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
+        <h2 aria-live="polite">{cur.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
         <button className="icon-btn" aria-label="Next month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() + 1, 1))}><ChevronRight size={20} /></button>
       </div>
 
-      <div className="cc-grid" role="grid" aria-label="Month">
-        {DOW.map((d) => <span key={d} className="cc-dow" role="columnheader">{d}</span>)}
+      <div className="cal-grid" role="grid" aria-label="Month">
+        {DOW.map((d) => <span key={d} className="dow" role="columnheader">{d}</span>)}
         {cells.map((d) => {
-          const k = keyOf(d), n = byDay[k]?.length || 0, off = d.getMonth() !== cur.getMonth();
+          const k = keyOf(d), off = d.getMonth() !== cur.getMonth(), sides = new Set(plansOn(k).map((p) => p.side));
           return (
-            <button key={k} role="gridcell" className={`cc-day ${off ? 'off' : ''} ${k === keyOf(today) ? 'today' : ''} ${k === picked ? 'sel' : ''}`}
-              aria-label={`${prettyDay(k)}${n ? `, ${n} appointment${n > 1 ? 's' : ''}` : ''}`} aria-current={k === keyOf(today) ? 'date' : undefined} aria-pressed={k === picked}
-              onClick={() => { if (off) setCur(new Date(d.getFullYear(), d.getMonth(), 1)); open(k); }}>
-              {d.getDate()}{n > 0 && <i className="cc-dots" aria-hidden>{Array.from({ length: Math.min(n, 3) }).map((_, i) => <b key={i} />)}</i>}
+            <button key={k} role="gridcell" className={`cal-day ${off ? 'off' : ''} ${k === keyOf(today) ? 'today' : ''} ${k === picked ? 'sel' : ''}`}
+              aria-label={`${prettyDay(k)}${sides.size ? ', has plans' : ''}`} aria-current={k === keyOf(today) ? 'date' : undefined} aria-pressed={k === picked}
+              onClick={() => { setPicked(k); if (off) setCur(new Date(d.getFullYear(), d.getMonth(), 1)); }}>
+              {d.getDate()}{sides.size > 0 && <i className="hh-dots" aria-hidden>{['him', 'her'].filter((x) => sides.has(x)).map((x) => <b key={x} className={x} />)}</i>}
             </button>
           );
         })}
       </div>
 
-      <div className="cc-actions">
-        <Button className="btn-sm" onClick={() => open(picked, { kind: 'meetup' })}><CalendarHeart size={16} /> Plan time with {first}</Button>
-        <Button variant="outline" className="btn-sm" onClick={() => open(picked, { kind: 'busy' })}><Clock size={16} /> My availability</Button>
-      </div>
+      <DayBar solo={solo} day={picked} plans={plansOn(picked)} iAmHim={iAmHim} partnerName={first} onSwap={onSwap}
+        onOpen={(p) => { const a = appts.find((x) => x.id === p.id); open(picked, a && !past ? { edit: a } : {}); }} />
+
+      {past ? <p className="cc-empty">This day has passed. Pick today or a later date to plan.</p> : (
+        <div className="cc-actions">
+          {!solo && <Button className="btn-sm" onClick={() => open(picked, { kind: 'meetup' })}><CalendarHeart size={16} /> Plan with {first}</Button>}
+          <Button variant={solo ? undefined : 'outline'} className="btn-sm" onClick={() => open(picked, { kind: 'personal' })}><Plus size={16} /> {solo ? 'Add a plan' : 'Plan for myself'}</Button>
+          <Button variant="outline" className="btn-sm" onClick={() => open(picked, { kind: 'busy' })}><Clock size={16} /> {solo ? 'Block time' : 'My availability'}</Button>
+        </div>
+      )}
 
       <h3 className="cc-sub">Upcoming</h3>
       {status === 'loading' && <><Skeleton h={54} r={14} /><div style={{ height: 8 }} /><Skeleton h={54} r={14} /></>}
       {status === 'error' && <ErrorState message={error} onRetry={() => { setStatus('loading'); load(); }} />}
-      {status === 'ready' && upcoming.length === 0 && <p className="cc-empty">Nothing planned yet. Pick a date to find time you are both free.</p>}
+      {status === 'ready' && upcoming.length === 0 && <p className="cc-empty">{solo ? 'Nothing planned yet. Pick a date to add a plan.' : 'Nothing planned yet. Pick a date to find time you are both free.'}</p>}
       {status === 'ready' && upcoming.map((a) => (
         <button key={a.id} className="cc-appt" onClick={() => open(keyOf(new Date(a.start_time)), { edit: a })}>
           <span className="cc-ic"><CalendarHeart size={18} /></span>
@@ -94,14 +106,14 @@ export function CoupleCalendar({ partner }) {
         </button>
       ))}
 
-      {sheet && <DaySheet key={`${sheet.date}|${sheet.edit?.id || ''}|${sheet.kind || ''}`} {...sheet} partnerName={first} dayAppts={appts.filter((a) => keyOf(new Date(a.start_time)) === sheet.date)} onClose={() => setSheet(null)} onChanged={load} />}
+      {sheet && <DaySheet solo={solo} key={`${sheet.date}|${sheet.edit?.id || ''}|${sheet.kind || ''}`} {...sheet} partnerName={first} dayAppts={appts.filter((a) => keyOf(new Date(a.start_time)) === sheet.date)} onClose={() => setSheet(null)} onChanged={load} />}
     </section>
   );
 }
 
 const KINDS = [['meetup', 'Meetup', Users], ['personal', 'Personal', EyeOff], ['busy', 'Busy', Ban], ['available', 'Free', CheckCircle2]];
 
-function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClose, onChanged }) {
+function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClose, onChanged, solo }) {
   const notify = useUI((s) => s.notify);
   const [day, setDay] = useState(date);
   const [slots, setSlots] = useState(null);           // null = loading; { me, partner, mutual, slots }
@@ -118,12 +130,12 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
   const loadSlots = useCallback(async () => {
     try {
       const [s, av] = await Promise.all([
-        api.coupleSlots({ from: dayFrom, to: dayTo, ignoreId: form?.id, notBefore: new Date(Math.ceil(Date.now() / 1800000) * 1800000).toISOString() }),
+        solo ? { me: [], partner: [], mutual: [], slots: [] } : api.coupleSlots({ from: dayFrom, to: dayTo, ignoreId: form?.id, notBefore: new Date(Math.ceil(Date.now() / 1800000) * 1800000).toISOString() }),
         api.availability({ from: atMin(formDate, 0).toISOString(), to: atMin(formDate, 24 * 60).toISOString() }),
       ]);
       setSlots(s); setMine(av); setSlotErr('');
     } catch (e) { setSlotErr(errMsg(e)); setSlots({ me: [], partner: [], mutual: [], slots: [] }); }
-  }, [dayFrom, dayTo, formDate, form?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dayFrom, dayTo, formDate, form?.id, solo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSlots(null); loadSlots(); }, [loadSlots]);
   useEffect(() => subscribeCouple((n) => { if (n.startsWith('appointment:') || n === 'availability:updated' || n === 'socket:reconnected') loadSlots(); }), [loadSlots]);
   useEffect(() => { const f = (e) => e.key === 'Escape' && onClose(); document.addEventListener('keydown', f); return () => document.removeEventListener('keydown', f); }, [onClose]);
@@ -132,7 +144,9 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
   const cellSet = useMemo(() => new Set((slots?.slots || []).map((c) => minOf(c.start, formDate))), [slots, formDate]);
   const mutualRanges = useMemo(() => (slots?.mutual || []).map((r) => ({ a: minOf(r.start, formDate), b: minOf(r.end, formDate) })), [slots, formDate]);
   const meetup = form?.kind === 'meetup';
-  const startOk = (m) => !meetup || cellSet.has(m);
+  const isPast = (m) => startsInPast(atMin(formDate, m));
+  const moved = !form?.id || atMin(formDate, form.start).getTime() !== new Date(dayAppts.find((a) => a.id === form.id)?.start_time).getTime();
+  const startOk = (m) => !isPast(m) && (!meetup || cellSet.has(m));
   const endOk = (m) => !meetup || (m > form.start && range(form.start, m - 30).every((x) => cellSet.has(x)));
   const startOpts = meetup ? range(DAY_FROM, DAY_TO - 30) : range(0, 24 * 60 - 30);
   const endOpts = meetup ? range(DAY_FROM + 30, DAY_TO) : range(30, 24 * 60);
@@ -149,6 +163,7 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
   const submit = async () => {
     setErr('');
     const f = form, d = f.date, start = atMin(d, f.start).toISOString(), end = atMin(d, f.end).toISOString();
+    if (moved && startsInPast(start)) return setErr(PAST_MESSAGE);
     if (f.end <= f.start) return setErr('End time must be after the start time');
     if ((f.kind === 'meetup' || f.kind === 'personal') && !f.title.trim()) return setErr('Give it a name');
     if (f.kind === 'meetup' && !f.location.trim()) return setErr('Add a location so ' + partnerName + ' knows where');
@@ -177,9 +192,9 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
     <Modal open onClose={onClose} title={prettyDay(formDate)}>
       <p className="cc-tz">Times are in your local time{tz ? ` (${tz})` : ''}</p>
 
-      <Bars slots={slots} formDate={formDate} partnerName={partnerName} />
+      {!solo && <Bars slots={slots} formDate={formDate} partnerName={partnerName} />}
       {slotErr && <p className="err" role="alert">{slotErr}</p>}
-      {slots && mutualRanges.length === 0 && !slotErr && <p className="cc-note">You are not both free at any point on this day. Try another date, or free up some time.</p>}
+      {!solo && slots && mutualRanges.length === 0 && !slotErr && <p className="cc-note">You are not both free at any point on this day. Try another date, or free up some time.</p>}
       {mutualRanges.length > 0 && (
         <div className="cc-chips" aria-label="Times you are both free">
           {mutualRanges.map((r) => <button key={r.a} className="cc-chip" onClick={() => pickRange(r)}>{fmtMin(r.a)} – {fmtMin(r.b)}</button>)}
@@ -207,10 +222,10 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
         ))}
       </>)}
 
-      {!form && (
+      {!form && day >= keyOf(new Date()) && (
         <div className="cc-actions" style={{ marginTop: 14 }}>
-          <Button onClick={() => { setErr(''); setForm(blank('meetup', day, mutualRanges[0])); }}><Plus size={18} /> Book a meetup</Button>
-          <Button variant="outline" onClick={() => { setErr(''); setForm(blank('busy', day)); }}>Add busy / free / personal</Button>
+          {!solo && <Button onClick={() => { setErr(''); setForm(blank('meetup', day, mutualRanges[0])); }}><Plus size={18} /> Book a meetup</Button>}
+          <Button variant="outline" onClick={() => { setErr(''); setForm(blank(solo ? 'personal' : 'busy', day)); }}>{solo ? 'Add a plan' : 'Add busy / free / personal'}</Button>
         </div>
       )}
 
@@ -218,16 +233,16 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
         <form className="cc-form" onSubmit={(e) => { e.preventDefault(); submit(); }} aria-label={form.id ? 'Edit appointment' : 'New entry'}>
           {!form.id && (
             <div className="seg" role="tablist" aria-label="What are you adding?">
-              {KINDS.map(([k, l, I]) => <button type="button" key={k} role="tab" aria-selected={form.kind === k} className={form.kind === k ? 'active' : ''} onClick={() => startKind(k)}><I size={14} />{l}</button>)}
+              {KINDS.filter(([k]) => !solo || k === 'personal' || k === 'busy').map(([k, l, I]) => <button type="button" key={k} role="tab" aria-selected={form.kind === k} className={form.kind === k ? 'active' : ''} onClick={() => startKind(k)}><I size={14} />{l}</button>)}
             </div>
           )}
-          {form.kind === 'personal' && <p className="cc-note"><EyeOff size={14} /> Only you see this. {partnerName} just sees you as busy.</p>}
+          {!solo && form.kind === 'personal' && <p className="cc-note"><EyeOff size={14} /> Only you see this. {partnerName} just sees you as busy.</p>}
           {(form.kind === 'meetup' || form.kind === 'personal') && (<>
             <TextField placeholder={form.kind === 'meetup' ? 'Meetup name (e.g. Coffee Date)' : 'What is it?'} value={form.title} onChange={set('title')} maxLength={80} aria-label="Name" />
             <TextField icon={MapPin} placeholder={form.kind === 'meetup' ? 'Location (e.g. Cubbon Park)' : 'Location (optional)'} value={form.location} onChange={set('location')} maxLength={120} aria-label="Location" />
           </>)}
           <div className="cc-times">
-            <label className="cc-sel"><span>Date</span><input type="date" value={form.date} min={keyOf(new Date())} onChange={(e) => e.target.value && setForm({ ...form, date: e.target.value })} /></label>
+            <label className="cc-sel"><span>Date</span><input type="date" value={form.date} min={keyOf(new Date())} onChange={(e) => e.target.value >= keyOf(new Date()) && setForm({ ...form, date: e.target.value, ...(startsInPast(atMin(e.target.value, form.start)) ? upcomingTimes() : {}) })} /></label>
             <label className="cc-sel"><span>Starts</span>
               <select value={form.start} onChange={setNum('start')}>{startOpts.map((m) => <option key={m} value={m} disabled={!startOk(m)}>{fmtMin(m)}</option>)}</select></label>
             <label className="cc-sel"><span>Ends</span>
@@ -266,8 +281,47 @@ function Bars({ slots, formDate, partnerName }) {
   );
 }
 
+// Next half hour from now, as minutes of the day.
+function upcomingTimes() {
+  const n = new Date(), start = Math.min(23 * 60 + 30, Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30);
+  return { start, end: Math.min(24 * 60, start + 60) };
+}
 function blank(kind, date = keyOf(new Date()), r = null) {
-  return { kind, date, title: '', location: '', notes: '', start: r ? r.a : 18 * 60, end: r ? Math.min(r.b, r.a + 90) : 19 * 60 + 30 };
+  const t = r ? { start: r.a, end: Math.min(r.b, r.a + 90) } : { start: 18 * 60, end: 19 * 60 + 30 };
+  return { kind, date, title: '', location: '', notes: '', ...(startsInPast(atMin(date, t.start)) ? upcomingTimes() : t) };
+}
+
+// One bar for the whole day, joining Him and Her. Blank = free, blue = his plan, orange = hers.
+function DayBar({ day, plans: all, iAmHim, partnerName, onSwap, onOpen, solo }) {
+  const plans = solo ? all.filter((p) => p.mine) : all;
+  const names = iAmHim ? { him: 'You', her: partnerName } : { him: partnerName, her: 'You' };
+  const cuts = [...new Set(plans.flatMap((p) => [p.a, p.b]))].sort((x, y) => x - y);
+  const parts = cuts.slice(0, -1).map((a, i) => {
+    const b = cuts[i + 1], on = new Set(plans.filter((p) => p.a < b && p.b > a).map((p) => p.side));
+    return on.size ? { a, b, tone: on.size === 2 ? 'both' : [...on][0] } : null;
+  }).filter(Boolean);
+  const said = plans.length ? plans.map((p) => `${names[p.side]}: ${p.label}, ${fmtMin(p.a)} to ${fmtMin(p.b)}`).join('. ') : solo ? 'Free all day' : 'Both free all day';
+  return (
+    <div className="hh">
+      <b className="hh-title">{prettyDay(day)}</b>
+      <div className="hh-row">
+        {solo ? <span className={`hh-end ${iAmHim ? 'him' : 'her'}`}>You</span> : <span className="hh-end him">Him<small>{names.him}</small></span>}
+        <div className="hh-track" role="img" aria-label={said}>
+          {parts.map((s) => <i key={s.a} className={s.tone} style={{ left: `${s.a / 14.4}%`, width: `${(s.b - s.a) / 14.4}%` }} />)}
+        </div>
+        {!solo && <span className="hh-end her">Her<small>{names.her}</small></span>}
+      </div>
+      <div className={`hh-scale ${solo ? 'solo' : ''}`} aria-hidden><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
+      {plans.length === 0 && <p className="cc-empty">{solo ? 'You are free. The bar fills in when you plan something.' : 'Both free. The bar fills in when either of you plans something.'}</p>}
+      {plans.map((p) => (
+        <button key={p.id} className={`hh-plan ${p.side}`} onClick={() => onOpen(p)}>
+          <span className="grow">{p.label}<small>{names[p.side]}{p.shared ? ', with both of you' : ''}</small></span>
+          <small>{fmtMin(p.a)} – {fmtMin(p.b)}</small>
+        </button>
+      ))}
+      {!solo && onSwap && <button className="hh-swap" onClick={onSwap}>Swap Him and Her</button>}
+    </div>
+  );
 }
 function fromAppt(a, day) {
   const k = keyOf(new Date(a.start_time));

@@ -120,6 +120,11 @@ const settingsBody = z.object({
   quietStartMin: z.number().int().min(0).max(1439), quietEndMin: z.number().int().min(0).max(1439),
   timezone: z.string().max(60).refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'Unknown timezone'),
   hideNotificationPreviews: z.boolean(),
+  // chat settings
+  enterSend: z.boolean(), mediaVisibility: z.boolean(), chatFontSize: z.enum(['small', 'medium', 'large']), defaultReaction: z.string().trim().min(1).max(16),
+  voiceTranscripts: z.boolean(), stickerSuggestions: z.boolean(), recentMediaSuggestions: z.boolean(), keepChatsArchived: z.boolean(), privateProcessing: z.boolean(),
+  // chat backup (the end-to-end switch has its own route: /backups/e2e)
+  backupFrequency: z.enum(['off', 'daily', 'weekly', 'monthly']), backupOverMobile: z.boolean(), backupIncludeVideos: z.boolean(),
 }).partial();
 const publicSettings = (s: any) => { const { pinHash, recoveryHash, pinFailedAttempts, pinLockedUntil, ...rest } = s; return { ...rest, privateSpacePinSet: !!pinHash }; };
 usersRouter.get('/me/settings', wrap(async (req, res) => {

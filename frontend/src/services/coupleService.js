@@ -2,7 +2,7 @@
 // It enforces the same rules the real server does, by calling the shared modules in ../couple/, and it announces
 // every change on `coupleBus` exactly like the Socket.IO events in backend/src/couple/sockets.js.
 // Two accounts exist in the demo: me (u0) and my partner (u1). State persists in this browser only.
-import { validateRange, checkBooking, checkPersonal, mutualAvailability, busyFor, availableFor, viewAppointment, apptLabel, iso, ms } from '../couple/scheduling.js';
+import { validateRange, checkBooking, checkPersonal, mutualAvailability, busyFor, availableFor, viewAppointment, apptLabel, iso, ms, startsInPast, PAST_MESSAGE } from '../couple/scheduling.js';
 import { expiryFor, sessionActive, visibleLocation, validCoords } from '../couple/location.js';
 
 export const coupleBus = new EventTarget();
@@ -75,6 +75,7 @@ function apply(actor, b, existing = null) {
   const start_time = b.start_time ?? existing?.start_time, end_time = b.end_time ?? existing?.end_time;
   const v = validateRange(start_time, end_time, { now: Date.now() });
   if (!v.ok) fail(422, v.code, v.message);
+  if ((!existing || ms(start_time) !== ms(existing.start_time)) && startsInPast(start_time)) fail(422, 'in_past', PAST_MESSAGE);
   const range = { start: ms(start_time), end: ms(end_time) };
   const ctx = { appointments: m.appointments, availability: m.availability, ignoreId: existing?.id ?? null };
   const res = f.visibility === 'shared'
@@ -138,6 +139,7 @@ export const coupleService = {
     if (!['busy', 'available'].includes(b.availability_type)) fail(400, 'bad_type', 'Choose busy or available');
     const v = validateRange(b.start_time, b.end_time, { maxHours: 24 });
     if (!v.ok) fail(422, v.code, v.message);
+    if (startsInPast(b.start_time)) fail(422, 'in_past', PAST_MESSAGE);
     const m = load(), now = new Date().toISOString();
     const row = { id: `v${m.seq++}`, user_id: actor, couple_id: COUPLE, availability_type: b.availability_type, start_time: iso(b.start_time), end_time: iso(b.end_time), created_at: now, updated_at: now };
     m.availability.push(row); save();
@@ -151,6 +153,7 @@ export const coupleService = {
     if (!['busy', 'available'].includes(next.availability_type)) fail(400, 'bad_type', 'Choose busy or available');
     const v = validateRange(next.start_time, next.end_time, { maxHours: 24 });
     if (!v.ok) fail(422, v.code, v.message);
+    if (ms(next.start_time) !== ms(row.start_time) && startsInPast(next.start_time)) fail(422, 'in_past', PAST_MESSAGE);
     Object.assign(row, { availability_type: next.availability_type, start_time: iso(next.start_time), end_time: iso(next.end_time), updated_at: new Date().toISOString() });
     save(); emit('availability:updated', { by: actor });
     return row;
@@ -161,6 +164,18 @@ export const coupleService = {
     if (m.availability.length === n) fail(404, 'not_found', 'Block not found');
     save(); emit('availability:updated', { by: actor });
     return { ok: true };
+  },
+
+  // Both partners' plans for the day bar. A partner's private plan or busy block shows as time only.
+  plans({ from, to } = {}, actor = ME) {
+    const m = load(), f = ms(from), t = ms(to), inside = (r) => ms(r.start_time) < t && ms(r.end_time) > f;
+    const appts = m.appointments.filter((a) => a.status === 'confirmed' && inside(a)).map((a) => {
+      const mine = a.created_by === actor;
+      return { id: a.id, mine, start_time: a.start_time, end_time: a.end_time, shared: a.visibility === 'shared', label: viewAppointment(a, actor) ? apptLabel(a) : 'Busy' };
+    });
+    const blocks = m.availability.filter((b) => b.availability_type === 'busy' && inside(b))
+      .map((b) => ({ id: b.id, mine: b.user_id === actor, start_time: b.start_time, end_time: b.end_time, shared: false, label: 'Busy' }));
+    return [...appts, ...blocks].sort((a, b) => ms(a.start_time) - ms(b.start_time));
   },
 
   // Both partners' free time inside [from, to] plus the time they share. No private detail is returned.

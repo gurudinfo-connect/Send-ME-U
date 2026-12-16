@@ -6,16 +6,27 @@ import { connectSocket, disconnectSocket } from '../services/socket';
 import { syncNativeStatusBar } from '../services/statusBarTheme';
 import { removePush } from '../services/push';
 
+// Chat and backup choices that are also saved on the server (so they follow the person to a new phone): app key -> server field
+export const SERVER_SETTINGS = {
+  enterSend: 'enterSend', mediaVis: 'mediaVisibility', chatFont: 'chatFontSize', defaultReaction: 'defaultReaction', voiceTranscripts: 'voiceTranscripts',
+  stickerSuggest: 'stickerSuggestions', recentMedia: 'recentMediaSuggestions', keepArchived: 'keepChatsArchived', privateProcessing: 'privateProcessing',
+  backupFreq: 'backupFrequency', backupMobile: 'backupOverMobile', backupVideos: 'backupIncludeVideos',
+};
+// chat text size is applied on <html> so plain CSS can react to it
+const applyChatFont = (settings) => { try { document.documentElement.dataset.chatFont = settings?.chatFont || 'medium'; } catch { /* no DOM */ } };
+try { applyChatFont(JSON.parse(localStorage.getItem('smu_settings') || '{}')); } catch { /* ignore */ }
+
 // The server is the source of truth for privacy choices that other people's apps depend on
 async function pullServerSettings() {
   try {
     const s = await api.mySettings();
-    if (!s?.lastSeenAudience) return;
-    const v = String(s.lastSeenAudience).toLowerCase();
+    if (!s || typeof s !== 'object') return;
     const st = useUI.getState();
-    if (st.settings.lastSeenWho !== v) {
-      const settings = { ...st.settings, lastSeenWho: v };
-      localStorage.setItem('smu_settings', JSON.stringify(settings)); useUI.setState({ settings });
+    const next = { ...st.settings };
+    if (s.lastSeenAudience) next.lastSeenWho = String(s.lastSeenAudience).toLowerCase();
+    for (const [k, field] of Object.entries(SERVER_SETTINGS)) if (s[field] !== undefined && s[field] !== null) next[k] = s[field];
+    if (JSON.stringify(next) !== JSON.stringify(st.settings)) {
+      localStorage.setItem('smu_settings', JSON.stringify(next)); useUI.setState({ settings: next }); applyChatFont(next);
     }
   } catch { /* offline: keep what this phone has */ }
 }
@@ -98,6 +109,8 @@ export const useUI = create((set) => ({
   setSetting(k, v) {
     set((s) => { const settings = { ...s.settings, [k]: v }; localStorage.setItem('smu_settings', JSON.stringify(settings)); return { settings }; });
     // Who can see my last seen / online is enforced by the server, so it has to be saved there too (not only on this phone)
+    if (k === 'chatFont') applyChatFont({ chatFont: v });
+    if (SERVER_SETTINGS[k]) api.saveMySettings({ [SERVER_SETTINGS[k]]: v }).catch(() => useUI.getState().notify("Couldn't save this setting. Check your connection and try again."));
     if (k === 'lastSeenWho') {
       api.saveMySettings({ lastSeenAudience: String(v).toUpperCase() }).catch(() => useUI.getState().notify("Couldn't save this privacy setting. Check your connection and try again."));
     }

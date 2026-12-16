@@ -16,6 +16,7 @@ import { adminRouter } from './modules/admin';
 import { authRouter } from './modules/auth';
 import { callEventsRouter, callsRouter } from './modules/calls';
 import { chatRouter, groupsRouter, messagesRouter } from './modules/chat';
+import { backupRouter } from './modules/backup';
 import { coupleRouter } from './modules/couple';
 import { miscRouter } from './modules/misc';
 import { privateRouter } from './modules/private';
@@ -109,6 +110,7 @@ export function createApp(): Express {
   api.use('/discover', discoverRouter);
   for (const p of ['/conversations', '/chats']) api.use(p, chatRouter); // /chats is the spec's name for the same resource
   api.use('/messages', messagesRouter);
+  api.use('/backups', backupRouter);
   api.use('/groups', groupsRouter);
   api.use('/stories', storiesRouter);
   api.use('/highlights', highlightsRouter);

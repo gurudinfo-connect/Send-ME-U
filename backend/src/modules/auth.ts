@@ -58,6 +58,15 @@ async function consumeOtp(target: string, purpose: 'REGISTER' | 'LOGIN' | 'RESET
   return row;
 }
 const otpTarget = (idf: string) => (isEmail(idf) ? normEmail(idf) : normPhone(idf));
+// Where a password-reset code goes. Typing a USERNAME used to send nothing (the "target" was the username itself, not an email), which is
+// why codes "never came". Email -> that email; phone -> that phone; username -> the account's real email (placeholder phone-only emails excluded).
+const resetTarget = (idf: string, user: { email: string; phone: string | null }) => {
+  const v = idf.trim();
+  if (isEmail(v)) return normEmail(v);
+  if (/^\+?[0-9\s()-]{8,18}$/.test(v)) return normPhone(v);
+  if (user.email && !user.email.endsWith('.invalid')) return normEmail(user.email);
+  return user.phone || normEmail(user.email);
+};
 
 function suggestUsername(base: string) { return base.toLowerCase().replace(/[^a-z0-9._]/g, '').slice(0, 20) || 'user'; }
 
@@ -436,7 +445,7 @@ authRouter.post('/forgot-password', otpLimiter, validate({ body: z.object({ iden
   const user = await findByIdentifier(req.body.identifier);
   let dev: Record<string, string> = {};
   if (user && user.status === 'ACTIVE') {
-    const code = await issueOtp(otpTarget(req.body.identifier), 'RESET_PASSWORD', user.id);
+    const code = await issueOtp(resetTarget(req.body.identifier, user), 'RESET_PASSWORD', user.id);
     if (env.EXPOSE_DEV_OTP) dev = { devOtp: code };
   }
   res.json({ ok: true, ...dev }); // same answer for unknown accounts: no account enumeration
@@ -444,7 +453,7 @@ authRouter.post('/forgot-password', otpLimiter, validate({ body: z.object({ iden
 authRouter.post('/reset-password', authLimiter, validate({ body: z.object({ identifier, code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'), password }) }), wrap(async (req, res) => {
   const user = await findByIdentifier(req.body.identifier);
   if (!user || user.status !== 'ACTIVE') throw new HttpError(400, 'Incorrect code', 'otp_invalid');
-  await consumeOtp(otpTarget(req.body.identifier), 'RESET_PASSWORD', req.body.code);
+  await consumeOtp(resetTarget(req.body.identifier, user), 'RESET_PASSWORD', req.body.code);
   await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(req.body.password), failedLogins: 0, lockedUntil: null } });
   await revokeAllSessions(user.id); // a reset signs out every device
   await audit(user.id, 'auth.password_reset', { type: 'user', id: user.id }, undefined, req.ip);

@@ -61,3 +61,7 @@ Point the frontend at it: `VITE_USE_MOCK=false` and `VITE_API_BASE_URL=http://lo
 - **Push notifications** use Expo Push; they are delivered once the mobile app registers device tokens (`POST /users/me/devices`).
 - The React Native mobile rewrite described in the project brief is **not** part of this delivery; the backend serves the existing web frontend and is mobile-ready.
 - `prisma migrate deploy` could not be exercised in the build sandbox (Prisma's engine download is blocked there); the migration SQL was applied with `psql` instead, and `migrate diff` was used to generate it. Run `npx prisma migrate deploy` on a staging database first.
+
+
+## Email (password-reset codes)
+Set ONE of: `RESEND_API_KEY` or `BREVO_API_KEY` (HTTPS APIs, work on hosts that block SMTP such as Render free), or `SMTP_HOST/PORT/USER/PASS`. Also set `MAIL_FROM` to a sender verified with that provider. Without any of them codes are only logged ("email NOT SENT") and never delivered.

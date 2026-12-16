@@ -32,6 +32,7 @@ export function Couple() {
   const nav = useNavigate();
   const user = useAuth((s) => s.user);
   const c = useAsync(() => api.couple(), []);
+  const notify = useUI((s) => s.notify);
   const rows = [
     ['Live Location', MapPin, '#e2ecff', '#2f6bff', '/private/couple/location'],
     ['Private Journal', BookOpen, '#e9e2ff', '#1236c9', '/private/couple/journal'],
@@ -40,13 +41,13 @@ export function Couple() {
   ];
   return (
     <div className="screen" style={{ background: 'var(--grad-soft)' }}>
-      <AppHeader back fallback="/private" title={<>Our Couple Space <Heart size={18} color="#ff4d6d" fill="#ff4d6d" /></>} />
+      <AppHeader back fallback="/private" title={<>Our Space <Heart size={18} color="#ff4d6d" fill="#ff4d6d" /></>} />
       <div className="scroll">
         {c.loading && <Skeleton h={220} />}
         {c.error && <ErrorState message={c.error} onRetry={c.reload} />}
         {c.data && (
-          c.data.partner ? (
-            <>
+          <>
+            {c.data.partner && (<>
               <div className="couple-hero">
                 <div className="center"><Avatar src={c.data.partner.avatar} size={92} /><div style={{ fontSize: 13.5, fontWeight: 400, marginTop: 6 }}>{c.data.partner.name}</div></div>
                 <Heart size={30} color="#ff4d6d" fill="#ff4d6d" style={{ margin: '-24px -10px 0', zIndex: 2 }} />
@@ -54,16 +55,15 @@ export function Couple() {
               </div>
               <div className="together"><span className="muted" style={{ fontSize: 13 }}>Together for</span><b>{dayDiff(c.data.startDate)} Days</b>
                 <span className="muted" style={{ fontSize: 12 }}>Anniversary in {daysUntil(c.data.anniversary)} days 🎉</span></div>
-              <CoupleCalendar partner={c.data.partner} />
-            </>
-          ) : (
-            <Empty icon={Heart} title="Link your partner" text="Invite your partner to share a private space." action={<Button className="btn-sm" onClick={() => nav('/private/couple/invite')}>Invite partner</Button>} />
-          )
+            </>)}
+            <CoupleCalendar partner={c.data.partner} iAmHim={c.data.iAmHim !== false}
+              onSwap={async () => { try { await api.setHim(c.data.iAmHim === false); c.reload(); } catch (e) { notify(errMsg(e)); } }} />
+          </>
         )}
         {rows.map(([l, I, bg, fg, to]) => (
           <button key={l} className="menu-row" onClick={() => nav(to)}><span className="ic" style={{ background: bg, color: fg }}><I size={20} /></span><span className="grow">{l}</span><ChevronRight size={18} color="var(--muted)" /></button>
         ))}
-        <button className="menu-row" onClick={() => nav('/private/couple/invite')}><span className="ic" style={{ background: '#ffe1ec', color: '#ff8a00' }}><Link2 size={20} /></span><span className="grow">Invitations & linking</span><ChevronRight size={18} color="var(--muted)" /></button>
+        <button className="menu-row" onClick={() => nav('/private/couple/invite')}><span className="ic" style={{ background: '#ffe1ec', color: '#ff8a00' }}><Link2 size={20} /></span><span className="grow">{c.data?.partner ? 'Invitations & linking' : 'Invite a partner (optional)'}</span><ChevronRight size={18} color="var(--muted)" /></button>
         <CoupleArt />
       </div>
     </div>
@@ -107,7 +107,7 @@ export function SharedGallery() {
   const notify = useUI((s) => s.notify);
   const m = useAsync(() => api.media({ album: 'Couple' }), []);
   const f = useRef(null);
-  const up = async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const r = await api.uploadMedia(file, 'Couple'); m.setData((d) => [r, ...d]); notify('Added to shared gallery'); } catch (er) { notify(errMsg(er)); } };
+  const up = async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const r = await api.uploadMedia(file, 'Couple'); m.setData((d) => [r, ...d]); notify('Added to gallery'); } catch (er) { notify(errMsg(er)); } };
   return (
     <div className="screen">
       <AppHeader back fallback="/private/couple" title="Shared Gallery" right={<button className="icon-btn" aria-label="Upload" onClick={() => f.current.click()}><Upload size={22} /></button>} />
@@ -161,7 +161,7 @@ export function Invite() {
   const send = async () => {
     if (!v.trim()) return notify('Enter their email or phone');
     setBusy(true);
-    try { await api.invitePartner({ identifier: v }); notify('Invitation sent ❤️'); setV(''); } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
+    try { await api.invitePartner({ identifier: v.trim() }); notify('Invitation sent ❤️'); setV(''); } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <div className="screen soft-screen">

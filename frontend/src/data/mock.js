@@ -57,7 +57,7 @@ export const conversations = [
   { id: 'c1', friendId: 'u1', type: 'direct', name: 'Priya', fullName: 'Priya Sharma', handle: '@priya.sharma', phone: '+91 98765 43210', about: 'Tech Enthusiast | Traveler | Reader', location: 'Bengaluru, India', joined: 'March 2024', heart: true, favorite: true, avatar: A('priya'), last: 'Hey! Are you free tonight? 😊', time: '10:42', unread: 2, online: true, kind: 'messages' },
   { id: 'c2', friendId: 'u2', type: 'direct', name: 'Rahul', fullName: 'Rahul Verma', handle: '@rahul.verma', phone: '+91 90123 45678', about: 'Developer | AI & Data | Fitness', location: 'Chennai, India', joined: 'June 2024', avatar: A('rahul'), last: 'Shared a photo 📸', time: '10:20', unread: 1, kind: 'messages' },
   { id: 'c5', friendId: 'u3', type: 'direct', name: 'Anu', fullName: 'Anu Reddy', handle: '@anu.reddy', about: 'UI/UX Designer | Creative Mind', avatar: A('tl-anu'), last: 'Sent you a sticker', time: 'Mon', unread: 0, kind: 'messages' },
-  { id: 'c3', type: 'couple', name: 'Our Couple Space', heart: true, favorite: true, avatar: A('couple'), last: 'Anniversary in 12 days', time: 'Yesterday', unread: 0, kind: 'messages' },
+  { id: 'c3', type: 'couple', name: 'Our Space', heart: true, favorite: true, avatar: A('couple'), last: 'Anniversary in 12 days', time: 'Yesterday', unread: 0, kind: 'messages' },
   { id: 'c4', type: 'group', name: 'Friends Group', about: 'Weekend plans, memes and everything in between', created: 'Created by Mr_Dgs · 12 Jan 2025', memberIds: ['u0', 'u1', 'u2', 'u4'], avatar: A('friends'), last: "Let's plan this weekend!", time: 'Yesterday', unread: 0, kind: 'groups' },
 ];
 

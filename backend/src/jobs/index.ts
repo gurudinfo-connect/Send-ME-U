@@ -110,8 +110,8 @@ export async function appointmentReminders(now = new Date()) {
   let sent = 0;
   for (const a of due) {
     const claimed = await prisma.coupleAppointment.updateMany({ where: { id: a.id, remindedAt: null }, data: { remindedAt: now } });
-    if (!claimed.count || a.couple.status !== 'ACTIVE') continue;
-    const who = a.visibility === 'private' ? [a.createdById] : [a.couple.inviterId, a.couple.inviteeId];
+    if (!claimed.count || (a.couple && a.couple.status !== 'ACTIVE')) continue;
+    const who = a.visibility === 'private' || !a.couple ? [a.createdById] : [a.couple.inviterId, a.couple.inviteeId];
     for (const userId of who) { await notify({ userId, type: 'CALENDAR_REMINDER', title: `Coming up: ${a.title}`, body: a.location ? `at ${a.location}` : 'In about 30 minutes', data: { appointmentId: a.id, kind: 'appointment' } }); sent++; }
   }
   return { appointments: sent };

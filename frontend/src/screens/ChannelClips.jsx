@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Video, UploadCloud, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Pause, Send } from 'lucide-react';
+import { ArrowLeft, Plus, Video, UploadCloud, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Send, WifiOff, RefreshCw, MoreHorizontal, Link2 } from 'lucide-react';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { clearAsyncCache } from '../components/ui';
@@ -27,7 +27,16 @@ export default function ChannelClips() {
   const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState({}); // clip id -> true when its video could not be loaded (expired link, missing file, unsupported format)
   const [ready, setReady] = useState({});   // clip id -> true once the first frame is available (hides the black screen / spinner)
+  const [buffering, setBuffering] = useState({}); // clip id -> true while the video stalls mid-playback (slow network)
+  const [slow, setSlow] = useState({});           // clip id -> true when loading is taking suspiciously long
   const [menu, setMenu] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pull, setPull] = useState(0);            // pull-to-refresh distance in px
+  const [progress, setProgress] = useState(0);    // 0..100 playback progress of the active clip
+  const [pop, setPop] = useState(null);           // { id, key } -> double-tap heart animation
+  const [moreClip, setMoreClip] = useState(null); // clip whose "..." sheet is open
+  const tapTimer = useRef(null);
+  const pullStart = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [selected, setSelected] = useState(null);
   const [title, setTitle] = useState('');
@@ -38,6 +47,7 @@ export default function ChannelClips() {
   const [comments, setComments] = useState([]);
   const [commentText, setCommentText] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
+  const [deletingComment, setDeletingComment] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -90,7 +100,7 @@ export default function ChannelClips() {
   // Only the currently visible clip plays. Muted autoplay is the browser-safe default.
   useEffect(() => {
     videoRefs.current.forEach((video, clipId) => {
-      if (clipId !== active || pausedManually.current || commentClip || menu || selected || document.hidden) {
+      if (clipId !== active || pausedManually.current || commentClip || menu || selected || moreClip || document.hidden) {
         video.pause();
       } else {
         video.muted = muted;
@@ -98,7 +108,7 @@ export default function ChannelClips() {
         attempt?.catch?.(() => setPaused(true)); // Some browsers require user interaction.
       }
     });
-  }, [active, muted, commentClip, menu, selected, clips]);
+  }, [active, muted, commentClip, menu, selected, moreClip, clips]);
   useEffect(() => {
     const onVisibility = () => {
       videoRefs.current.forEach((video, clipId) => {
@@ -109,20 +119,84 @@ export default function ChannelClips() {
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [active, commentClip, menu, selected]);
-  useEffect(() => { pausedManually.current = false; setPaused(false); }, [active]);
+  useEffect(() => { pausedManually.current = false; setPaused(false); setProgress(0); }, [active]);
   useEffect(() => {
     if (nextBefore && clips.length && active === clips[Math.max(0, clips.length - 3)]?.id) more();
   }, [active, clips, more, nextBefore]);
 
   // Video links are time-limited. If one stopped working, ask the server for the clip list again (fresh links) and retry.
-  const retryVideo = () => { setFailed({}); setReady({}); load(); };
+  // Retry only the clip that failed: fetch fresh links, swap the URL in place (no jump back to the first clip) and reload that one video.
+  const retryVideo = async (clipId = active) => {
+    setFailed(f => ({ ...f, [clipId]: false })); setSlow(s => ({ ...s, [clipId]: false })); setReady(r => ({ ...r, [clipId]: false }));
+    try {
+      const feed = await api.channelClips(id);
+      const fresh = (feed.items || []).find(c => c.id === clipId);
+      if (!fresh) { setClips(rows => rows.filter(c => c.id !== clipId)); notify('This clip is no longer available'); return; }
+      setClips(rows => rows.map(c => c.id === clipId ? { ...c, mediaUrl: fresh.mediaUrl, thumbnailUrl: fresh.thumbnailUrl } : c));
+      setTimeout(() => { const v = videoRefs.current.get(clipId); if (v) { v.load(); if (clipId === active && !pausedManually.current) v.play()?.catch?.(() => {}); } }, 50);
+    } catch (e) { setFailed(f => ({ ...f, [clipId]: true })); notify(errMsg(e)); }
+  };
+  // If the active clip has not shown a frame after 8 seconds, say so and offer a retry instead of an endless spinner.
+  useEffect(() => {
+    if (!active || ready[active] || failed[active]) return;
+    const t = setTimeout(() => setSlow(s => ({ ...s, [active]: true })), 8000);
+    return () => clearTimeout(t);
+  }, [active, ready, failed]);
+  useEffect(() => {
+    if (!active || !buffering[active]) return;
+    const t = setTimeout(() => setSlow(s => ({ ...s, [active]: true })), 6000);
+    return () => clearTimeout(t);
+  }, [active, buffering]);
+  // Browser went back online: reload the clip that was stuck.
+  useEffect(() => {
+    const on = () => { if (active && (failed[active] || slow[active])) retryVideo(active); };
+    window.addEventListener('online', on);
+    return () => window.removeEventListener('online', on);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Feed refresh: header button or pull down at the top. Fetches fresh clips + fresh video links and returns to the first clip.
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const feed = await api.channelClips(id);
+      const items = feed.items || [];
+      clearAsyncCache();
+      setClips(items); setFailed({}); setReady({}); setBuffering({}); setSlow({});
+      setNextBefore(feed.nextBefore || null);
+      setActive(items[0]?.id || null);
+      pausedManually.current = false; setPaused(false); setProgress(0);
+      feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      notify(items.length ? 'Feed refreshed' : 'No clips yet');
+    } catch (e) { notify(errMsg(e)); }
+    finally { setRefreshing(false); setPull(0); }
+  };
+  const onFeedTouchStart = e => { pullStart.current = feedRef.current?.scrollTop <= 0 ? e.touches[0].clientY : null; };
+  const onFeedTouchMove = e => {
+    if (pullStart.current == null) return;
+    const d = e.touches[0].clientY - pullStart.current;
+    if (d > 0 && feedRef.current?.scrollTop <= 0) setPull(Math.min(110, d * .5)); else if (pull) setPull(0);
+  };
+  const onFeedTouchEnd = () => { if (pullStart.current != null && pull >= 60) refresh(); else setPull(0); pullStart.current = null; };
+
+  // Instagram-style taps on the video: one tap pauses / resumes, two quick taps like the clip.
+  const onVideoTap = clip => {
+    if (clip.id !== active) return;
+    if (tapTimer.current) {
+      clearTimeout(tapTimer.current); tapTimer.current = null;
+      if (!clip.liked) like(clip);
+      setPop({ id: clip.id, key: Date.now() });
+      return;
+    }
+    tapTimer.current = setTimeout(() => { tapTimer.current = null; togglePlayback(); }, 230);
+  };
 
   const togglePlayback = () => {
     const video = videoRefs.current.get(active);
     if (!video) return;
     if (video.paused) {
       pausedManually.current = false;
-      if (video.error || failed[active]) { retryVideo(); return; }
+      if (video.error || failed[active]) { retryVideo(active); return; }
       video.play().then(() => setPaused(false)).catch(() => { if (video.error) setFailed(f => ({ ...f, [active]: true })); else notify('Tap play to start this video'); });
     } else {
       pausedManually.current = true;
@@ -207,6 +281,18 @@ export default function ChannelClips() {
     } catch (err) { notify(errMsg(err)); }
     finally { setCommentBusy(false); }
   };
+  const removeComment = async c => {
+    if (!commentClip || deletingComment) return;
+    if (!window.confirm('Delete this comment?')) return;
+    setDeletingComment(c.id);
+    try {
+      const r = await api.deleteChannelClipComment(id, commentClip.id, c.id);
+      setComments(rows => rows.filter(x => x.id !== c.id));
+      setClips(rows => rows.map(row => row.id === commentClip.id ? { ...row, commentCount: r?.commentCount ?? Math.max(0, (row.commentCount || 0) - 1) } : row));
+      notify('Comment deleted');
+    } catch (e) { notify(errMsg(e)); }
+    finally { setDeletingComment(null); }
+  };
   const share = async clip => {
     const url = `${window.location.origin}/channels/${encodeURIComponent(id)}`;
     try {
@@ -220,10 +306,12 @@ export default function ChannelClips() {
       <header className="chclips-header chreels-header">
         <button type="button" onClick={() => nav('/daily')} aria-label="Back to Daily"><ArrowLeft size={23} /></button>
         <div className="chclips-heading"><strong>{channel?.name || 'Channel'}</strong><small>Reels • Swipe to explore</small></div>
+        <button type="button" className="chclips-refresh" aria-label="Refresh feed" disabled={refreshing} onClick={refresh}><RefreshCw size={19} className={refreshing ? 'spin' : ''} /></button>
         <button type="button" className="chclips-add" onClick={() => setMenu(true)}><Plus size={18} /> Add Clip</button>
       </header>
       <input ref={inputRef} type="file" accept="video/*" hidden onChange={onFile} />
-      <main className="chreels-feed" ref={feedRef} aria-label="Channel reels">
+      <main className="chreels-feed" ref={feedRef} aria-label="Channel reels" onTouchStart={onFeedTouchStart} onTouchMove={onFeedTouchMove} onTouchEnd={onFeedTouchEnd}>
+        {(pull > 0 || refreshing) && <div className="chreels-pull" style={{ transform: `translate(-50%, ${refreshing ? 18 : pull - 28}px)` }} role="status"><RefreshCw size={20} className={refreshing || pull >= 60 ? 'spin' : ''} /></div>}
         {loading && <div className="chclips-empty">Loading clips...</div>}
         {!loading && loadError && <div className="chclips-empty" role="alert"><h3>Unable to load channel</h3><p>{loadError}</p><button type="button" onClick={load}>Retry</button></div>}
         {!loading && !loadError && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap Add Clip to share the first video.</p></div>}
@@ -237,9 +325,14 @@ export default function ChannelClips() {
               muted={muted}
               loop playsInline autoPlay={clip.id === active} disablePictureInPicture
               preload={clip.id === active ? 'auto' : 'metadata'}
-              onClick={togglePlayback}
+              onClick={() => onVideoTap(clip)}
+              onTimeUpdate={e => { if (clip.id === active && e.currentTarget.duration) setProgress(e.currentTarget.currentTime / e.currentTarget.duration * 100); }}
               onError={() => setFailed(f => ({ ...f, [clip.id]: true }))}
-              onLoadedData={() => { setReady(r => (r[clip.id] ? r : { ...r, [clip.id]: true })); setFailed(f => (f[clip.id] ? { ...f, [clip.id]: false } : f)); }}
+              onLoadedData={() => { setReady(r => (r[clip.id] ? r : { ...r, [clip.id]: true })); setFailed(f => (f[clip.id] ? { ...f, [clip.id]: false } : f)); setSlow(x => (x[clip.id] ? { ...x, [clip.id]: false } : x)); }}
+              onWaiting={() => setBuffering(b => ({ ...b, [clip.id]: true }))}
+              onStalled={() => setBuffering(b => ({ ...b, [clip.id]: true }))}
+              onPlaying={() => { setBuffering(b => (b[clip.id] ? { ...b, [clip.id]: false } : b)); setSlow(x => (x[clip.id] ? { ...x, [clip.id]: false } : x)); }}
+              onCanPlay={() => setBuffering(b => (b[clip.id] ? { ...b, [clip.id]: false } : b))}
               onPause={() => { if (clip.id === active && !commentClip && !menu && !selected) setPaused(true); }}
               onPlay={() => { if (clip.id === active) setPaused(false); }}
             />
@@ -247,10 +340,20 @@ export default function ChannelClips() {
               <div className="chreels-fail" role="alert">
                 <Video size={34} />
                 <p>This video couldn’t be loaded</p>
-                <button type="button" onClick={retryVideo}>Try again</button>
+                <button type="button" onClick={() => retryVideo(clip.id)}>Try again</button>
               </div>
             )}
-            {!failed[clip.id] && !ready[clip.id] && clip.id === active && <div className="chreels-spin" aria-label="Loading video" />}
+            {!failed[clip.id] && clip.id === active && (!ready[clip.id] || buffering[clip.id]) && <div className="chreels-spin" role="status" aria-label="Loading video" />}
+            {!failed[clip.id] && clip.id === active && slow[clip.id] && (!ready[clip.id] || buffering[clip.id]) && (
+              <div className="chreels-slow" role="status">
+                <WifiOff size={16} /> Slow connection…
+                <button type="button" onClick={() => retryVideo(clip.id)}>Retry</button>
+              </div>
+            )}
+            {paused && clip.id === active && !failed[clip.id] && <div className="chreels-pausedot" aria-hidden="true"><Play size={44} fill="#fff" /></div>}
+            {pop?.id === clip.id && <div className="chreels-pop" key={pop.key} aria-hidden="true" onAnimationEnd={() => setPop(null)}><Heart size={96} fill="#ff486d" color="#ff486d" /></div>}
+            <button type="button" className="chreels-mute" aria-label={muted ? 'Unmute' : 'Mute'} onClick={changeMuted}>{muted ? <VolumeX size={20}/> : <Volume2 size={20}/>}</button>
+            {clip.id === active && <div className="chreels-progress" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>}
             <div className="chreels-shade" aria-hidden="true" />
             <div className="chreels-caption">
               <strong>@{clip.author?.handle || clip.author?.name || 'member'}</strong>
@@ -263,14 +366,21 @@ export default function ChannelClips() {
               </button>
               <button type="button" aria-label="Comments" onClick={() => openComments(clip)}><MessageCircle size={27}/><span>{clip.commentCount || 0}</span></button>
               <button type="button" aria-label="Share clip" onClick={() => share(clip)}><Share2 size={27}/><span>Share</span></button>
-              <button type="button" aria-label={muted ? 'Unmute' : 'Mute'} onClick={changeMuted}>{muted ? <VolumeX size={27}/> : <Volume2 size={27}/>}</button>
-              <button type="button" aria-label={paused && clip.id === active ? 'Play' : 'Pause'} onClick={togglePlayback}>{paused && clip.id === active ? <Play size={27}/> : <Pause size={27}/>}</button>
-              {(clip.author?.id === user?.id || channel?.mine) && <button type="button" aria-label="Delete clip" disabled={removing === clip.id} onClick={() => removeClip(clip)}><Trash2 size={24}/></button>}
+              <button type="button" aria-label="More options" onClick={() => setMoreClip(clip)}><MoreHorizontal size={27}/></button>
             </aside>
           </article>
         ))}
         {nextBefore && <button type="button" className="chreels-load" disabled={loadingMore} onClick={more}>{loadingMore ? 'Loading...' : 'Load more clips'}</button>}
       </main>
+      {moreClip && <div className="chclips-overlay" onClick={() => setMoreClip(null)}>
+        <div className="chclips-sheet" role="dialog" aria-modal="true" aria-label="Clip options" onClick={e => e.stopPropagation()}>
+          <button className="chclips-close" type="button" onClick={() => setMoreClip(null)} aria-label="Close"><X /></button>
+          <h2>Options</h2>
+          <button type="button" onClick={() => { const c = moreClip; setMoreClip(null); share(c); }}><Share2 size={20}/> Share</button>
+          <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${window.location.origin}/channels/${encodeURIComponent(id)}`); notify('Link copied'); } catch { notify('Unable to copy link'); } setMoreClip(null); }}><Link2 size={20}/> Copy link</button>
+          {(moreClip.author?.id === user?.id || channel?.mine) && <button type="button" className="danger" onClick={() => { const c = moreClip; setMoreClip(null); removeClip(c); }}><Trash2 size={20}/> Delete clip</button>}
+        </div>
+      </div>}
       {menu && <div className="chclips-overlay" onClick={() => setMenu(false)}>
         <div className="chclips-sheet" role="dialog" aria-modal="true" aria-label="Add clip" onClick={e => e.stopPropagation()}>
           <button className="chclips-close" type="button" onClick={() => setMenu(false)} aria-label="Close"><X /></button>
@@ -295,7 +405,14 @@ export default function ChannelClips() {
           <h2>Comments</h2>
           <div className="chreels-comment-list">
             {!comments.length && <p>No comments yet. Start the conversation.</p>}
-            {comments.map(c => <p key={c.id}><strong>@{c.author?.handle || 'member'}</strong> {c.body}</p>)}
+            {comments.map(c => (
+              <div className="chreels-comment" key={c.id}>
+                <p><strong>@{c.author?.handle || 'member'}</strong> {c.body}</p>
+                {(c.canDelete ?? c.author?.id === user?.id) && (
+                  <button type="button" className="chreels-comment-del" aria-label="Delete comment" disabled={deletingComment === c.id} onClick={() => removeComment(c)}><Trash2 size={16}/></button>
+                )}
+              </div>
+            ))}
           </div>
           <form className="chreels-comment-form" onSubmit={submitComment}>
             <input aria-label="Write a comment" placeholder="Add a comment..." maxLength={500} value={commentText} onChange={e => setCommentText(e.target.value)}/>

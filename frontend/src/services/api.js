@@ -5,6 +5,7 @@ import * as mock from '../data/mock';
 import { canViewContent, selectTab } from '../profile/relations';
 import { streakService } from './streakService';
 import { coupleService } from './coupleService';
+import { startsInPast, PAST_MESSAGE } from '../couple/scheduling';
 import { callEventService } from '../callEvents/eventService';
 import { randomId } from '../callEvents/logic';
 import { withDefaultAvatars } from './defaultAvatar';
@@ -247,6 +248,7 @@ function seedStoryChats() {
 }
 if (USE_MOCK) seedStoryChats();
 
+const placeIn = (p) => ({ ...p, latitude: p.latitude ?? p.lat ?? null, longitude: p.longitude ?? p.lng ?? null });
 // Every call hits the REST API; with VITE_USE_MOCK=true it resolves from demo data.
 async function call(realFn, mockFn) {
   if (USE_MOCK) { await wait(); return mockFn(); }
@@ -258,6 +260,16 @@ const form = (obj) => { const f = new FormData(); Object.entries(obj).forEach(([
 // with it a story or clip upload failed with "timeout of 15000ms exceeded".
 export const UPLOAD_TIMEOUT = 10 * 60 * 1000;
 const multipart = { headers: { 'Content-Type': 'multipart/form-data' }, timeout: UPLOAD_TIMEOUT };
+
+// demo-mode stand-in for the backup endpoints
+const mockBackup = {
+  b: null, e2: { enabled: false, salt: null, check: null },
+  snapshot() { return { version: 1, chats: db.conversations.map((c) => ({ id: c.id, from: new Date().toISOString(), messages: [] })), chatCount: db.conversations.length, messageCount: 0, mediaBytes: 0 }; },
+  run(enc) { this.b = { createdAt: new Date().toISOString(), sizeBytes: 12 * 1024 * db.conversations.length, mediaBytes: 0, totalBytes: 12 * 1024 * db.conversations.length, chatCount: db.conversations.length, messageCount: 0, includesVideos: false, encrypted: !!enc || this.e2.enabled }; return { backup: this.b }; },
+  remove() { this.b = null; return { ok: true }; },
+  e2e(b) { this.e2 = b.enabled ? { enabled: true, salt: b.salt, check: b.check } : { enabled: false, salt: null, check: null }; this.b = null; return { e2e: this.e2 }; },
+  status() { return { backup: this.b, quotaBytes: 200 * 1048576, usedBytes: this.b?.sizeBytes || 0, videoBytes: 0, e2e: this.e2, due: false }; },
+};
 
 export const api = {
   // auth
@@ -316,7 +328,7 @@ export const api = {
   privateSetup: (pin) => call(() => http.post('/private/setup', { pin }), () => ({ token: 'demo-private' })),
   privateUnlock: (pin) => call(() => http.post('/private/unlock', { pin }), () => ({ token: 'demo-private' })),
   createConversation: (b) => call(() => http.post('/conversations', b), () => {
-    const who = !b.group && db.people.find((x) => x.id === b.userId); const c = { id: uid(), type: b.group ? 'group' : 'direct', friendId: b.userId, name: b.name || who?.name || 'Chat', avatar: b.avatar ?? who?.avatar, last: 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages' };
+    const who = !b.group && db.people.find((x) => x.id === b.userId); const c = { id: uid(), type: b.group ? 'group' : 'direct', friendId: b.userId, name: b.name || who?.name || 'Chat', avatar: b.avatar ?? who?.avatar, memberIds: b.userIds, last: b.group ? 'You created this group' : 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages' };
     db.conversations.unshift(c); return c;
   }),
   conversation: (id) => call(() => http.get(`/conversations/${id}`), () => db.conversations.find((c) => c.id === id)),
@@ -332,6 +344,17 @@ export const api = {
     const m = { id: uid(), from: 'me', at: new Date().toISOString(), status: 'sent', type, src: URL.createObjectURL(file), duration: type === 'voice' ? '0:05' : undefined };
     (db.messages[id] ||= mock.messagesFor(id)).push(m); streakService.record(id, { id: m.id, userId: 'u0', kind: type }); return m;
   }),
+  deleteMessage: (id, scope = 'me') => call(() => http.delete(`/messages/${id}`, { params: { scope } }), () => ({ ok: true, scope })),
+  // chat backup (the server keeps one backup per person; end-to-end backups are encrypted on the phone before upload)
+  backupStatus: () => call(() => http.get('/backups'), () => mockBackup.status()),
+  backupNow: (b) => call(() => http.post('/backups', b || {}), () => mockBackup.run()),
+  backupE2E: (b) => call(() => http.put('/backups/e2e', b), () => mockBackup.e2e(b)),
+  backupExport: async (includeVideos) => (USE_MOCK ? mockBackup.snapshot() : (await http.get('/backups/export', { params: { includeVideos }, timeout: UPLOAD_TIMEOUT })).data),
+  backupUpload: async (bytes, q) => (USE_MOCK ? mockBackup.run(true) : (await http.put('/backups/encrypted', bytes, { params: q, headers: { 'Content-Type': 'application/octet-stream' }, timeout: UPLOAD_TIMEOUT })).data),
+  backupData: async (binary) => (USE_MOCK ? mockBackup.snapshot() : (await http.get('/backups/data', { responseType: binary ? 'arraybuffer' : 'json', timeout: UPLOAD_TIMEOUT })).data),
+  backupRestore: (b) => call(() => http.post('/backups/restore', b || {}), () => ({ restoredChats: 0, restoredMessages: 0 })),
+  deleteBackup: () => call(() => http.delete('/backups'), () => mockBackup.remove()),
+  clearChat: (id) => call(() => http.post(`/conversations/${id}/clear`), () => { const c = db.conversations.find((x) => x.id === id); if (c) c.last = ''; return { ok: true }; }),
   react: (cid, mid, emoji) => call(() => http.post(`/conversations/${cid}/messages/${mid}/reactions`, { emoji }), () => {
     const m = db.messages[cid]?.find((x) => x.id === mid); if (m) m.reaction = emoji; return m;
   }),
@@ -547,6 +570,8 @@ export const api = {
   addAvailability: (b) => call(() => http.post('/couple/availability', b), () => coupleService.addAvailability(b)),
   updateAvailability: (id, b) => call(() => http.put(`/couple/availability/${id}`, b), () => coupleService.updateAvailability(id, b)),
   deleteAvailability: (id) => call(() => http.delete(`/couple/availability/${id}`), () => coupleService.deleteAvailability(id)),
+  couplePlans: (params) => call(() => http.get('/couple/plans', { params }), () => coupleService.plans(params)),
+  setHim: (iAmHim) => call(() => http.put('/couple', { iAmHim }), () => { db.couple.iAmHim = iAmHim; return db.couple; }),
   coupleSlots: (params) => call(() => http.get('/couple/slots', { params }), () => coupleService.slots(params)),
   locationState: () => call(() => http.get('/couple/location'), () => coupleService.locationState()),
   startLocation: (b) => call(() => http.post('/couple/location/session', b), () => coupleService.startLocation(b)),
@@ -556,6 +581,8 @@ export const api = {
   // events
   events: () => call(() => http.get('/events'), () => db.events),
   saveEvent: (b) => call(() => (b.id ? http.put(`/events/${b.id}`, b) : http.post('/events', b)), () => {
+    const old = b.id && db.events.find((e) => e.id === b.id);
+    if ((!old || old.date !== b.date || old.time !== b.time) && startsInPast(`${b.date}T${b.time || '23:59'}`)) throw { message: PAST_MESSAGE };
     if (b.id) { Object.assign(db.events.find((e) => e.id === b.id), b); return b; }
     const e = { id: uid(), ...b }; db.events.push(e); return e;
   }),
@@ -628,8 +655,8 @@ export const api = {
   startCall: (b) => call(() => http.post('/calls', b), () => { throw { message: 'Calls need the live server' }; }),
   markAllRead: () => call(() => http.patch('/conversations/read-all'), () => { db.conversations.forEach((c) => { if (!c.locked && c.type !== 'couple') c.unread = 0; }); return { ok: true }; }),
   lockChat: (id, locked) => call(() => http.patch(`/conversations/${id}/lock`, { locked }), () => { const c = db.conversations.find((x) => x.id === id); if (c) c.locked = locked; return c; }),
-  places: () => call(() => http.get('/places'), () => db.places),
-  addPlace: (b) => call(() => http.post('/places', b), () => { const l = { id: uid(), ...b }; db.places.push(l); keepPlaces(); return l; }),
+  places: () => call(() => http.get('/places'), () => db.places).then((list) => list.map(placeIn)),
+  addPlace: (b) => call(() => http.post('/places', { ...b, lat: b.latitude, lng: b.longitude }), () => { const l = { id: uid(), ...b }; db.places.push(l); keepPlaces(); return l; }),
   deletePlace: (id) => call(() => http.delete(`/places/${id}`), () => { db.places = db.places.filter((l) => l.id !== id); keepPlaces(); return { ok: true }; }),
   markNotificationRead: (id) => call(() => http.put(`/notifications/${encodeURIComponent(id)}/read`), () => ({ ok: true })),
   notifications: () => call(() => http.get('/notifications'), () => [...callEventService.notifications(), ...coupleService.notifications(), ...db.notifications]),

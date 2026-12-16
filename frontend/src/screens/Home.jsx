@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useNavigationType } from 'react-router-dom';
 
 let homeScroll = 0; // remembered so Back from Private Space etc. returns to the same spot in the chat list
-import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Camera } from 'lucide-react';
-import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, BrandLogo, ProfilePreview } from '../components/ui';
+import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Camera, Users } from 'lucide-react';
+import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, BrandLogo, ProfilePreview, Button } from '../components/ui';
 import { api, USE_MOCK } from '../services/api';
 import { useUI, usePrivate, useChatPrefs, isMuted } from '../store';
 import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
@@ -83,7 +83,7 @@ export default function Home() {
     const tick = () => streakService.dueReminders().forEach((s) => notify(`${s.friend.name}: a quick hello keeps your ${s.count}-day streak going`));
     tick(); const t = setInterval(tick, 60000); return () => clearInterval(t);
   }, [notify]);
-  const all = (convos.data || []).filter((c) => !c.locked && c.type !== 'couple'); // Our Couple Space lives in Private Space
+  const all = (convos.data || []).filter((c) => !c.locked && c.type !== 'couple'); // Our Space lives in Private Space
   const unread = all.reduce((a, c) => a + (c.unread || 0), 0);
   const groups = all.filter((c) => c.kind === 'groups').length;
   useEffect(() => { if (convos.data && !q) setUnread(unread); }, [convos.data, unread, q, setUnread]);
@@ -120,7 +120,7 @@ export default function Home() {
     } finally { setChatBusy(false); }
   };
   const menuItems = [
-    { key: 'group', label: 'New group', onSelect: () => nav('/chats/new?group=1') },
+    { key: 'group', label: 'New group', onSelect: () => nav('/groups/new') },
     { key: 'community', label: 'New community', onSelect: () => nav('/communities/new') },
     { key: 'broadcast', label: 'Broadcast lists', onSelect: () => nav('/broadcasts') },
     { key: 'devices', label: 'Linked devices', onSelect: () => nav('/devices') },
@@ -145,7 +145,7 @@ export default function Home() {
         <div className="brand-bar">
           <label className="input" style={{ flex: 1, height: 46, borderRadius: 999, background: 'var(--glass)' }}>
             <Search size={18} />
-            <input autoFocus placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input autoFocus placeholder={filter === 'groups' ? 'Search group chats' : 'Search chats'} value={q} onChange={(e) => setQ(e.target.value)} />
             <button aria-label="Close search" onClick={() => { setSearching(false); setQ(''); }}><X size={18} /></button>
           </label>
         </div>
@@ -163,7 +163,7 @@ export default function Home() {
 
       {selectedIds.length === 0 && <div className="filter-row">
         <GlassTabs label="Filter chats" items={chips} value={filter} onChange={setFilter} />
-        <button className="fchip round" aria-label="New chat" onClick={() => nav('/chats/new')}><Plus size={22} strokeWidth={2.6} /></button>
+        <button className="fchip round plus-blue" aria-label="New chat" onClick={() => nav('/chats/new')}><Plus size={22} strokeWidth={2.6} /></button>
       </div>}
 
       {selectedIds.length === 0 && <div className="label-line">{showArchived ? 'Archived Chats' : 'Chats'}
@@ -174,8 +174,11 @@ export default function Home() {
       <div className="scroll" ref={scrollRef} onScroll={(e) => { homeScroll = e.currentTarget.scrollTop; }} style={{ padding: 0 }}>
         {convos.loading && <div style={{ padding: '0 18px' }}><ListSkeleton /></div>}
         {convos.error && <ErrorState message={convos.error} onRetry={convos.reload} />}
-        {!convos.loading && !convos.error && list.length === 0 && <Empty title="Nothing here yet" text={q ? 'No results for your search.' : 'Start a conversation to see it here.'} />}
+        {!convos.loading && !convos.error && list.length === 0 && (filter === 'groups' && !q
+          ? <Empty icon={Users} title="No groups yet" text="Create a group to chat with many people at once." action={<Button className="btn-sm" onClick={() => nav('/groups/new')}>New group</Button>} />
+          : <Empty title="Nothing here yet" text={q ? 'No results for your search.' : 'Start a conversation to see it here.'} />)}
         <div key={filter} className="swap">
+        {filter === 'groups' && !q && list.length > 0 && <button className="ng-action ng-action-home" onClick={() => nav('/groups/new')}><span className="ng-ic"><Users size={22} strokeWidth={2.2} /></span><span className="ng-label">New group</span></button>}
         {filter === 'streaks' && <button className="st-item" style={{ margin: '4px 18px 8px', width: 'calc(100% - 36px)' }} onClick={() => nav('/streaks')}><span className="grow"><b>Streak dashboard</b><small>Pending today, badges and recovery</small></span><ChevronRight size={18} /></button>}
         {list.map((c) => <ChatRow key={c.id} c={c} onAvatar={(ct, r) => selectedIds.length ? toggleSelected(ct) : setPv({ ...ct, rect: r })} streak={streaks.byId[c.id]} onClick={() => nav(c.type === 'couple' ? '/private/couple' : `/chats/${c.id}`)} onLongPress={toggleSelected} selected={selectedIds.includes(c.id)} selectionMode={selectedIds.length > 0} />)}
         </div>

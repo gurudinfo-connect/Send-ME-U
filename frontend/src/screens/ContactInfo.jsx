@@ -106,7 +106,7 @@ export default function ContactInfo() {
           {(c.location || person?.distance) && <Row icon={MapPin} label={c.location || 'Nearby'} value={person?.distance} />}
           {c.joined && <Row icon={Calendar} label="On Send ME U since" value={c.joined} />}
           {isGroup && c.created && <Row icon={Calendar} label="Group created" value={c.created} />}
-          {isCouple && <Row icon={Heart} label="Couple space" value="Private to the two of you" />}
+          {isCouple && <Row icon={Heart} label="Our Space" value="Private to the two of you" />}
           {!direct ? null : pref.contact ? <Row icon={UserPlus} label="Edit contact" onClick={openContact} /> : <Row icon={UserPlus} label="Add to contacts" onClick={openContact} />}
         </section>
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma, Prisma } from '../lib/db';
 import { HttpError, bad, notFound } from '../lib/errors';
 import { idParam, uuid, validate, wrap } from '../lib/http';
-import { removeObject, saveUpload, toUrl } from '../lib/storage';
+import { removeObject, saveUpload, toUrl, objectExists } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
 import { upload, uploadVideo } from '../middleware/upload';
@@ -24,7 +24,7 @@ async function eventInstant(ownerId: string, date: string, time?: string | null)
 }
 const eventBody = z.object({
   title: z.string().trim().min(1, 'Give the event a title').max(120), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date'), time: z.string().regex(/^\d{2}:\d{2}$/).nullish(),
-  kind: z.enum(['love', 'cake', 'trip', 'other']).default('love'), reminder: z.string().max(40).nullish().refine((r) => !r || REMINDER_RE.test(r), 'Unsupported reminder'), note: z.string().max(1000).default(''), shared: z.boolean().optional(),
+  kind: z.enum(['love', 'cake', 'trip', 'other']).default('love'), reminder: z.string().max(40).nullish().refine((r) => !r || REMINDER_RE.test(r), 'Unsupported reminder'), note: z.string().max(1000).default(''), shared: z.boolean().optional(), at: z.string().datetime().optional(),
 });
 const evDto = (e: any, me: string) => ({ id: e.id, title: e.title, date: fmtDate(e.date), time: e.time ?? '', kind: e.kind, reminder: e.reminder ?? '', note: e.note, shared: !!e.coupleId, mine: e.ownerId === me });
 async function myCouple(userId: string) { return prisma.coupleConnection.findFirst({ where: { status: 'ACTIVE', OR: [{ inviterId: userId }, { inviteeId: userId }] }, select: { id: true } }); }
@@ -37,6 +37,13 @@ export async function createEvent(me: string, input: unknown, id?: string) {
   const b = eventBody.parse(input);
   const couple = b.shared ? await myCouple(me) : null;
   if (b.shared && !couple) throw new HttpError(403, 'Link your partner to share events', 'not_linked');
+  // New or moved events must not be in the past. `at` is the device's exact instant; it must be within 14h of the wall time.
+  const prev = id ? await prisma.coupleCalendarEvent.findFirst({ where: { id, ownerId: me } }) : null;
+  if (!prev || fmtDate(prev.date) !== b.date || (prev.time ?? '') !== (b.time ?? '')) {
+    const wall = Date.parse(`${b.date}T${b.time || '23:59'}:00Z`);
+    const at = b.at && Math.abs(Date.parse(b.at) - wall) <= 14 * 36e5 ? Date.parse(b.at) : await eventInstant(me, b.date, b.time || '23:59');
+    if (at < Math.floor(Date.now() / 60_000) * 60_000) throw new HttpError(422, 'Pick the current time or a later one', 'in_past');
+  }
   let remindAt: Date | null = null;
   const m = b.reminder ? REMINDER_RE.exec(b.reminder) : null;
   if (m) { const at = await eventInstant(me, b.date, b.time); remindAt = new Date(at - (m[1] ? Number(m[1]) * UNIT[m[2].toLowerCase()] : 0)); }
@@ -152,8 +159,13 @@ miscRouter.get('/channels/:id/clips', validate({ params: idParam, query: z.objec
     },
   });
   const more = rows.length > limit;
-  const items = rows.slice(0, limit);
-  res.json({ items: items.map(clipDto), nextBefore: more ? items[items.length - 1].createdAt.toISOString() : null });
+  const page = rows.slice(0, limit);
+  // a clip whose video file was wiped (temporary disk) can never play: retire it instead of showing an endless spinner
+  const alive = await Promise.all(page.map((c) => objectExists(c.mediaKey)));
+  const gone = page.filter((_, i) => !alive[i]).map((c) => c.id);
+  if (gone.length) await prisma.channelClip.updateMany({ where: { id: { in: gone }, deletedAt: null }, data: { deletedAt: new Date() } }).catch(() => {});
+  const items = page.filter((_, i) => alive[i]);
+  res.json({ items: items.map(clipDto), nextBefore: more ? page[page.length - 1].createdAt.toISOString() : null });
 }));
 miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimiter, uploadVideo.single('media'), wrap(async (req, res) => {
   const ch = await prisma.channel.findUnique({ where: { id: req.params.id }, select: { id: true, name: true, category: true, ownerId: true, owner: { select: { role: true } } } });
@@ -200,31 +212,43 @@ miscRouter.delete('/channels/:id/clips/:clipId/like', validate({ params: clipPar
   await prisma.channelClipLike.deleteMany({ where: { clipId: req.params.clipId, userId: req.user.id } });
   res.json({ liked: false, count: await prisma.channelClipLike.count({ where: { clipId: req.params.clipId } }) });
 }));
+// Who may delete a comment: its author, the author of the clip, or the owner of the channel.
+const commentDto = (c: any, me: string, clipAuthorId: string, channelOwnerId: string) => ({
+  id: c.id, body: c.body, createdAt: c.createdAt,
+  author: { id: c.user.id, handle: c.user.username, name: c.user.fullName || c.user.username },
+  mine: c.user.id === me,
+  canDelete: c.user.id === me || clipAuthorId === me || channelOwnerId === me,
+});
+const clipWithOwners = async (id: string, clipId: string) => {
+  const clip = await prisma.channelClip.findFirst({ where: { id: clipId, channelId: id, deletedAt: null }, select: { id: true, authorId: true, channel: { select: { ownerId: true } } } });
+  if (!clip) throw notFound('Clip not found');
+  return clip;
+};
 miscRouter.get('/channels/:id/clips/:clipId/comments', validate({ params: clipParams, query: z.object({ limit: z.coerce.number().int().min(1).max(50).default(30) }) }), wrap(async (req, res) => {
-  await existingClip(req.params.id, req.params.clipId);
+  const clip = await clipWithOwners(req.params.id, req.params.clipId);
   const rows = await prisma.channelClipComment.findMany({
     where: { clipId: req.params.clipId, deletedAt: null },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: (req as any).validQuery.limit,
     include: { user: { select: { id: true, username: true, fullName: true } } },
   });
-  res.json({ items: rows.reverse().map(c => ({ id: c.id, body: c.body, createdAt: c.createdAt, author: { id: c.user.id, handle: c.user.username, name: c.user.fullName || c.user.username } })) });
+  res.json({ items: rows.reverse().map(c => commentDto(c, req.user.id, clip.authorId, clip.channel.ownerId)) });
 }));
 miscRouter.post('/channels/:id/clips/:clipId/comments', validate({ params: clipParams, body: z.object({ body: z.string().trim().min(1).max(500) }) }), wrap(async (req, res) => {
-  await existingClip(req.params.id, req.params.clipId);
+  const clip = await clipWithOwners(req.params.id, req.params.clipId);
   const c = await prisma.channelClipComment.create({
     data: { clipId: req.params.clipId, userId: req.user.id, body: req.body.body },
     include: { user: { select: { id: true, username: true, fullName: true } } },
   });
-  res.status(201).json({ id: c.id, body: c.body, createdAt: c.createdAt, author: { id: c.user.id, handle: c.user.username, name: c.user.fullName || c.user.username } });
+  res.status(201).json(commentDto(c, req.user.id, clip.authorId, clip.channel.ownerId));
 }));
 miscRouter.delete('/channels/:id/clips/:clipId/comments/:commentId', validate({ params: z.object({ id: uuid, clipId: uuid, commentId: uuid }) }), wrap(async (req, res) => {
-  await existingClip(req.params.id, req.params.clipId);
+  const clip = await clipWithOwners(req.params.id, req.params.clipId);
   const row = await prisma.channelClipComment.findFirst({ where: { id: req.params.commentId, clipId: req.params.clipId, deletedAt: null } });
   if (!row) throw notFound('Comment not found');
-  if (row.userId !== req.user.id) throw new HttpError(403, 'Cannot remove this comment', 'forbidden');
+  if (row.userId !== req.user.id && clip.authorId !== req.user.id && clip.channel.ownerId !== req.user.id) throw new HttpError(403, 'You can only delete your own comments, or comments on your clip or channel', 'forbidden');
   await prisma.channelClipComment.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
-  res.json({ ok: true });
+  res.json({ ok: true, commentCount: await prisma.channelClipComment.count({ where: { clipId: req.params.clipId, deletedAt: null } }) });
 }));
 
 // ───────────────────────────── notifications ─────────────────────────────

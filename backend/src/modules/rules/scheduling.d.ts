@@ -8,3 +8,6 @@ export function checkBooking(o: any): { ok: boolean; code?: string; message?: st
 export function checkPersonal(o: any): { ok: boolean; code?: string; message?: string };
 export function viewAppointment(a: any, viewerId: string): any;
 export const apptLabel: (a: any) => string;
+
+export function startsInPast(start: number | string | Date, now?: number): boolean;
+export const PAST_MESSAGE: string;

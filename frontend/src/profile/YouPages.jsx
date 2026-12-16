@@ -10,6 +10,7 @@ import { api, errMsg } from '../services/api';
 import { applyTheme, useAuth, useChatPrefs, useMenu, useProfile, useUI } from '../store';
 import { APP_VERSION, FAQS, LANGUAGES, PAGES, langLabel } from './registry';
 import { t } from '../i18n';
+import { ChatBackupPage, CloudStoragePage, TransferChatsPage } from './ChatBackup';
 
 /* ---------- small helpers ---------- */
 const fmtBytes = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
@@ -82,7 +83,7 @@ function Item({ it, ctx, actions }) {
 
   if (it.t === 'note') return <p className="yp-note">{it.text}</p>;
   if (it.t === 'info') return <Row title={it.label} sub={txt(it.value)} />;
-  if (it.t === 'link') return <Row title={it.label} sub={txt(it.desc)} danger={it.danger} onClick={() => nav(it.to)} />;
+  if (it.t === 'link') return <Row icon={it.icon} title={it.label} sub={txt(it.desc)} danger={it.danger} onClick={() => nav(it.to)} />;
   if (it.t === 'toggle') {
     return (
       <div className="yp-row" onClick={(e) => { if (!e.target.closest('button')) setSetting(it.k, !cur); }}>
@@ -95,7 +96,7 @@ function Item({ it, ctx, actions }) {
     const o = it.options.find((x) => x.v === cur) || it.options[0];
     return (
       <>
-        <Row title={it.label} sub={t(o.label)} onClick={() => setOpen(true)} />
+        <Row icon={it.icon} title={it.label} sub={t(o.label)} onClick={() => setOpen(true)} />
         <Modal open={open} onClose={() => setOpen(false)} title={t(it.label)}>
           {it.desc && <p className="muted" style={{ margin: '-4px 0 12px' }}>{it.desc}</p>}
           <div role="radiogroup" aria-label={it.label}>
@@ -799,7 +800,7 @@ const CUSTOM = {
   legalReview: LegalReviewLibrary, settingsHub: SettingsHub, supportForm: SupportForm, supportRequests: SupportRequests, guidelines: CommunityGuidelines, about: AboutPage, permissions: PermissionsPage,
   faq: FaqPage, contact: ContactPage, terms: TermsPage, changeNumber: ChangeNumber, deleteAccount: DeleteAccount, blocked: BlockedPage,
   lists: ListsPage, appearance: AppearancePage, subscriptions: SubscriptionsPage, parental: ParentalPage, language: LanguagePage,
-  invite: InvitePage, updates: UpdatesPage,
+  invite: InvitePage, updates: UpdatesPage, chatBackup: ChatBackupPage, cloudStorage: CloudStoragePage, transferChats: TransferChatsPage,
 };
 
 /* ---------- the generic page ---------- */
@@ -818,6 +819,9 @@ export default function YouPage() {
     exportData: () => { download('sendmeu-account.json', { exportedAt: new Date().toISOString(), profile: { name: user?.name, handle: user?.handle, email: user?.email, phone: user?.phone, about: user?.about, links: user?.links }, settings, lists: useProfile.getState().lists, plan: useProfile.getState().plan }); notify('Account info downloaded'); },
     exportChats: async () => { try { const l = await api.conversations({}); download('sendmeu-chats.json', l.map((c) => ({ name: c.name, type: c.type, last: c.last, time: c.time }))); notify('Chat list downloaded'); } catch (e) { notify(errMsg(e)); } },
     clearStars: () => { useMenu.getState().clearStars(); notify('Starred messages cleared'); },
+    archiveAll: async () => { try { const l = (await api.conversations({ archived: 'false' })).filter((c) => c.type !== 'couple'); for (const c of l) await api.updateChat(c.id, { archived: true }); window.dispatchEvent(new Event('smu:chats-changed')); notify(l.length ? `${l.length} chats archived` : 'No chats to archive'); } catch (e) { notify(errMsg(e)); } },
+    clearAll: async () => { try { const l = (await api.conversations({})).filter((c) => c.type !== 'couple'); for (const c of l) await api.clearChat(c.id); window.dispatchEvent(new Event('smu:chats-changed')); notify(l.length ? 'All chats cleared' : 'No chats to clear'); } catch (e) { notify(errMsg(e)); } },
+    deleteAll: async () => { try { const l = (await api.conversations({})).filter((c) => c.type !== 'couple'); for (const c of l) await api.deleteChat(c.id); window.dispatchEvent(new Event('smu:chats-changed')); notify(l.length ? 'All chats deleted' : 'No chats to delete'); } catch (e) { notify(errMsg(e)); } },
     askNotif: async () => {
       if (typeof Notification === 'undefined') return notify('Notifications are not supported here');
       if (Notification.permission === 'denied') return notify('Blocked — allow them in your browser settings');

@@ -16,6 +16,7 @@ import { api, errMsg } from '../services/api';
 import { getGoogleFirebaseIdToken } from '../services/googleAuth';
 import { sendNativePhoneOtp, verifyNativePhoneOtp } from '../services/phoneAuth';
 import { TERMS_VERSION } from '../legal/termsContent';
+import { HELP_ARTICLES } from '../profile/registry';
 
 const idRule = z.string().min(1, 'Email or phone is required').refine((v) => /^\S+@\S+\.\S+$/.test(v) || /^\+?[0-9]{8,15}$/.test(v.replace(/[\s-]/g, '')), 'Enter a valid email or phone number');
 const pwRule = z.string().min(8, 'At least 8 characters');
@@ -321,6 +322,9 @@ export function Login() {
     Forgot password?
   </Link>
 </div>
+<div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+  <Link to="/login-help" className="link" style={{ fontSize: 14, textAlign: 'center' }}>Trouble signing in?</Link>
+</div>
         <label className="smu-terms-consent">
           <input type="checkbox" checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} />
           <span>I have read and agree to the <Link to="/terms" onClick={e => e.stopPropagation()}>Terms &amp; Conditions</Link> and <Link to="/privacy" onClick={e => e.stopPropagation()}>Privacy Policy</Link>.</span>
@@ -426,12 +430,31 @@ export function ForgotPassword() {
 const resetSchema = z.object({ code: z.string().length(6, 'Enter the 6-digit code'), password: pwRule, confirm: z.string() })
   .refine((d) => d.password === d.confirm, { path: ['confirm'], message: 'Passwords do not match' });
 
+// Public help page for people who cannot sign in (the Help Center itself is behind the login).
+export function LoginHelp() {
+  return (
+    <div className="screen soft-screen" style={{ padding: '0 22px 28px' }}>
+      <AppHeader back="/login" title="Trouble signing in?" />
+      <div className="center" style={{ margin: '10px 0 16px' }}><Logo size={80} /></div>
+      {HELP_ARTICLES.map(([a, b]) => <details key={a} className="yp-faq"><summary>{a}</summary><p>{b}</p></details>)}
+      <div style={{ marginTop: 18 }}><Link className="link" to="/forgot-password">Reset my password</Link></div>
+    </div>
+  );
+}
+
 export function ResetPassword() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const notify = useUI((s) => s.notify);
   const [error, setError] = useState('');
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(resetSchema) });
+  const [cool, setCool] = useState(30);
+  useEffect(() => { if (cool <= 0) return; const t = setTimeout(() => setCool((c) => c - 1), 1000); return () => clearTimeout(t); }, [cool]);
+  const resend = async () => {
+    setError('');
+    try { await api.forgot({ identifier: params.get('id') }); notify('A new code was sent'); setCool(30); }
+    catch (e) { setError(errMsg(e)); }
+  };
   const submit = async (v) => {
     setError('');
     try { await api.reset({ identifier: params.get('id'), code: v.code, password: v.password }); notify('Password updated. Please log in.'); nav('/login', { replace: true }); }
@@ -443,11 +466,16 @@ export function ResetPassword() {
       <div className="center" style={{ margin: '10px 0 20px' }}><Logo size={90} /></div>
       <form onSubmit={handleSubmit(submit)} noValidate>
         <ErrorBox>{error}</ErrorBox>
-        <TextField icon={Mail} placeholder="6-digit code" inputMode="numeric" maxLength={6} reg={register('code')} error={errors.code?.message} />
+        <TextField icon={Mail} placeholder="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} reg={register('code', { setValueAs: (x) => String(x || '').replace(/\D/g, '') })} error={errors.code?.message} />
         <TextField icon={Lock} type="password" placeholder="New password" reg={register('password')} error={errors.password?.message} />
         <TextField icon={Lock} type="password" placeholder="Confirm new password" reg={register('confirm')} error={errors.confirm?.message} />
         <Button type="submit" loading={isSubmitting}>Update password</Button>
       </form>
+      <p className="muted" style={{ textAlign: 'center', marginTop: 16, fontSize: 14 }}>
+        Didn&apos;t get the code? Check Spam or Promotions.{' '}
+        <button type="button" className="link" style={{ background: 'none', border: 0, padding: 0, font: 'inherit' }} disabled={cool > 0} onClick={resend}>{cool > 0 ? `Resend code in ${cool}s` : 'Resend code'}</button>
+      </p>
+      <p style={{ textAlign: 'center', marginTop: 6 }}><Link className="link" style={{ fontSize: 14 }} to="/login-help">Need more help?</Link></p>
     </div>
   );
 }

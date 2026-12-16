@@ -4,13 +4,21 @@ import { ChevronLeft, ChevronRight, CalendarHeart, Heart, Cake, Plane, Plus, Tra
 import { AppHeader, Button, TextField, Modal, Empty, ErrorState, ListSkeleton, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
+import { startsInPast, PAST_MESSAGE } from '../couple/scheduling';
 
 const KINDS = { love: [Heart, '#ffe1ec', '#ff4d6d'], cake: [Cake, '#ffeccf', '#f59e0b'], trip: [Plane, '#dff3ff', '#2f6bff'] };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const REMINDERS = ['None', 'At time of event', '1 hour before', '2 hours before', '1 day before'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const pretty = (s) => new Date(`${s}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const blank = (date) => ({ title: '', date, time: '09:00', kind: 'love', reminder: '1 day before', note: '' });
+const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const nextSlot = () => new Date(Math.ceil((Date.now() + 60000) / 1800000) * 1800000);
+// A past day falls back to today; today starts at the next half hour.
+const startFor = (date) => {
+  const n = nextSlot();
+  return date > iso(n) ? { date, time: '09:00' } : { date: iso(n), time: hhmm(n) };
+};
+const blank = (date) => ({ title: '', ...startFor(date), kind: 'love', reminder: '1 day before', note: '' });
 
 export default function Calendar() {
   const [params, setParams] = useSearchParams();
@@ -44,9 +52,13 @@ export default function Calendar() {
 
   const save = async () => {
     if (!form.title.trim()) return setErr('Title is required');
+    if (!form.date || !form.time) return setErr('Choose a date and time');
+    const old = form.id && events.find((e) => e.id === form.id);
+    const moved = !old || old.date !== form.date || old.time !== form.time;
+    if (moved && startsInPast(`${form.date}T${form.time}`)) return setErr(PAST_MESSAGE);
     setBusy(true); setErr('');
     try {
-      const r = await api.saveEvent(form);
+      const r = await api.saveEvent({ ...form, at: new Date(`${form.date}T${form.time}`).toISOString() });
       ev.setData((d) => (form.id ? d.map((x) => (x.id === r.id ? r : x)) : [...d, r]));
       setForm(null); notify(form.id ? 'Event updated' : 'Event created');
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
@@ -68,7 +80,7 @@ export default function Calendar() {
 
   return (
     <div className="screen">
-      <AppHeader back="/home" title="Our Calendar" right={<button className="icon-btn" aria-label="Add event" onClick={() => setForm(blank(sel))}><CalendarHeart size={22} /></button>} />
+      <AppHeader back="/home" title="Calendar" right={<button className="icon-btn" aria-label="Add event" onClick={() => setForm(blank(sel))}><CalendarHeart size={22} /></button>} />
       <div className="scroll">
         <div className="cal-head">
           <button className="icon-btn" aria-label="Previous month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() - 1, 1))}><ChevronLeft size={20} /></button>
@@ -98,8 +110,8 @@ export default function Calendar() {
           {err && <p className="err" style={{ marginBottom: 8 }}>{err}</p>}
           <TextField placeholder="Event title" value={form.title} onChange={set('title')} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div className="field"><label className="input"><input type="date" value={form.date} onChange={set('date')} /></label></div>
-            <div className="field"><label className="input"><input type="time" value={form.time} onChange={set('time')} /></label></div>
+            <div className="field"><label className="input"><input type="date" aria-label="Date" min={iso(new Date())} value={form.date} onChange={set('date')} /></label></div>
+            <div className="field"><label className="input"><input type="time" aria-label="Time" min={form.date === iso(new Date()) ? hhmm(new Date()) : undefined} value={form.time} onChange={set('time')} /></label></div>
           </div>
           <div className="chip-row" style={{ marginBottom: 12 }}>{Object.keys(KINDS).map((k) => <button key={k} type="button" className={`chip ${form.kind === k ? 'active' : ''}`} onClick={() => setForm({ ...form, kind: k })}>{{ love: '❤️ Special', cake: '🎂 Birthday', trip: '✈️ Trip' }[k]}</button>)}</div>
           <div className="field"><label className="input"><Bell size={18} /><select value={form.reminder} onChange={set('reminder')} style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 14 }}>{REMINDERS.map((r) => <option key={r}>{r}</option>)}</select></label></div>

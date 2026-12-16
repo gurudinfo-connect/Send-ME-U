@@ -6,10 +6,11 @@ import { useLang } from './i18n';
 import { Toast, BottomNav, PageTransition } from './components/ui';
 import Splash from './screens/Splash';
 import Onboarding from './screens/Onboarding';
-import { Login, SignUp, ForgotPassword, ResetPassword } from './screens/Auth';
+import { Login, SignUp, ForgotPassword, ResetPassword, LoginHelp } from './screens/Auth';
 import { TermsPage, PrivacyPolicyPage } from './screens/Legal';
 import Home from './screens/Home';
-import { Chat, NewChat, Notifications } from './screens/Chat';
+import { Chat, Notifications } from './screens/Chat';
+import { NewChat, NewGroup } from './screens/NewChat';
 import ContactInfo from './screens/ContactInfo';
 import Streaks from './screens/Streaks';
 import Discover from './screens/Discover';
@@ -27,6 +28,7 @@ import Calendar from './screens/Calendar';
 import LiveLocation from './screens/LiveLocation';
 import CoupleSync from './couple/CoupleSync';
 import EventSync from './callEvents/EventSync';
+import { AutoBackup } from './profile/ChatBackup';
 import NotificationHub from './components/NotificationHub';
 import CallOverlay from './calls/CallOverlay';
 import { EventsList, EventForm, AddGuests, EventDetails, JoinLink } from './screens/CallEvents';
@@ -41,7 +43,7 @@ function Protected() {
   const { user, ready } = useAuth();
   const loc = useLocation();
   if (!ready) return null;
-  return user ? <><CoupleSync /><EventSync /><NotificationHub /><CallOverlay /><Outlet /></> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  return user ? <><CoupleSync /><EventSync /><AutoBackup /><NotificationHub /><CallOverlay /><Outlet /></> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 }
 
 // Screens that show the bottom navigation
@@ -79,6 +81,7 @@ export default function App() {
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/signup" element={<SignUp />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/login-help" element={<LoginHelp />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           </Route>
 
@@ -123,6 +126,7 @@ export default function App() {
             <Route path="/discover" element={<Discover />} />
             <Route path="/memories" element={<Memories />} />
             <Route path="/chats/new" element={<NewChat />} />
+            <Route path="/groups/new" element={<NewGroup />} />
             <Route path="/chats/:id" element={<Chat />} />
             <Route path="/streaks" element={<Streaks />} />
             <Route path="/chats/:id/info" element={<ContactInfo />} />

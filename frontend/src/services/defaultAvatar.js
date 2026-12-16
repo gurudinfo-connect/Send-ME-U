@@ -35,6 +35,14 @@ export function defaultAvatar(name) {
   return uri;
 }
 
+// Default picture for a group without one: the brand gradient with a people glyph
+const gcache = new Map();
+export function groupAvatar(name) {
+  const key = String(name || '').trim(); if (gcache.has(key)) return gcache.get(key);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320" data-smu-default="1"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a78ff"/><stop offset=".6" stop-color="#2417a8"/><stop offset="1" stop-color="#3a1478"/></linearGradient></defs><rect width="320" height="320" fill="url(#g)"/><g fill="#fff"><circle cx="160" cy="124" r="40"/><path d="M84 238c0-42 34-68 76-68s76 26 76 68z"/><circle cx="238" cy="140" r="26" opacity=".7"/><circle cx="82" cy="140" r="26" opacity=".7"/></g></svg>`;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; gcache.set(key, uri); return uri;
+}
+
 export const isDefaultAvatar = (src) => typeof src === 'string' && src.startsWith('data:image/svg+xml') && src.includes('smu-default');
 
 // Walks an API response and gives every person / chat that has a name but no picture the default avatar.
@@ -43,7 +51,8 @@ export function withDefaultAvatars(value, depth = 0) {
   if (Array.isArray(value)) { for (const v of value) withDefaultAvatars(v, depth + 1); return value; }
   if ('avatar' in value && !value.avatar) {
     const nm = value.fullName || value.name;
-    if (typeof nm === 'string' && nm.trim()) value.avatar = defaultAvatar(nm);
+    if (value.type === 'group' && typeof nm === 'string' && nm.trim()) value.avatar = groupAvatar(nm);
+    else if (typeof nm === 'string' && nm.trim()) value.avatar = defaultAvatar(nm);
   }
   for (const k of Object.keys(value)) { const v = value[k]; if (v && typeof v === 'object' && k !== 'avatar') withDefaultAvatars(v, depth + 1); }
   return value;

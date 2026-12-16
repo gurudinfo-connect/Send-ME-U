@@ -4,6 +4,8 @@ import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play
 import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
 import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
+import { accuratePosition, LOCATION_HELP } from '../services/position';
+import { usable } from '../couple/fix';
 import { getSocket, emitTyping, joinRoom, leaveRoom } from '../services/socket';
 import { useUI, useAuth, useMenu, useChatPrefs, isMuted } from '../store';
 import { Capacitor } from '@capacitor/core';
@@ -66,7 +68,7 @@ function StoryRef({ m }) {
   );
 }
 
-function Bubble({ m, avatar, starred, mark, onLongPress, onOpen }) {
+function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble }) {
   const mine = m.from === 'me';
   const timer = useRef();
   const down = () => { timer.current = setTimeout(() => onLongPress(m), 450); };
@@ -79,7 +81,7 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen }) {
   return (
     <div className={`mrow ${mine ? 'me' : ''} ${mark ? `mk-${mark}` : ''}`} data-mid={m.id} style={m.reaction ? { marginBottom: 10 } : undefined}>
       {!mine && <img className="mav" src={avatar} alt="" />}
-      <div className={cls} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => { e.preventDefault(); onLongPress(m); }}>
+      <div className={cls} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => { e.preventDefault(); onLongPress(m); }} onDoubleClick={() => onDouble?.(m)}>
         {m.type === 'text' && <span>{m.text}</span>}
         {m.type === 'story' && <StoryRef m={m} />}
         {m.type === 'voice' && <VoiceNote m={m} mine={mine} />}
@@ -143,6 +145,10 @@ export function Chat() {
   const closeMenu = useCallback(() => { setDd(false); setSub('main'); }, []);
   const starred = useMenu((s) => s.starred);
   const toggleStar = useMenu((s) => s.toggleStar);
+  const [starOnly, setStarOnly] = useState(false); // chat list shows only this chat's starred messages
+  const [busyStar, setBusyStar] = useState(false);
+  const enterSend = useUI((s) => s.settings.enterSend) !== false; // "Enter is send" (Settings → Chats)
+  const defaultReaction = useUI((s) => s.settings.defaultReaction) || '❤️';
   const listRef = useRef(null);
   const fileRef = useRef(null);
   const fileKind = useRef('image');
@@ -239,11 +245,14 @@ export function Chat() {
       try { const m = await api.sendMedia(id, f, type); addMsg(m); stick.current = true; } catch (er) { notify(errMsg(er)); }
     }
   };
-  const sendLocation = () => {
+  const sendLocation = async () => {
     setMenu(false);
-    navigator.geolocation?.getCurrentPosition(async (p) => {
-      try { const m = await api.sendMessage(id, { type: 'text', text: `📍 https://maps.google.com/?q=${p.coords.latitude},${p.coords.longitude}` }); addMsg(m); stick.current = true; } catch (er) { notify(errMsg(er)); }
-    }, () => notify('Location unavailable'));
+    notify('Getting your location…');
+    try {
+      const fix = await accuratePosition();
+      if (!usable(fix)) return notify(LOCATION_HELP.inaccurate);
+      const m = await api.sendMessage(id, { type: 'text', text: `📍 https://maps.google.com/?q=${fix.latitude},${fix.longitude}` }); addMsg(m); stick.current = true;
+    } catch (er) { notify(LOCATION_HELP[er.kind] || errMsg(er)); }
   };
   const sendContact = async (name, phone) => {
     setMenu(false);
@@ -284,11 +293,11 @@ export function Chat() {
     mr.stop();
   };
 
-  const doReact = async (emo) => {
-    const m = react; setReact(null);
+  const reactTo = async (m, emo) => {
     setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, reaction: emo } : x)));
     try { await api.react(id, m.id, emo); } catch (e) { notify(errMsg(e)); }
   };
+  const doReact = (emo) => { const m = react; setReact(null); reactTo(m, emo); };
 
   const c = convo.data;
   const direct = c && c.type !== 'group' && c.type !== 'couple';
@@ -327,6 +336,7 @@ export function Chat() {
 
   const mainItems = [
     { key: 'media', label: 'Media, links, and docs', onSelect: () => { setMtab('media'); setSheet('media'); } },
+    { key: 'starred', label: chatStars.length ? `Starred (${chatStars.length})` : 'Starred', onSelect: () => setSheet('starred') },
     ...(direct ? [saved
       ? { key: 'contact', label: 'View contact', onSelect: () => nav(`/chats/${id}/info`) }
       : { key: 'contact', label: 'Add to contacts', onSelect: openContact }] : []),
@@ -341,11 +351,33 @@ export function Chat() {
     { key: 'more', label: 'More', keepOpen: true, arrow: true, onSelect: () => setSub('more') },
   ];
   const moreItems = [
+    { key: 'starmsgs', label: 'Starred messages', onSelect: () => { setStarOnly(true); setSearching(false); } },
+    { key: 'delstar', label: 'Delete starred', onSelect: () => (chatStars.length ? setSheet('delstar') : notify('No starred messages')) },
     { key: 'clear', label: 'Clear chat', onSelect: () => setSheet('clear') },
     { key: 'export', label: 'Export chat', onSelect: exportChat },
     { key: 'shortcut', label: 'Add shortcut', onSelect: addShortcut },
     { key: 'settings', label: 'Chat settings', onSelect: () => nav('/you/chats') },
   ];
+  const chatStars = starred.filter((x) => x.convoId === id);
+  const starIds = new Set(chatStars.map((x) => x.id));
+  // starred messages that are not on screen yet (older pages) are rebuilt from what was saved when they were starred
+  const starMsgs = [...msgs.filter((m) => starIds.has(m.id)), ...chatStars.filter((x) => !msgs.some((m) => m.id === x.id)).map((x) => ({ id: x.id, from: x.from, type: x.type, text: x.text, src: x.src, at: x.at || x.starredAt }))]
+    .sort((a, b) => new Date(a.at) - new Date(b.at));
+  const shownMsgs = starOnly ? starMsgs : msgs;
+  const starLabel = (m) => (m.type === 'text' ? m.text : m.type === 'image' ? '📷 Photo' : m.type === 'video' ? '🎥 Video' : '🎤 Voice message');
+  const unstarOne = (m) => { toggleStar({ id: m.id, convoId: id }); notify('Removed from starred'); };
+  const deleteStarred = async () => {
+    const ids = chatStars.map((x) => x.id);
+    if (!ids.length) { setSheet(null); return notify('No starred messages'); }
+    setBusyStar(true);
+    let failed = 0;
+    for (const mid of ids) { try { await api.deleteMessage(mid, 'me'); } catch (e) { failed += 1; } }
+    useMenu.setState((st) => ({ starred: st.starred.filter((x) => x.convoId !== id) }));
+    setMsgs((cur) => cur.filter((m) => !ids.includes(m.id)));
+    setBusyStar(false); setSheet(null); setStarOnly(false);
+    notify(failed ? `${ids.length - failed} starred deleted, ${failed} failed` : `${ids.length} starred ${ids.length === 1 ? 'message' : 'messages'} deleted`);
+    window.dispatchEvent(new Event('smu:chats-changed'));
+  };
   const mediaMsgs = msgs.filter((m) => (m.type === 'image' || m.type === 'video') && m.src);
   const linkMsgs = msgs.filter((m) => m.type === 'text' && (m.text.match(URL_RE) || []).length);
   return (
@@ -385,14 +417,21 @@ export function Chat() {
         </div>
       )}
 
+      {starOnly && (
+        <div className="star-banner" role="status">
+          <Star size={16} fill="currentColor" /><span>Starred messages · {starMsgs.length}</span>
+          <button type="button" onClick={() => setStarOnly(false)}>Show all</button>
+        </div>
+      )}
       <div className="msgs" ref={listRef} onScroll={onScroll}>
         {loading && msgs.length === 0 && <ListSkeleton n={3} />}
         {error && <ErrorState message={error} onRetry={() => load(1)} />}
         {hasMore && <button className="btn-ghost" onClick={() => load(page + 1)}>Load earlier messages</button>}
-        {!loading && !error && msgs.length === 0 && <Empty title="No messages yet" text="Say hello 👋" />}
+        {!loading && !error && starOnly && starMsgs.length === 0 && <Empty icon={Star} title="No starred messages" text="Tap and hold a message, then choose Star message." />}
+        {!loading && !error && !starOnly && msgs.length === 0 && <Empty title="No messages yet" text="Say hello 👋" />}
         {needle && matches.length === 0 && <span className="day-chip">No messages found</span>}
-        {msgs.length > 0 && <span className="day-chip">Today</span>}
-        {msgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} />)}
+        {shownMsgs.length > 0 && <span className="day-chip">{starOnly ? 'Starred' : 'Today'}</span>}
+        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} />)}
         {typing && <div className="mrow"><img className="mav" src={c?.avatar} alt="" /><div className="typing" aria-label="Typing" style={{ alignSelf: 'auto' }}><i /><i /><i /></div></div>}
       </div>
 
@@ -413,7 +452,7 @@ export function Chat() {
         <div className={`composer cv ${emoji ? 'with-panel' : ''}`}>
           <div className="cv-pill">
             <button type="button" aria-label={emoji ? 'Show keyboard' : 'Emoji'} onClick={toggleEmoji}>{emoji ? <Keyboard size={30} strokeWidth={1.8} /> : <Smile size={30} strokeWidth={1.8} />}</button>
-            <input ref={inputRef} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
+            <input ref={inputRef} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enterSend && send()} />
             {!text.trim() && <button type="button" aria-label="Attach" onClick={() => { setMenu(!menu); setEmoji(false); }}><Paperclip size={28} strokeWidth={1.8} /></button>}
             {text.trim() ? <button type="button" className="cv-mic" aria-label="Send" onClick={send}><Send size={24} /></button> : <button type="button" className="cv-mic" aria-label="Record voice message" onClick={startRec}><Mic size={28} /></button>}
           </div>
@@ -473,6 +512,26 @@ export function Chat() {
           {mtab === 'docs' && <Empty title="No documents" text="Documents shared in this chat will appear here." />}
         </div>
       </Modal>
+      <Modal open={sheet === 'starred'} onClose={() => setSheet(null)} title="Starred messages">
+        {chatStars.length === 0
+          ? <Empty icon={Star} title="No starred messages" text="Tap and hold a message in this chat, then choose Star message." />
+          : <div className="star-list">
+            {starMsgs.map((m) => (
+              <div key={m.id} className="star-item">
+                <span className="star-txt"><b>{m.from === 'me' ? 'You' : c?.name || 'Them'}</b><span>{starLabel(m)}</span><small>{fmtTime(m.at)}</small></span>
+                <button type="button" className="icon-btn" aria-label="Remove star" onClick={() => unstarOne(m)}><Star size={20} fill="currentColor" /></button>
+              </div>
+            ))}
+            <Button variant="outline" style={{ marginTop: 12 }} onClick={() => { setSheet(null); setStarOnly(true); }}>Show only starred in chat</Button>
+          </div>}
+      </Modal>
+      <Modal open={sheet === 'delstar'} onClose={() => setSheet(null)} title="Delete starred messages?">
+        <p className="muted" style={{ marginBottom: 16 }}>Only the {chatStars.length} starred {chatStars.length === 1 ? 'message' : 'messages'} in this chat are deleted for you. Other messages stay, and the other person keeps their copy.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <Button variant="outline" onClick={() => setSheet(null)}>Cancel</Button>
+          <Button variant="danger" loading={busyStar} onClick={deleteStarred}>Delete</Button>
+        </div>
+      </Modal>
       <Modal open={sheet === 'clear'} onClose={() => setSheet(null)} title="Clear this chat?">
         <p className="muted" style={{ marginBottom: 16 }}>Messages are removed from this device only.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -486,83 +545,6 @@ export function Chat() {
           {preview.type === 'video' && preview.src?.startsWith('blob:') ? <video className="media" src={preview.src} controls autoPlay style={{ objectFit: 'contain' }} /> : <img className="media" src={preview.src} alt="" style={{ objectFit: 'contain' }} />}
         </div>
       )}
-    </div>
-  );
-}
-
-export function NewChat() {
-  const nav = useNavigate();
-  const notify = useUI((s) => s.notify);
-  const [q, setQ] = useState('');
-  const [sp] = useSearchParams();
-  const [group, setGroup] = useState(sp.get('group') === '1');
-  const [sel, setSel] = useState([]);
-  const [gname, setGname] = useState('');
-  const people = useAsync(() => api.people({}), []);
-  const me = useAuth((s) => s.user);
-  const [found, setFound] = useState(null); // people from my phone book who already use the app
-  const [syncing, setSyncing] = useState(false);
-  const syncContacts = async () => {
-    setSyncing(true);
-    try {
-      const book = await readPhoneContacts();
-      if (!book.length) { notify('No contacts found on this phone'); setFound([]); return; }
-      const cc = /^\+\d{1,4}/.exec(String(me?.phone || ''))?.[0]; // the person's own country code, for numbers saved without one
-      const matches = await api.matchContacts(book, cc);
-      setFound(matches); markContactsSynced();
-      notify(matches.length ? `${matches.length} of your contacts are on Send ME/U` : 'None of your contacts have joined yet');
-    } catch (e) { if (e?.name !== 'AbortError') notify(errMsg(e)); }
-    finally { setSyncing(false); }
-  };
-  useEffect(() => { // already allowed once: keep the list fresh automatically
-    if (!contactsSupported() || !Capacitor.isNativePlatform()) return;
-    contactsWereSynced().then((was) => { if (was) syncContacts(); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const needle = q.toLowerCase();
-  const list = (people.data || []).filter((p) => p.name.toLowerCase().includes(needle));
-  const foundList = (found || []).filter((p) => `${p.contactName || ''} ${p.name}`.toLowerCase().includes(needle));
-  const toggle = (p) => setSel((s) => (s.find((x) => x.id === p.id) ? s.filter((x) => x.id !== p.id) : [...s, p]));
-  const open = async (p) => {
-    if (group) return toggle(p);
-    try { const c = await api.createConversation({ userId: p.id }); clearAsyncCache(); nav(`/chats/${c.id}`, { replace: true }); } catch (e) { notify(errMsg(e)); }
-  };
-  const makeGroup = async () => {
-    if (!gname.trim() || sel.length < 2) return notify('Add a name and at least 2 people');
-    try { const c = await api.createConversation({ group: true, name: gname.trim(), userIds: sel.map((s) => s.id) }); clearAsyncCache(); nav(`/chats/${c.id}`, { replace: true }); } catch (e) { notify(errMsg(e)); }
-  };
-  return (
-    <div className="screen">
-      <AppHeader back title={group ? 'New group' : 'New chat'} right={<button className="icon-btn" aria-label="Toggle group" onClick={() => { setGroup(!group); setSel([]); }}><Users size={22} color={group ? 'var(--blue)' : undefined} /></button>} />
-      <div style={{ padding: '0 16px' }}>
-        {group && <TextField placeholder="Group name" value={gname} onChange={(e) => setGname(e.target.value)} />}
-        <label className="input" style={{ borderRadius: 999, height: 44, marginBottom: 10 }}><Search size={16} /><input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      </div>
-      <div className="scroll">
-        {contactsSupported() && (
-          <div style={{ padding: '0 16px 8px' }}>
-            <Button variant="outline" disabled={syncing} onClick={syncContacts}>{syncing ? 'Syncing contacts…' : found ? 'Sync contacts again' : 'Sync phone contacts'}</Button>
-            {found === null && !syncing && <p className="muted" style={{ fontSize: 12, margin: '6px 2px 0' }}>Find friends from your phone book who already use Send ME/U. Contacts are only used to find matches and are not stored.</p>}
-          </div>
-        )}
-        {foundList.length > 0 && <div className="muted" style={{ padding: '6px 16px', fontSize: 13, fontWeight: 600 }}>Contacts on Send ME/U</div>}
-        {foundList.map((p) => (
-          <button key={`c-${p.id}`} className="convo" onClick={() => open(p)}>
-            <Avatar src={p.avatar} size={46} /><span className="meta"><span className="name">{p.contactName || p.name}</span><span className="last" style={{ display: 'block' }}>{p.contactName && p.contactName !== p.name ? `~ ${p.name}` : p.handle}</span></span>
-            {group && <span className={`chip ${sel.find((x) => x.id === p.id) ? 'active' : ''}`}>{sel.find((x) => x.id === p.id) ? 'Added' : 'Add'}</span>}
-          </button>
-        ))}
-        {found && foundList.length === 0 && !q && <p className="muted" style={{ padding: '4px 16px' }}>None of your contacts have joined yet.</p>}
-        {list.length > 0 && foundList.length > 0 && <div className="muted" style={{ padding: '10px 16px 6px', fontSize: 13, fontWeight: 600 }}>Other people</div>}
-        {people.loading && <ListSkeleton />}
-        {list.map((p) => (
-          <button key={p.id} className="convo" onClick={() => open(p)}>
-            <Avatar src={p.avatar} size={46} /><span className="meta"><span className="name">{p.name}</span><span className="last" style={{ display: 'block' }}>{p.distance}</span></span>
-            {group && <span className={`chip ${sel.find((x) => x.id === p.id) ? 'active' : ''}`}>{sel.find((x) => x.id === p.id) ? 'Added' : 'Add'}</span>}
-          </button>
-        ))}
-      </div>
-      {group && <div style={{ padding: '10px 16px calc(14px + var(--safe-bottom))' }}><Button onClick={makeGroup}>Create group ({sel.length})</Button></div>}
     </div>
   );
 }

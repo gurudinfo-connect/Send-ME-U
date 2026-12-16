@@ -13,7 +13,7 @@
 import {
   IndianRupee, Gem, KeyRound, Lock, BookUser, MessageSquareText, Palette, Megaphone, Bell, Database,
   ShieldCheck, Accessibility, Globe, CircleHelp, UserPlus, RefreshCw, Heart, Image, Flame, Compass,
-  CircleDot, Smartphone, Star, Sparkles,
+  CircleDot, Smartphone, Star, Sparkles, Smile, CloudUpload, Cloud, SmartphoneNfc, History, LockKeyhole,
 } from 'lucide-react';
 
 export const LANGUAGES = [
@@ -34,14 +34,22 @@ const TONES = [{ v: 'default', label: 'Default' }, { v: 'chime', label: 'Chime' 
 const VIBES = [{ v: 'off', label: 'Off' }, { v: 'default', label: 'Default' }, { v: 'short', label: 'Short' }, { v: 'long', label: 'Long' }];
 const MEDIA = [{ v: 'photos', label: 'Photos' }, { v: 'audio', label: 'Audio' }, { v: 'videos', label: 'Videos' }, { v: 'docs', label: 'Documents' }];
 
+// Help articles shown in the Help Center AND on the public "Trouble signing in?" page (login screens), so people locked out can still read them.
+export const HELP_ARTICLES = [
+  ['About visibility options', 'You decide who sees what. Open You → Privacy to set who can see your Last seen and online, Profile photo and About: Everyone, My followers, My contacts or Nobody. For each story choose Everyone, Followers, Selected people or Couple only, and hide your stories from specific people in Story privacy. "Media visibility" in Chats only controls whether downloaded media shows in your phone gallery. Changes apply right away and only affect what others see from now on.'],
+  ["Can't log in after forgetting credentials", 'You can sign in with your email, phone number or username. If you forgot your password, tap "Forgot password?" on the login screen, enter your email, phone or username and use the 6-digit code to set a new one. If you forgot which email you used, try your username or phone number, or any address you may have signed up with. A password reset signs you out on all devices. After 5 wrong attempts an account is locked for a short while, so wait a few minutes and try again.'],
+  ['Reset code is not coming to my email', 'Codes usually arrive within a minute. Check Spam, Junk and Promotions, and make sure the address is the one on your account. Tap "Resend code" after 30 seconds (a new code replaces the old one, so use the latest). Codes last 10 minutes and allow 5 tries. You can also request it with your username and it will go to the email on that account. If it still does not arrive, try again later or contact support from the Help & Feedback page.'],
+];
+
 export const FAQS = [
-  ['How do I link my partner?', 'Open Private Space → Couple Space → Invitations & linking and send an invite.'],
+  ['How do I link my partner?', 'Open Private Space → Our Space → Invitations & linking and send an invite.'],
   ['Are my chats private?', 'Messages travel over HTTPS/WSS to your server. Turn on two-step verification in Account for extra safety.'],
   ['How do I delete a memory?', 'Open it in Memories and tap Delete, or long-press to select several.'],
   ['How do streaks work?', 'Send a snap every day to keep a streak alive. Miss a day and the streak resets.'],
   ['How do I hide a chat?', 'Lock it from the chat menu. Locked chats live in Private Space behind your PIN.'],
   ['How do I change my number?', 'Account → Change number. Your chats and contacts stay as they are.'],
   ['How do I block someone?', 'Open their chat → menu → Block. Manage the list in Privacy → Blocked contacts.'],
+  ...HELP_ARTICLES,
 ];
 
 export const PAGES = {
@@ -89,22 +97,51 @@ export const PAGES = {
   chats: {
     title: 'Chats',
     sections: [
-      { h: 'Display', items: [
-        { t: 'link', label: 'Theme', desc: ({ themeLabel }) => themeLabel, to: '/you/appearance' },
-      ] },
       { h: 'Chat settings', items: [
         { t: 'toggle', k: 'enterSend', label: 'Enter is send', desc: 'Enter key will send your message', def: true },
         { t: 'toggle', k: 'mediaVis', label: 'Media visibility', desc: "Show newly downloaded media in your device's gallery", def: true },
-        { t: 'toggle', k: 'keepArchived', label: 'Keep chats archived', desc: 'Archived chats will stay archived when you receive a new message', def: true },
+        { t: 'choice', k: 'chatFont', label: 'Font size', def: 'medium', options: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
+        { t: 'choice', k: 'defaultReaction', icon: Smile, label: 'Default reactions', def: '❤️', desc: 'Double-tap a message to react with this emoji', options: ['❤️', '😂', '😮', '😢', '👍', '🔥', '🙏', '🎉'].map((e) => ({ v: e, label: e })) },
+        { t: 'toggle', k: 'voiceTranscripts', label: 'Voice message transcripts', desc: 'Read new voice messages', def: false },
+        { t: 'toggle', k: 'stickerSuggest', label: 'Sticker suggestions', desc: 'See suggested stickers as you type a message', def: true },
+        { t: 'toggle', k: 'recentMedia', label: 'Recent media suggestions', desc: 'Show recently captured photos in chats for quicker sharing', def: true },
       ] },
-      { h: 'Chat history', items: [
-        { t: 'toggle', k: 'autoBackup', label: 'Chat backup', desc: 'Back up your chats to your server when you are online', def: false },
-        { t: 'choice', k: 'backupFreq', label: 'Back up frequency', def: 'weekly', options: [{ v: 'daily', label: 'Daily' }, { v: 'weekly', label: 'Weekly' }, { v: 'monthly', label: 'Monthly' }] },
-        { t: 'action', id: 'exportChats', label: 'Export chat list', desc: 'Download your chats as a file' },
-        { t: 'action', id: 'clearStars', label: 'Clear starred messages', desc: 'Remove the star from every message', danger: true },
+      { h: 'Archived chats', items: [
+        { t: 'toggle', k: 'keepArchived', label: 'Keep chats archived', desc: 'Archived chats will remain archived when you receive a new message', def: true },
+      ] },
+      { items: [
+        { t: 'link', icon: CloudUpload, label: 'Chat backup', to: '/you/chat-backup' },
+        { t: 'link', icon: Cloud, label: 'Cloud storage', to: '/you/cloud-storage' },
+        { t: 'link', icon: SmartphoneNfc, label: 'Transfer chats', to: '/you/transfer-chats' },
+        { t: 'link', icon: History, label: 'Chat history', to: '/you/chat-history' },
+        { t: 'link', icon: LockKeyhole, label: 'Private Processing', to: '/you/private-processing' },
       ] },
     ],
   },
+  'chat-history': {
+    title: 'Chat history',
+    sections: [
+      { items: [
+        { t: 'action', id: 'archiveAll', label: 'Archive all chats', desc: 'Move every chat out of your chat list. They stay in Archived.' },
+        { t: 'action', id: 'exportChats', label: 'Export chat list', desc: 'Download your chats as a file' },
+        { t: 'action', id: 'clearStars', label: 'Clear starred messages', desc: 'Remove the star from every message', danger: true },
+        { t: 'action', id: 'clearAll', label: 'Clear all chats', desc: 'Remove every message from your chats on your account. The other people keep their copies.', danger: true },
+        { t: 'action', id: 'deleteAll', label: 'Delete all chats', desc: 'Delete every chat from your list and leave all groups. The other people keep their copies.', danger: true },
+      ] },
+    ],
+  },
+  'private-processing': {
+    title: 'Private Processing',
+    sections: [
+      { items: [
+        { t: 'toggle', k: 'privateProcessing', label: 'Allow private processing', desc: 'Let Send ME/U use smart features on your messages without anyone, including us, being able to read them', def: false },
+        { t: 'note', text: 'Smart features such as summaries and suggestions only work on messages you choose, and your messages are not used to train anything. You can turn this off at any time.' },
+      ] },
+    ],
+  },
+  'chat-backup': { title: 'Chat backup', custom: 'chatBackup' },
+  'cloud-storage': { title: 'Cloud storage', custom: 'cloudStorage' },
+  'transfer-chats': { title: 'Transfer chats', custom: 'transferChats' },
   notifications: {
     title: 'Notifications',
     sections: [

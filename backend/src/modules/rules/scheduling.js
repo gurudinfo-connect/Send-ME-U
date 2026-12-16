@@ -18,6 +18,10 @@ export function validateRange(start, end, { maxHours = 12, now = null } = {}) {
   return { ok: true };
 }
 
+// True when `start` is earlier than the current minute (picking "now" is still allowed).
+export const startsInPast = (start, now = Date.now()) => ms(start) < Math.floor(now / MIN) * MIN;
+export const PAST_MESSAGE = 'Pick the current time or a later one';
+
 export const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 
 export function mergeRanges(list) {

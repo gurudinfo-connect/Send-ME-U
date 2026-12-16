@@ -9,6 +9,8 @@ import { useDemoPartnerSim } from '../services/coupleService';
 import { useAuth, useUI } from '../store';
 import { DURATION_LABELS, freshness, haversineKm, fmtDistance, ageLabel, timeLeftLabel, sessionActive } from '../couple/location';
 import { ms } from '../couple/scheduling';
+import { usable } from '../couple/fix';
+import { accuratePosition, ensurePermission, permissionState, LOCATION_HELP } from '../services/position';
 
 // Also used as the Location page (/private/locations) with its own title, back target, header button and a taller map.
 export default function LiveLocation({ title = null, back = true, fallback = '/private/couple', headerRight = null, mapHeight = 300, extraMarkers = [], onExtraMarker = null, children = null }) {
@@ -28,6 +30,8 @@ export default function LiveLocation({ title = null, back = true, fallback = '/p
   const [perm, setPerm] = useState('prompt');          // granted | denied | prompt | unsupported
   const [problem, setProblem] = useState('');          // permission / GPS problem shown inline
   const [pickId, setPickId] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const [focus, setFocus] = useState(null);
   const [here, setHere] = useState(null);           // my position on THIS device only, never sent anywhere
 
   const refresh = useCallback(async () => {
@@ -39,12 +43,18 @@ export default function LiveLocation({ title = null, back = true, fallback = '/p
   useEffect(() => useDemoPartnerSim(USE_MOCK), []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
 
+  // Recheck when the person comes back from the phone's Settings screen.
   useEffect(() => {
-    if (!navigator.permissions?.query) { setPerm(navigator.geolocation ? 'prompt' : 'unsupported'); return undefined; }
-    let status;
-    navigator.permissions.query({ name: 'geolocation' }).then((p) => { status = p; setPerm(p.state); p.onchange = () => setPerm(p.state); }).catch(() => setPerm('prompt'));
-    return () => { if (status) status.onchange = null; };
+    const check = () => permissionState().then(setPerm);
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
   }, []);
+  const allow = async () => {
+    setProblem('');
+    try { await ensurePermission(); await locateMe(); } catch (e) { setProblem(e.kind || 'unavailable'); }
+    setPerm(await permissionState());
+  };
 
   const t = now + skew;                               // server-aligned clock
   const mySession = st?.session && sessionActive(st.session, t, st.me?.updated_at) ? st.session : null;
@@ -64,30 +74,26 @@ export default function LiveLocation({ title = null, back = true, fallback = '/p
   }, [meLoc, partnerLoc, here, myFresh, user?.avatar, partner?.avatar, first, extraMarkers]);
 
   const begin = async (duration) => {
-    setProblem('');
-    if (!navigator.geolocation) { setPicker(false); return setProblem('unsupported'); }
-    setStarting(true);
-    // Ask for permission and get a first fix BEFORE a session exists, so nothing is shared if the person says no.
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      try {
-        await api.startLocation({ duration });
-        await api.pushLocation({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy });
-        setPicker(false); await refresh(); notify(`Sharing with ${first}`);
-      } catch (e) { setProblem(errMsg(e)); } finally { setStarting(false); }
-    }, (err) => {
-      setStarting(false); setPicker(false);
-      setProblem(err.code === 1 ? 'denied' : err.code === 3 ? 'timeout' : 'unavailable');
-      if (err.code === 1) setPerm('denied');
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    setProblem(''); setStarting(true);
+    try {
+      // Permission and an accurate fix come BEFORE a session exists, so nothing wrong or unwanted is shared.
+      const fix = await accuratePosition();
+      if (!usable(fix)) { setHere(fix); setProblem('inaccurate'); return; }
+      await api.startLocation({ duration });
+      await api.pushLocation(fix);
+      await refresh(); notify(`Sharing with ${first}`);
+    } catch (e) { setProblem(e.kind || errMsg(e)); }
+    finally { setStarting(false); setPicker(false); setPerm(await permissionState()); }
   };
-  // Shows where I am on the map without sharing it. Only runs when the person taps the button, so the browser asks for permission then.
-  const locateMe = () => {
-    setProblem('');
-    if (!navigator.geolocation) return setProblem('unsupported');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setHere({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      (err) => { setProblem(err.code === 1 ? 'denied' : err.code === 3 ? 'timeout' : 'unavailable'); if (err.code === 1) setPerm('denied'); },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  // Shows where I am on the map without sharing it.
+  const locateMe = async () => {
+    setProblem(''); setLocating(true);
+    try {
+      const fix = await accuratePosition();
+      setHere(fix); setFocus({ lat: fix.latitude, lng: fix.longitude, at: Date.now() });
+      if (!usable(fix)) setProblem('inaccurate');
+    } catch (e) { setProblem(e.kind || 'unavailable'); }
+    finally { setLocating(false); setPerm(await permissionState()); }
   };
   const stop = async () => { try { await api.stopLocation(); await refresh(); notify('Stopped sharing. Your location was removed.'); } catch (e) { notify(errMsg(e)); } };
   const ask = async () => { try { await api.requestLocation(); notify(`Asked ${first} to share`); } catch (e) { notify(errMsg(e)); } };
@@ -105,13 +111,20 @@ export default function LiveLocation({ title = null, back = true, fallback = '/p
 
         {couple.data && (!partner || st) && (
           <div className="ll-mapbox">
-            <SlippyMap markers={markers} selectedId={pickId} onMarker={(id) => (String(id).startsWith('place:') ? onExtraMarker?.(id) : id !== 'here' && setPickId(id))} height={mapHeight} />
+            <SlippyMap focus={focus} markers={markers} selectedId={pickId} onMarker={(id) => (String(id).startsWith('place:') ? onExtraMarker?.(id) : id !== 'here' && setPickId(id))} height={mapHeight} />
             {markers.length === 0 && <div className="ll-empty-map"><MapPin size={22} /><b>{partner ? 'No one is sharing right now' : 'Where are you?'}</b><small>{partner ? `Turn on sharing below, or ask ${first} to share.` : 'Tap "Show my location" to see yourself on the map.'}</small></div>}
             {sharing && <div className="ll-pill" role="status"><i className="ll-pulse" aria-hidden /> Sharing live · {timeLeftLabel(mySession.expires_at, t)}</div>}
           </div>
         )}
         {couple.data && (!partner || st) && !meLoc && (
-          <Button variant="outline" className="btn-sm ll-here" onClick={locateMe}><Navigation size={15} /> {here ? 'Update my location' : 'Show my location'}</Button>
+          <Button variant="outline" className="btn-sm ll-here" loading={locating} onClick={locateMe}><Navigation size={15} /> {here ? 'Update my location' : 'Show my location'}</Button>
+        )}
+        {here && here.accuracy != null && !meLoc && <p className="muted" style={{ fontSize: 12.5 }}>Accurate to about {Math.round(here.accuracy)} m</p>}
+        {['prompt', 'denied', 'approximate'].includes(perm) && !problem && (
+          <div className="ll-problem">
+            <ShieldAlert size={18} /><span>{perm === 'prompt' ? 'Send ME/U needs your permission to read your location. Choose "Precise" when your phone asks.' : LOCATION_HELP[perm]}</span>
+            <Button variant="outline" className="btn-sm" onClick={allow}>Allow location access</Button>
+          </div>
         )}
         {couple.data && !partner && problem && <Problem kind={problem} onRetry={locateMe} />}
 
@@ -134,7 +147,6 @@ export default function LiveLocation({ title = null, back = true, fallback = '/p
               </div>
             )}
             {problem && <Problem kind={problem} onRetry={() => setPicker(true)} />}
-            {perm === 'denied' && !problem && !sharing && <p className="ll-warn"><ShieldAlert size={15} /> Location access is blocked for this site. Allow it in your browser or phone settings to share.</p>}
           </div>
 
           <div className="ll-card">
@@ -179,12 +191,7 @@ function partnerText(loc, sharing, t) {
 }
 
 function Problem({ kind, onRetry }) {
-  const msg = {
-    denied: 'Location access was denied, so nothing is being shared. Allow location for this site in your browser or phone settings, then try again.',
-    unsupported: 'This device or browser cannot share location.',
-    timeout: 'Your location took too long to load. Move somewhere with a better signal and try again.',
-    unavailable: 'Your location is not available right now. Check that location services are on.',
-  }[kind];
+  const msg = LOCATION_HELP[kind];
   return (
     <div className="ll-problem" role="alert">
       <ShieldAlert size={18} /><span>{msg || kind}</span>

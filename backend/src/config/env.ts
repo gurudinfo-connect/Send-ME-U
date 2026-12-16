@@ -27,6 +27,9 @@ const schema = z.object({
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   MAIL_FROM: z.string().default('Send ME/U <no-reply@sendmeu.app>'),
+  // HTTPS mail APIs (work on hosts that block SMTP ports, e.g. Render free). Set ONE of these; it is used before SMTP.
+  RESEND_API_KEY: z.string().optional().default(''),
+  BREVO_API_KEY: z.string().optional().default(''),
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   RUN_JOBS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   UPLOAD_DIR: z.string().default('./uploads'),
@@ -49,6 +52,8 @@ const schema = z.object({
   TURN_USERNAME: z.string().optional().default(''),
   TURN_CREDENTIAL: z.string().optional().default(''),
   SMS_WEBHOOK_URL: z.string().optional().default(''),
+  BACKUP_QUOTA_MB: z.coerce.number().int().min(1).default(200), // cloud space for each person's chat backup
+  BACKUP_MAX_MESSAGES: z.coerce.number().int().min(100).default(100000),
   ADMIN_EMAIL: z.string().default('admin@sendmeu.app'),
   ADMIN_PASSWORD: z.string().default('ChangeMe!12345'),
 });

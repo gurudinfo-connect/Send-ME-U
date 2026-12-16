@@ -7,11 +7,13 @@ import { useUI, usePrivate } from '../store';
 import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
 import { LockSettings } from './PrivateLock';
 import LiveLocation from './LiveLocation';
+import { accuratePosition, LOCATION_HELP } from '../services/position';
+import { usable } from '../couple/fix';
 
 const CARDS = [
   { to: '/private/locked', title: 'Locked Chats', text: 'Keep private conversations secure', Icon: MessagesSquare, tone: 'violet' },
   { to: '/calendar', title: 'Calendar', text: 'Plan and manage your events', Icon: CalendarDays, tone: 'sky' },
-  { to: '/private/couple', title: 'Couple Calendar', text: 'Share special moments with your partner', Icon: Heart, tone: 'rose' },
+  { to: '/private/couple', title: 'Our Space', text: 'Your journal, plans and memories', Icon: Heart, tone: 'rose' },
   { to: '/private/locations', title: 'Location', text: 'See where you are and share live location', Icon: MapPin, tone: 'teal' },
 ];
 
@@ -159,7 +161,14 @@ export function SavedLocations() {
     catch (err) { notify(errMsg(err)); }
   };
   const remove = async (pl) => { try { await api.deletePlace(pl.id); setGone(null); await load(); notify('Place removed'); } catch (e) { notify(errMsg(e)); } };
-  const here = () => navigator.geolocation?.getCurrentPosition((p) => setAddr(`${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`), () => notify('Location unavailable'));
+  const here = async () => {
+    notify('Getting your location…');
+    try {
+      const fix = await accuratePosition();
+      if (!usable(fix)) return notify(LOCATION_HELP.inaccurate);
+      setAddr(`${fix.latitude.toFixed(5)}, ${fix.longitude.toFixed(5)}`);
+    } catch (e) { notify(LOCATION_HELP[e.kind] || 'Location unavailable'); }
+  };
   const markers = useMemo(() => list.filter((l) => l.latitude != null && l.longitude != null).map((l) => ({ id: `place:${l.id}`, lat: l.latitude, lng: l.longitude, name: l.name, pin: true, live: false, dim: false })), [list]);
   const mapsUrl = (l) => `https://www.google.com/maps?q=${l.latitude != null ? `${l.latitude},${l.longitude}` : encodeURIComponent(l.address)}`;
   return (

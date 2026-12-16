@@ -384,7 +384,9 @@ export async function sendMessage(input: SendInput) {
     });
     await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: now } });
     await tx.conversationMember.update({ where: { conversationId_userId: { conversationId, userId: senderId } }, data: { lastReadAt: now, archivedAt: null } });
-    await tx.conversationMember.updateMany({ where: { conversationId, userId: { not: senderId }, archivedAt: { not: null } }, data: { archivedAt: null } }); // new message un-archives
+    // a new message un-archives the chat only for people who turned off "Keep chats archived" (it is on by default)
+    const wantUnarchive = (await tx.userSettings.findMany({ where: { userId: { in: memberIds }, keepChatsArchived: false }, select: { userId: true } })).map((x) => x.userId).filter((u) => u !== senderId);
+    if (wantUnarchive.length) await tx.conversationMember.updateMany({ where: { conversationId, userId: { in: wantUnarchive }, archivedAt: { not: null } }, data: { archivedAt: null } });
     const kind = ({ TEXT: 'text', IMAGE: 'image', VIDEO: 'video', VOICE: 'voice' } as Record<string, string>)[input.type];
     if (kind) streak = await recordActivity(tx, { conversationId, userId: senderId, messageId: created.id, kind: kind as any, text: input.text });
     return created;

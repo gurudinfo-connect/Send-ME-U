@@ -4,7 +4,7 @@ import { visibleTiles, pointOnScreen, panBy, fitPoints, MIN_Z, MAX_Z } from './g
 
 // Small interactive map on OpenStreetMap raster tiles, no map library needed.
 // markers: [{ id, lat, lng, avatar, name, accuracy, live, dim }]
-export default function SlippyMap({ markers, selectedId, onMarker, height = 320 }) {
+export default function SlippyMap({ markers, selectedId, onMarker, height = 320, focus = null }) {
   const box = useRef(null);
   const drag = useRef(null);
   const touched = useRef(false);
@@ -24,6 +24,8 @@ export default function SlippyMap({ markers, selectedId, onMarker, height = 320 
   const pts = markers.map((m) => ({ lat: m.lat, lng: m.lng }));
   const ptsKey = pts.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|');
   useEffect(() => { if (size.w && (!view || !touched.current)) setView(fitPoints(pts, size.w, size.h)); }, [size.w, size.h, ptsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Show my location" moves the map to me, even after panning or with far-away saved places.
+  useEffect(() => { if (focus) { touched.current = true; setView({ lat: focus.lat, lng: focus.lng, z: 17 }); } }, [focus]);
   useEffect(() => setTileErrors(0), [view?.z]);
 
   const zoom = useCallback((d) => setView((v) => v && { ...v, z: Math.max(MIN_Z, Math.min(MAX_Z, v.z + d)) }), []);
