@@ -83,10 +83,12 @@ async function tooSoon(me: string) {
 }
 async function store(me: string, data: Buffer, f: { mediaBytes: number; chatCount: number; messageCount: number; includesVideos: boolean; encrypted: boolean }) {
   if (data.length > QUOTA) throw new HttpError(413, `This backup is larger than your ${env.BACKUP_QUOTA_MB} MB of cloud space. Turn off “Include videos” or delete old chats.`, 'quota_exceeded');
+  // Prisma `Bytes` wants Uint8Array<ArrayBuffer>; Buffer is typed over ArrayBufferLike, so copy into a plain Uint8Array.
+  const bytes = new Uint8Array(data);
   const row = await prisma.chatBackup.upsert({
     where: { userId: me },
-    create: { userId: me, data, sizeBytes: data.length, ...f },
-    update: { data, sizeBytes: data.length, ...f },
+    create: { userId: me, data: bytes, sizeBytes: data.length, ...f },
+    update: { data: bytes, sizeBytes: data.length, ...f },
   });
   return meta(row);
 }
