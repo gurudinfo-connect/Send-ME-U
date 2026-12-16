@@ -4,11 +4,16 @@ import {
   Settings,
   Share2,
   Pencil,
-  Camera,
-  UserRound
+  Plus,
+  UserRound,
+  Link2,
+  QrCode,
+  UserCircle2,
+  CircleDot
 } from 'lucide-react';
 
 import { useAuth, useUI } from '../store';
+import { useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
 import { PeopleSheet } from '../profile/ProfileParts';
@@ -24,9 +29,45 @@ export default function TimelineProfile() {
   const name = user?.name || 'My Profile';
   const handle = (user?.handle || '').replace(/^@/, '');
   const avatar = user?.avatar;
-  const avatarInput = useRef(null);
+  const avatarInput = useRef(null);   // "Edit avatar": picks a new profile photo
+  const storyInput = useRef(null);    // tap on the photo: picks a photo / video for a new story
   const [sheet, setSheet] = useState(null); // 'followers' | 'following'
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [menu, setMenu] = useState(false);  // long-press menu (big photo + actions)
+  const [qr, setQr] = useState(null);       // data-URL of the profile QR code
+
+  // Does this account have an active story right now? Only then does the coloured ring show around the photo.
+  const stories = useAsync(() => api.stories(), []);
+  const myStory = (Array.isArray(stories.data) ? stories.data : []).find(g => g.mine && g.items?.length);
+  const hasStory = !!myStory;
+  const storySeen = hasStory && !!myStory.seen;
+
+  // long-press (≈0.45 s) opens the menu; a short tap opens the gallery. `pressed` stops the tap that ends a long-press.
+  const press = useRef({ timer: 0, fired: false });
+  const startPress = () => {
+    press.current.fired = false;
+    clearTimeout(press.current.timer);
+    press.current.timer = setTimeout(() => {
+      press.current.fired = true;
+      try { navigator.vibrate?.(15); } catch { /* not supported */ }
+      setMenu(true);
+    }, 450);
+  };
+  const endPress = () => clearTimeout(press.current.timer);
+  useEffect(() => () => clearTimeout(press.current.timer), []);
+  const tapAvatar = () => {
+    if (press.current.fired) { press.current.fired = false; return; }
+    if (!avatarBusy) storyInput.current?.click();
+  };
+
+  // gallery → story editor (the chosen file is handed over so the editor opens straight on it)
+  const pickStory = e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^(image|video)\//.test(file.type)) { notify('Please choose a photo or video'); return; }
+    nav('/stories/new', { state: { file } });
+  };
 
   const pickAvatar = async e => {
     const file = e.target.files?.[0];
@@ -56,10 +97,24 @@ export default function TimelineProfile() {
     } catch { /* counter updates next time */ }
   };
 
+  const profileUrl = handle ? `https://sendmeu.app/@${handle}` : window.location.href;
+
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(profileUrl); notify('Profile link copied'); } catch { notify(profileUrl); }
+    setMenu(false);
+  };
+  const showQr = async () => {
+    setMenu(false);
+    try {
+      const QR = (await import('qrcode')).default;
+      setQr(await QR.toDataURL(profileUrl, { width: 640, margin: 2, errorCorrectionLevel: 'M' }));
+    } catch { notify('Could not create the QR code'); }
+  };
+  const editAvatar = () => { setMenu(false); setTimeout(() => avatarInput.current?.click(), 0); };
+  const viewStory = () => { setMenu(false); if (myStory) nav(`/stories?u=${encodeURIComponent(myStory.id)}`); };
+
   const shareProfile = async () => {
-    const url = handle
-      ? `https://sendmeu.app/@${handle}`
-      : window.location.href;
+    const url = profileUrl;
 
     try {
       if (navigator.share) {
@@ -128,26 +183,26 @@ export default function TimelineProfile() {
             </div>
             <button
               type="button"
-              className="timeline-me-avatar"
-              aria-label="Change profile photo"
+              className={`timeline-me-avatar ${hasStory ? (storySeen ? 'has-story seen' : 'has-story') : ''}`}
+              aria-label={hasStory ? 'Add to your story. Press and hold for more options' : 'Add a story. Press and hold for more options'}
               disabled={avatarBusy}
-              onClick={() => avatarInput.current?.click()}
+              onClick={tapAvatar}
+              onPointerDown={startPress}
+              onPointerUp={endPress}
+              onPointerLeave={endPress}
+              onPointerCancel={endPress}
+              onContextMenu={x => x.preventDefault()}
             >
               {avatar ? (
-                <img src={avatar} alt={name} />
+                <img src={avatar} alt={name} draggable={false} />
               ) : (
                 <UserRound size={48} />
               )}
-              <span className="tm-cam"><Camera size={14} /></span>
+              <span className="tm-cam"><Plus size={18} strokeWidth={3} /></span>
               {avatarBusy && <span className="tm-busy">…</span>}
-              <input
-                ref={avatarInput}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={pickAvatar}
-              />
             </button>
+            <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
+            <input ref={avatarInput} type="file" accept="image/*" hidden onChange={pickAvatar} />
 
             <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('following')} onKeyDown={x => x.key === 'Enter' && setSheet('following')}>
               <strong>{user.following ?? 0}</strong>
@@ -191,6 +246,31 @@ export default function TimelineProfile() {
         {/* posts, reels, tagged and archive of this account */}
         <ProfilePosts onChanged={refreshCounts} />
       </main>
+
+      {menu && (
+        <div className="tm-pop" role="dialog" aria-modal="true" aria-label="Profile photo options" onClick={() => setMenu(false)}>
+          <div className="tm-pop-photo" onClick={x => x.stopPropagation()}>
+            {avatar ? <img src={avatar} alt={name} draggable={false} /> : <UserRound size={96} />}
+          </div>
+          <div className="tm-pop-acts" onClick={x => x.stopPropagation()}>
+            <button type="button" onClick={() => { setMenu(false); shareProfile(); }}><span><Share2 size={22} /></span>Share profile</button>
+            <button type="button" onClick={copyLink}><span><Link2 size={22} /></span>Copy link</button>
+            <button type="button" onClick={showQr}><span><QrCode size={22} /></span>QR code</button>
+            <button type="button" onClick={editAvatar}><span><UserCircle2 size={22} /></span>Edit avatar</button>
+            {hasStory && <button type="button" onClick={viewStory}><span><CircleDot size={22} /></span>View story</button>}
+          </div>
+        </div>
+      )}
+
+      {qr && (
+        <div className="tm-pop qr" role="dialog" aria-modal="true" aria-label="Profile QR code" onClick={() => setQr(null)}>
+          <div className="tm-qr" onClick={x => x.stopPropagation()}>
+            <img src={qr} alt={`QR code for @${handle}`} />
+            <b>@{handle}</b>
+            <small>Scan to open this profile</small>
+          </div>
+        </div>
+      )}
 
       {sheet && (
         <PeopleSheet

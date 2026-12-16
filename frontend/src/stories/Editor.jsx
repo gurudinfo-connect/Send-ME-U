@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Maximize2, Minimize2, AtSign, Check, ChevronUp, Crop, FlipHorizontal, ImagePlus, Mic, Music, Pause, Pencil, Play, RotateCw, Send, Smile, Sparkles, Square, Trash2, Type, Undo2, Upload, Users, X, Globe2 } from 'lucide-react';
 import { Avatar, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
@@ -191,6 +191,7 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
 }
 export function StoryCreate() {
   const nav = useNavigate();
+  const incoming = useLocation().state?.file; // photo / video already picked from the gallery on the profile screen
   const [webCameraMode, setWebCameraMode] = useState(null);
   const notify = useUI((s) => s.notify);
   const people = useAsync(() => api.people(), []);
@@ -229,6 +230,13 @@ export function StoryCreate() {
     setFilter('none');
     setTr({ rot: 0, flip: false, zoom: 1, x: 0, y: 0, fit: 'contain' });
   };
+  const usedIncoming = useRef(false);
+  useEffect(() => {
+    if (!incoming || usedIncoming.current) return;
+    usedIncoming.current = true;
+    selectStoryFile(incoming);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
   const choose = (e) => {
     const selectedFile = e.target.files?.[0];
     e.target.value = '';

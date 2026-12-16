@@ -788,6 +788,10 @@ ul { list-style: none; }
   justify-content: center;
   border-radius: 50%;
   overflow: visible;
+  /* no ring by default: the colourful ring only shows while the user has an active story (.has-story) */
+  background: none;
+}
+.timeline-me-screen .timeline-me-avatar.has-story {
   background: conic-gradient(
     #1e67f5,
     #1ed0de,
@@ -796,6 +800,7 @@ ul { list-style: none; }
     #1e67f5
   );
 }
+.timeline-me-screen .timeline-me-avatar.has-story.seen { background: #c9ccd8; }
 
 .timeline-me-screen .timeline-me-avatar img {
   display: block;
@@ -899,7 +904,7 @@ ul { list-style: none; }
 }
 
 /* tappable profile picture */
-.timeline-me-screen .timeline-me-avatar { position: relative; cursor: pointer; border: 0; font: inherit; color: inherit; }
+.timeline-me-screen .timeline-me-avatar { position: relative; cursor: pointer; border: 0; font: inherit; color: inherit; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .timeline-me-screen .timeline-me-avatar:disabled { cursor: progress; }
 .timeline-me-screen .timeline-me-avatar .tm-cam {
   position: absolute; right: 2px; bottom: 2px; width: 28px; height: 28px; border-radius: 50%;
@@ -1342,3 +1347,17 @@ ul { list-style: none; }
 .channel-empty-state p { margin:0 0 12px; }
 .channel-empty-state button, .chclips-empty button { background:#195df3; color:white; border:0; padding:10px 14px; border-radius:20px; margin:4px; }
 .chreels-video { touch-action:pan-y; }
+
+/* long-press menu on the profile photo: big photo + round actions (like Instagram) */
+.tm-pop { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); background: rgba(8, 10, 18, .78); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: tm-pop-in .18s ease-out; }
+.tm-pop-photo { width: min(78vw, 340px); aspect-ratio: 1; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #1b1f2e; color: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); animation: tm-photo-in .22s cubic-bezier(.2, .9, .3, 1.2); }
+.tm-pop-photo img { width: 100%; height: 100%; object-fit: cover; -webkit-touch-callout: none; pointer-events: none; }
+.tm-pop-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 16px; max-width: 420px; }
+.tm-pop-acts button { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 76px; color: #fff; font-size: 12px; line-height: 1.2; text-align: center; }
+.tm-pop-acts button span { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .18); transition: transform .15s; }
+.tm-pop-acts button:active span { transform: scale(.9); }
+.tm-qr { background: #fff; color: #0f1226; border-radius: 22px; padding: 20px 20px 16px; display: grid; justify-items: center; gap: 4px; width: min(86vw, 340px); }
+.tm-qr img { width: 100%; aspect-ratio: 1; image-rendering: pixelated; }
+.tm-qr small { color: #6b7088; }
+@keyframes tm-pop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tm-photo-in { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
