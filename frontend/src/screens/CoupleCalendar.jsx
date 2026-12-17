@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2, User, ChevronDown } from 'lucide-react';
 import { Button, TextField, Modal, Empty, ErrorState, Skeleton } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { subscribeCouple } from '../services/socket';
@@ -53,44 +53,62 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => subscribeCouple((name) => { if (name.startsWith('appointment:') || name === 'availability:updated' || name === 'socket:reconnected') load(); }), [load]);
 
+  const notify = useUI((s) => s.notify);
+  const mySide = iAmHim ? 'him' : 'her';
   const sideOf = (p) => (p.mine === iAmHim ? 'him' : 'her');
+  // a shared meetup belongs to both of you, anything else to whoever made it
   const plansOn = (k) => plans.filter((p) => new Date(p.start_time) < atMin(k, 1440) && new Date(p.end_time) > atMin(k, 0))
-    .map((p) => ({ ...p, side: sideOf(p), a: Math.max(0, minOf(p.start_time, k)), b: Math.min(1440, minOf(p.end_time, k)) }));
+    .map((p) => ({ ...p, side: sideOf(p), sides: p.shared && partner ? ['him', 'her'] : [sideOf(p)], a: Math.max(0, minOf(p.start_time, k)), b: Math.min(1440, minOf(p.end_time, k)) }));
+  const toneOf = (list) => { const on = new Set(list.flatMap((p) => p.sides)); return on.size === 2 ? 'both' : on.size ? [...on][0] : ''; };
   const past = picked < keyOf(today);
   const solo = !partner;
   const open = (k, extra = {}) => { setPicked(k); setSheet({ date: k, ...extra }); };
   const first = (partner?.name || 'your partner').split(' ')[0];
+  const planFor = (side) => (side === mySide ? open(picked, { kind: 'personal' })
+    : notify(`Only ${first} can add plans on their side. Tap Plan Together to book something for both of you.`));
+  const dayPlans = plansOn(picked);
 
   return (
-    <section className="cc" aria-label="Calendar">
+    <section className="cc cc2" aria-label="Calendar">
+      <div className="cal-legend" aria-label="Colour key">
+        {solo
+          ? <><span className={`lg ${mySide}`}><i />You</span><span className="lg free"><i />Free</span></>
+          : <><span className="lg him"><i />HIM</span><span className="lg her"><i />HER</span><span className="lg both"><i />Both</span><span className="lg free"><i />Free</span></>}
+      </div>
+
       <div className="cal-head">
         <button className="icon-btn" aria-label="Previous month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() - 1, 1))}><ChevronLeft size={20} /></button>
-        <h2 aria-live="polite">{cur.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
+        <h2 aria-live="polite">{cur.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} <ChevronDown size={16} aria-hidden /></h2>
         <button className="icon-btn" aria-label="Next month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() + 1, 1))}><ChevronRight size={20} /></button>
       </div>
 
       <div className="cal-grid" role="grid" aria-label="Month">
         {DOW.map((d) => <span key={d} className="dow" role="columnheader">{d}</span>)}
         {cells.map((d) => {
-          const k = keyOf(d), off = d.getMonth() !== cur.getMonth(), sides = new Set(plansOn(k).map((p) => p.side));
+          const k = keyOf(d), off = d.getMonth() !== cur.getMonth(), tone = toneOf(plansOn(k));
           return (
             <button key={k} role="gridcell" className={`cal-day ${off ? 'off' : ''} ${k === keyOf(today) ? 'today' : ''} ${k === picked ? 'sel' : ''}`}
-              aria-label={`${prettyDay(k)}${sides.size ? ', has plans' : ''}`} aria-current={k === keyOf(today) ? 'date' : undefined} aria-pressed={k === picked}
+              aria-label={`${prettyDay(k)}${tone ? ', has plans' : ''}`} aria-current={k === keyOf(today) ? 'date' : undefined} aria-pressed={k === picked}
               onClick={() => { setPicked(k); if (off) setCur(new Date(d.getFullYear(), d.getMonth(), 1)); }}>
-              {d.getDate()}{sides.size > 0 && <i className="hh-dots" aria-hidden>{['him', 'her'].filter((x) => sides.has(x)).map((x) => <b key={x} className={x} />)}</i>}
+              <span className="n">{d.getDate()}</span>{tone && <i className={`dot ${tone}`} aria-hidden />}
             </button>
           );
         })}
       </div>
 
-      <DayBar solo={solo} day={picked} plans={plansOn(picked)} iAmHim={iAmHim} partnerName={first} onSwap={onSwap}
+      <DayTimelines solo={solo} day={picked} plans={dayPlans} mySide={mySide} partnerName={first} onSwap={onSwap}
         onOpen={(p) => { const a = appts.find((x) => x.id === p.id); open(picked, a && !past ? { edit: a } : {}); }} />
 
-      {past ? <p className="cc-empty">This day has passed. Pick today or a later date to plan.</p> : (
-        <div className="cc-actions">
-          {!solo && <Button className="btn-sm" onClick={() => open(picked, { kind: 'meetup' })}><CalendarHeart size={16} /> Plan with {first}</Button>}
-          <Button variant={solo ? undefined : 'outline'} className="btn-sm" onClick={() => open(picked, { kind: 'personal' })}><Plus size={16} /> {solo ? 'Add a plan' : 'Plan for myself'}</Button>
-          <Button variant="outline" className="btn-sm" onClick={() => open(picked, { kind: 'busy' })}><Clock size={16} /> {solo ? 'Block time' : 'My availability'}</Button>
+      {past ? <p className="cc-empty">This day has passed. Pick today or a later date to plan.</p> : solo ? (
+        <div className="plan-btns solo">
+          <button className={`pb ${mySide}`} onClick={() => open(picked, { kind: 'personal' })}><Plus size={17} /> Add a plan</button>
+          <button className="pb together" onClick={() => open(picked, { kind: 'busy' })}><Clock size={17} /> Block time</button>
+        </div>
+      ) : (
+        <div className="plan-btns">
+          <button className="pb him" onClick={() => planFor('him')}><CalendarHeart size={17} /> + Plan for HIM</button>
+          <button className="pb her" onClick={() => planFor('her')}><CalendarHeart size={17} /> + Plan for HER</button>
+          <button className="pb together" onClick={() => open(picked, { kind: 'meetup' })}><Users size={17} /> Plan Together</button>
         </div>
       )}
 
@@ -291,31 +309,29 @@ function blank(kind, date = keyOf(new Date()), r = null) {
   return { kind, date, title: '', location: '', notes: '', ...(startsInPast(atMin(date, t.start)) ? upcomingTimes() : t) };
 }
 
-// One bar for the whole day, joining Him and Her. Blank = free, blue = his plan, orange = hers.
-function DayBar({ day, plans: all, iAmHim, partnerName, onSwap, onOpen, solo }) {
-  const plans = solo ? all.filter((p) => p.mine) : all;
-  const names = iAmHim ? { him: 'You', her: partnerName } : { him: partnerName, her: 'You' };
-  const cuts = [...new Set(plans.flatMap((p) => [p.a, p.b]))].sort((x, y) => x - y);
-  const parts = cuts.slice(0, -1).map((a, i) => {
-    const b = cuts[i + 1], on = new Set(plans.filter((p) => p.a < b && p.b > a).map((p) => p.side));
-    return on.size ? { a, b, tone: on.size === 2 ? 'both' : [...on][0] } : null;
-  }).filter(Boolean);
-  const said = plans.length ? plans.map((p) => `${names[p.side]}: ${p.label}, ${fmtMin(p.a)} to ${fmtMin(p.b)}`).join('. ') : solo ? 'Free all day' : 'Both free all day';
+// 24-hour timelines for the picked day: one row for Him, one for Her (one row when there is no partner yet).
+const TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+function DayTimelines({ day, plans, mySide, partnerName, onSwap, onOpen, solo }) {
+  const names = { [mySide]: 'You', [mySide === 'him' ? 'her' : 'him']: partnerName };
+  const rows = solo ? [[mySide, 'YOU']] : [['him', 'HIM'], ['her', 'HER']];
+  const forRow = (side) => plans.filter((p) => p.sides.includes(side));
+  const said = (list) => (list.length ? list.map((p) => `${p.label}, ${fmtMin(p.a)} to ${fmtMin(p.b)}`).join('. ') : 'free all day');
   return (
-    <div className="hh">
-      <b className="hh-title">{prettyDay(day)}</b>
-      <div className="hh-row">
-        {solo ? <span className={`hh-end ${iAmHim ? 'him' : 'her'}`}>You</span> : <span className="hh-end him">Him<small>{names.him}</small></span>}
-        <div className="hh-track" role="img" aria-label={said}>
-          {parts.map((s) => <i key={s.a} className={s.tone} style={{ left: `${s.a / 14.4}%`, width: `${(s.b - s.a) / 14.4}%` }} />)}
+    <div className="tl">
+      <b className="tl-title">{prettyDay(day)}</b>
+      {rows.map(([side, label]) => (
+        <div key={side} className={`tl-row ${side}`}>
+          <span className="tl-pill"><User size={15} aria-hidden />{label}</span>
+          <div className="tl-scale" aria-hidden>{TICKS.map((h) => <span key={h}>{pad(h)}:00<i /></span>)}</div>
+          <div className="tl-track" role="img" aria-label={`${solo ? 'You' : names[side]}: ${said(forRow(side))}`}>
+            {forRow(side).map((p) => <i key={p.id} style={{ left: `${p.a / 14.4}%`, width: `${Math.max(1.2, (p.b - p.a) / 14.4)}%` }} />)}
+          </div>
         </div>
-        {!solo && <span className="hh-end her">Her<small>{names.her}</small></span>}
-      </div>
-      <div className={`hh-scale ${solo ? 'solo' : ''}`} aria-hidden><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
-      {plans.length === 0 && <p className="cc-empty">{solo ? 'You are free. The bar fills in when you plan something.' : 'Both free. The bar fills in when either of you plans something.'}</p>}
+      ))}
+      {plans.length === 0 && <p className="cc-empty">{solo ? 'You are free. The bar fills in when you plan something.' : 'Both free. The bars fill in when either of you plans something.'}</p>}
       {plans.map((p) => (
-        <button key={p.id} className={`hh-plan ${p.side}`} onClick={() => onOpen(p)}>
-          <span className="grow">{p.label}<small>{names[p.side]}{p.shared ? ', with both of you' : ''}</small></span>
+        <button key={p.id} className={`hh-plan ${p.sides.length === 2 ? 'both' : p.side}`} onClick={() => onOpen(p)}>
+          <span className="grow">{p.label}<small>{p.sides.length === 2 ? 'Both of you' : names[p.side]}</small></span>
           <small>{fmtMin(p.a)} – {fmtMin(p.b)}</small>
         </button>
       ))}
