@@ -4,6 +4,7 @@ import { api, errMsg } from '../services/api';
 import { clearAsyncCache } from './ui';
 import { groupAvatar, isDefaultAvatar } from '../services/defaultAvatar';
 import { useUI } from '../store';
+import ImageCropper from '../media/ImageCropper';
 
 const EMOJIS = ['😀', '😎', '🥳', '😍', '🤩', '😇', '🤗', '😂', '🔥', '❤️', '💙', '⭐', '🌈', '🎉', '🎶', '⚽', '🏏', '🎮', '📚', '✈️', '🍕', '🍔', '☕', '🌴', '🐶', '🐱', '🦁', '🐼', '🦋', '🌸', '🚀', '💼', '🏠', '👨‍👩‍👧‍👦', '👫', '🤝', '💪', '🙏', '🎓', '🎂'];
 const COLORS = ['#1236c9', '#0a78ff', '#22a06b', '#f59e0b', '#ff5a1f', '#e11d74', '#7c3aed', '#334155'];
@@ -42,7 +43,12 @@ export default function GroupIconViewer({ convo, canEdit, onClose, onChanged }) 
     setBusy(true); setSheet(null);
     try { done(await api.setGroupAvatar(convo.id, file), 'Group icon updated'); } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
   };
-  const pick = (e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(f); };
+  const [crop, setCrop] = useState(null);
+  const pick = (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+    if (f.type && !f.type.startsWith('image/')) return notify('Please choose a photo');
+    setSheet(null); setCrop(f);
+  };
   const useEmoji = async () => { try { await upload(await emojiToFile(emoji, color)); } catch (e) { notify(errMsg(e)); } };
   const remove = async () => {
     setBusy(true); setSheet(null);
@@ -60,6 +66,7 @@ export default function GroupIconViewer({ convo, canEdit, onClose, onChanged }) 
 
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
       <input ref={galRef} type="file" accept="image/*" hidden onChange={pick} />
+      {crop && <ImageCropper file={crop} aspect={1} onCancel={() => setCrop(null)} onDone={(f) => { setCrop(null); upload(f); }} />}
 
       {sheet && (
         <div className="gi-scrim" onClick={() => setSheet(null)}>

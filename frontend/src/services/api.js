@@ -533,7 +533,7 @@ export const api = {
       : audience.id === 'public' ? { privacy: 'everyone' }
       : audience.id === 'except' ? { privacy: 'followers', excludedIds: JSON.stringify(audience.ids || []) }
       : { privacy: 'followers' };
-    const f = form({ ...opts, media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start } }) });
+    const f = form({ ...opts, trimStart: p.trim?.start, trimEnd: p.trim?.end, media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start } }) });
     return http.post('/stories', f, multipart);
   }, () => {
     const mine = db.stories[0];

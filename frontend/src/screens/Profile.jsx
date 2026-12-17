@@ -6,6 +6,7 @@ import { useAuth, useUI, useProfile, moodActive } from '../store';
 import { api, errMsg } from '../services/api';
 import { MENU, buildIndex } from '../profile/registry';
 import { t } from '../i18n';
+import ImageCropper from '../media/ImageCropper';
 
 const PRESETS = [['😊', 'Happy'], ['🥰', 'Feeling loved'], ['🎧', 'Vibing'], ['🔥', 'Focused'], ['😴', 'Sleepy'], ['🌧️', 'Need some space'], ['✈️', 'On the move'], ['🍿', 'Movie mode']];
 const FOR = [['1h', 'For 1 hour'], ['today', 'Today'], ['week', 'This week'], ['never', "Don't clear"]];
@@ -53,10 +54,14 @@ export function Profile() {
     return t.length ? index.filter((e) => t.every((w) => e.words.toLowerCase().includes(w))).slice(0, 30) : [];
   }, [q, index]);
 
-  const pick = async (e) => {
+  const [crop, setCrop] = useState(null);
+  const pick = (e) => {
     const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+    setSheet(null); setCrop(f);
+  };
+  const upload = async (f) => {
+    setCrop(null);
     try { const u = await api.uploadAvatar(f); setUser({ ...user, ...u }); notify('Profile photo updated'); } catch (er) { notify(errMsg(er)); }
-    setSheet(null);
   };
   const share = async () => {
     try { if (navigator.share) await navigator.share({ title: user?.name, text: `${user?.name} on Send ME/U`, url: link }); else { await navigator.clipboard.writeText(link); notify('Profile link copied'); } } catch { /* cancelled */ }
@@ -143,6 +148,7 @@ export function Profile() {
 
       <input ref={fileRef} hidden type="file" accept="image/*" onChange={pick} />
       <input ref={camRef} hidden type="file" accept="image/*" capture="user" onChange={pick} />
+      {crop && <ImageCropper file={crop} aspect={1} onCancel={() => setCrop(null)} onDone={upload} />}
 
       <Modal open={sheet === 'photo'} onClose={() => setSheet(null)} title="Profile photo">
         <button className="yh-act" onClick={() => fileRef.current?.click()}><ImageIcon size={22} />Choose from gallery</button>
@@ -216,10 +222,14 @@ export function EditProfile() {
     setBusy(true); setErr('');
     try { const u = await api.updateMe({ [field]: field === 'handle' ? v.replace(/^@/, '') : v }); setUser({ ...user, ...u }); notify(`${f.label} saved`); setField(null); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
-  const pick = async (e) => {
+  const [crop, setCrop] = useState(null);
+  const pick = (e) => {
     const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+    setPhoto(false); setCrop(file);
+  };
+  const upload = async (file) => {
+    setCrop(null);
     try { const u = await api.uploadAvatar(file); setUser({ ...user, ...u }); notify('Profile photo updated'); } catch (er) { notify(errMsg(er)); }
-    setPhoto(false);
   };
   return (
     <div className="screen yp">
@@ -247,6 +257,7 @@ export function EditProfile() {
 
       <input ref={fileRef} hidden type="file" accept="image/*" onChange={pick} />
       <input ref={camRef} hidden type="file" accept="image/*" capture="user" onChange={pick} />
+      {crop && <ImageCropper file={crop} aspect={1} onCancel={() => setCrop(null)} onDone={upload} />}
       <Modal open={photo} onClose={() => setPhoto(false)} title="Profile photo">
         <button className="yh-act" onClick={() => fileRef.current?.click()}><ImageIcon size={22} />Choose from gallery</button>
         <button className="yh-act" onClick={() => camRef.current?.click()}><Camera size={22} />Take a photo</button>

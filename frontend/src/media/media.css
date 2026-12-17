@@ -1,0 +1,47 @@
+/* ===== manual photo crop ===== */
+.crop { position: fixed; inset: 0; z-index: 10001; display: flex; flex-direction: column; background: #05090c; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 0 env(safe-area-inset-bottom, 0px); }
+.crop-area { flex: 1; min-height: 0; margin: 0 24px; display: flex; align-items: center; justify-content: center; }
+.crop-pic { position: relative; flex: none; }
+.crop-pic canvas { display: block; }
+.crop-box { position: absolute; box-sizing: border-box; border: 1px solid rgba(255,255,255,.85); box-shadow: 0 0 0 4000px rgba(0,0,0,.55); cursor: move; touch-action: none;
+  background:
+    linear-gradient(rgba(255,255,255,.45), rgba(255,255,255,.45)) 33.33% 0 / 1px 100% no-repeat,
+    linear-gradient(rgba(255,255,255,.45), rgba(255,255,255,.45)) 66.66% 0 / 1px 100% no-repeat,
+    linear-gradient(rgba(255,255,255,.45), rgba(255,255,255,.45)) 0 33.33% / 100% 1px no-repeat,
+    linear-gradient(rgba(255,255,255,.45), rgba(255,255,255,.45)) 0 66.66% / 100% 1px no-repeat; }
+.crop-pic { overflow: visible; clip-path: inset(-22px); }
+.crop-h { position: absolute; width: 40px; height: 40px; touch-action: none; }
+.crop-h::after { content: ''; position: absolute; box-sizing: border-box; border: 0 solid #fff; }
+.crop-h.nw { left: -20px; top: -20px; cursor: nwse-resize; } .crop-h.ne { right: -20px; top: -20px; cursor: nesw-resize; }
+.crop-h.sw { left: -20px; bottom: -20px; cursor: nesw-resize; } .crop-h.se { right: -20px; bottom: -20px; cursor: nwse-resize; }
+.crop-h.n { left: calc(50% - 20px); top: -20px; cursor: ns-resize; } .crop-h.s { left: calc(50% - 20px); bottom: -20px; cursor: ns-resize; }
+.crop-h.w { top: calc(50% - 20px); left: -20px; cursor: ew-resize; } .crop-h.e { top: calc(50% - 20px); right: -20px; cursor: ew-resize; }
+.crop-h.nw::after { left: 18px; top: 18px; width: 22px; height: 22px; border-width: 3px 0 0 3px; }
+.crop-h.ne::after { right: 18px; top: 18px; width: 22px; height: 22px; border-width: 3px 3px 0 0; }
+.crop-h.sw::after { left: 18px; bottom: 18px; width: 22px; height: 22px; border-width: 0 0 3px 3px; }
+.crop-h.se::after { right: 18px; bottom: 18px; width: 22px; height: 22px; border-width: 0 3px 3px 0; }
+.crop-h.n::after, .crop-h.s::after { left: 6px; width: 28px; height: 3px; background: #fff; top: 18px; }
+.crop-h.w::after, .crop-h.e::after { top: 6px; height: 28px; width: 3px; background: #fff; left: 18px; }
+.crop-bar { display: flex; align-items: center; justify-content: space-between; padding: 22px 32px; }
+.crop-bar span { display: flex; gap: 14px; }
+.crop-bar button { background: none; border: 0; color: #21c063; font: inherit; font-size: 17px; font-weight: 600; min-width: 48px; min-height: 44px; cursor: pointer; }
+.crop-bar span button { color: #fff; }
+.crop-bar button:disabled { opacity: .4; }
+
+/* ===== video trim strip ===== */
+.trim { position: absolute; z-index: 5; left: 22px; right: 22px; top: calc(68px + var(--safe-top, 0px)); color: #fff; }
+.trim-strip { position: relative; height: 56px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.trim-frames { position: absolute; inset: 0; display: flex; overflow: hidden; background: #1b2227; border-radius: 4px; }
+.trim-frames img { flex: 0 0 12.5%; width: 12.5%; height: 100%; object-fit: cover; pointer-events: none; }
+.trim-dim { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.6); }
+.trim-head { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: #fff; opacity: .85; pointer-events: none; }
+.trim-win { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 3px solid #fff; border-radius: 6px; cursor: grab; touch-action: none; }
+.trim-h { position: absolute; top: 0; bottom: 0; width: 36px; cursor: ew-resize; touch-action: none; }
+.trim-h::after { content: ''; position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.trim-h.l { left: -20px; } .trim-h.r { right: -20px; }
+.trim-h:focus-visible::after { outline: 3px solid #21c063; }
+.trim-info { display: flex; gap: 10px; margin-top: 10px; }
+.trim-info button, .trim-info span { display: flex; align-items: center; justify-content: center; height: 36px; border: 0; border-radius: 18px; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; }
+.trim-info button { width: 40px; cursor: pointer; } .trim-info span { padding: 0 14px; }
+.se:has(.trim) .se-music-chip { top: calc(178px + var(--safe-top, 0px)); }

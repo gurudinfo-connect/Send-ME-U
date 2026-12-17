@@ -22,6 +22,7 @@ import ProfilePosts from '../components/ProfilePosts';
 import { PeopleSheet } from '../profile/ProfileParts';
 import ProfileHighlights from '../profile/ProfileHighlights';
 import { t } from '../i18n';
+import ImageCropper from '../media/ImageCropper';
 
 export default function TimelineProfile() {
   const nav = useNavigate();
@@ -75,7 +76,8 @@ export default function TimelineProfile() {
     nav('/stories/new', { state: { file } });
   };
 
-  const pickAvatar = async e => {
+  const [avatarCrop, setAvatarCrop] = useState(null);
+  const pickAvatar = e => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -83,6 +85,11 @@ export default function TimelineProfile() {
       notify('Please choose a photo');
       return;
     }
+    setAvatarCrop(file);
+  };
+
+  const uploadAvatarFile = async file => {
+    setAvatarCrop(null);
     setAvatarBusy(true);
     try {
       const updated = await api.uploadAvatar(file);
@@ -226,6 +233,7 @@ export default function TimelineProfile() {
             <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
             <input ref={avatarInput} type="file" accept="image/*" hidden onChange={pickAvatar} />
             <input ref={avatarCam} type="file" accept="image/*" capture="user" hidden onChange={pickAvatar} />
+            {avatarCrop && <ImageCropper file={avatarCrop} aspect={1} onCancel={() => setAvatarCrop(null)} onDone={uploadAvatarFile} />}
 
             <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('following')} onKeyDown={x => x.key === 'Enter' && setSheet('following')}>
               <strong>{user.following ?? 0}</strong>

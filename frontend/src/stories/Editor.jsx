@@ -7,6 +7,8 @@ import { useUI } from '../store';
 import { FILTERS, StoryMedia, StrokeCanvas, filterCss, itemClass, itemStyle } from './StoryMedia';
 import { TRACKS, renderTrack, startRecording } from './audio';
 import { Capacitor } from '@capacitor/core';
+import ImageCropper from '../media/ImageCropper';
+import VideoTrimmer from '../media/VideoTrimmer';
 
 const COLORS = ['#ffffff', '#000000', '#ff3b5c', '#ff8a00', '#ffd166', '#2ecc71', '#19a8ff', '#7a5af0', '#ff86b8'];
 const EMOJI = {
@@ -26,12 +28,16 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // A story video can be up to 1 minute (the server enforces the same limit).
 export const MAX_STORY_VIDEO_SEC = 60;
+// The server rejects anything over 60 s, so a cut leaves a little room for re-encoding.
+const MAX_TRIM_SEC = MAX_STORY_VIDEO_SEC - 0.2;
+const MAX_VIDEO_MB = 100; // same as the server's MAX_VIDEO_UPLOAD_MB
 // Length of a picked video in seconds, or null when the browser cannot read it (the server still checks).
 const videoSeconds = (file) => new Promise((done) => {
   const u = URL.createObjectURL(file); const v = document.createElement('video'); v.preload = 'metadata';
   const finish = (d) => { clearTimeout(t); URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); done(Number.isFinite(d) && d > 0 ? d : null); };
   const t = setTimeout(() => finish(null), 8000);
-  v.onloadedmetadata = () => finish(v.duration); v.onerror = () => finish(null); v.src = u;
+  // browser recordings (webm) report Infinity until the player has jumped to the end once
+  v.onloadedmetadata = () => { if (v.duration === Infinity) { v.ondurationchange = () => { if (v.duration !== Infinity) finish(v.duration); }; v.currentTime = 1e101; } else finish(v.duration); }; v.onerror = () => finish(null); v.src = u;
 });
 function WebStoryCamera({ mode, onCaptured, onClose }) {
   const previewRef = useRef(null);
@@ -212,6 +218,9 @@ export function StoryCreate() {
     return () => { active = false; };
   }, []);
   const [busy, setBusy] = useState(false);
+  const [original, setOriginal] = useState(null); // the uncropped photo, so it can be cropped again
+  const [clip, setClip] = useState(null); // video: { duration, start, end }
+  const videoRef = useRef(null);
 
   // ---- media ----
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
@@ -221,10 +230,15 @@ export function StoryCreate() {
       notify('Please choose a photo or video');
       return;
     }
+    let nextClip = null;
     if (selectedFile.type.startsWith('video/')) {
+      if (selectedFile.size > MAX_VIDEO_MB * 1024 * 1024) { notify(`This video is too large. Choose one under ${MAX_VIDEO_MB} MB.`); return; }
       const secs = await videoSeconds(selectedFile);
-      if (secs && secs > MAX_STORY_VIDEO_SEC + 0.5) { notify(`This video is ${fmt(Math.round(secs))} long. Stories can be up to 1 minute — please pick a shorter video.`); return; }
+      if (secs) nextClip = { duration: secs, start: 0, end: secs > MAX_STORY_VIDEO_SEC ? MAX_TRIM_SEC : secs };
     }
+    setClip(nextClip);
+    setOriginal(selectedFile);
+    setTool(null);
     setFile(selectedFile);
     setUrl(URL.createObjectURL(selectedFile));
     setFilter('none');
@@ -362,7 +376,8 @@ export function StoryCreate() {
         notify('Add Close Friends in your Stories menu first');
         return;
       }
-      const result = await api.createStory({ file, caption, mentions, filter, transform: tr, overlay: { strokes, items }, audio, audience, closeFriendsIds });
+      const trim = clip && (clip.start > 0.05 || clip.end < clip.duration - 0.05) ? { start: +clip.start.toFixed(2), end: +clip.end.toFixed(2) } : null;
+      const result = await api.createStory({ trim, file, caption, mentions, filter, transform: tr, overlay: { strokes, items }, audio, audience, closeFriendsIds });
       clearAsyncCache();
       const storyId = result?.id || result?.userId && `s-${result.userId}`;
       notify('Story posted');
@@ -418,7 +433,7 @@ export function StoryCreate() {
 
       {/* ============ stage ============ */}
       <div className="se-stage" ref={stage}>
-        <StoryMedia item={item} muted={!!audio} />
+        <StoryMedia item={item} muted={!!audio} videoRef={videoRef} />
         <div className="se-shade" />
         <div className="so-wrap">
           <StrokeCanvas strokes={strokes} />
@@ -445,6 +460,12 @@ export function StoryCreate() {
             <button className={`se-ib ${strokes.length ? 'on' : ''}`} aria-label="Draw" onClick={() => setTool('draw')}><Pencil size={21} /></button>
           </div>
         </div>
+      )}
+
+      {/* ============ video trim ============ */}
+      {clip && item.type === 'video' && !tool && (
+        <VideoTrimmer src={url} duration={clip.duration} size={file.size} maxSec={MAX_TRIM_SEC} value={clip}
+          onChange={(v) => setClip((c) => ({ ...c, ...v }))} muted={!!tr.muted} onMute={() => setTr((t) => ({ ...t, muted: !t.muted }))} videoRef={videoRef} />
       )}
 
       {/* ============ bottom ============ */}
@@ -509,7 +530,11 @@ export function StoryCreate() {
       )}
 
       {/* ============ crop / rotate ============ */}
-      {tool === 'crop' && (
+      {tool === 'crop' && item.type === 'image' && (
+        <ImageCropper file={original} onCancel={() => setTool(null)}
+          onDone={(cropped) => { setFile(cropped); setUrl(URL.createObjectURL(cropped)); setTr((t) => ({ ...t, rot: 0, flip: false, zoom: 1, x: 0, y: 0, fit: 'contain' })); setTool(null); }} />
+      )}
+      {tool === 'crop' && item.type === 'video' && (
         <>
           <div className="se-text-top over"><button className="se-ib" aria-label="Reset" onClick={() => setTr({ rot: 0, flip: false, zoom: 1, x: 0, y: 0, fit: 'contain' })}><Undo2 size={21} /></button><span className="se-hint">Drag to reposition</span><button className="se-done" onClick={() => setTool(null)}>Done</button></div>
           <div className="se-draw-bar">

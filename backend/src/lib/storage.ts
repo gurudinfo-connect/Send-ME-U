@@ -129,6 +129,8 @@ async function saveUploadNow(file: Upload, opts: { folder: string; accept: Kind[
     // shrinks big videos on the phone, so only re-encode when a trim was asked for, the file is big, or the browser cannot play it (.mov).
     const needsEncode = !!(opts.trim?.startSec || opts.trim?.endSec) || buf.length > 30 * 1024 * 1024 || mime === 'video/quicktime';
     const trimmed = needsEncode ? await compressVideo(buf, opts.trim) : null;
+    // never publish the uncut video when the person asked for a cut
+    if ((opts.trim?.startSec || opts.trim?.endSec) && !trimmed?.length) throw new HttpError(503, 'The video could not be trimmed. Please try again.', 'trim_failed');
     if (trimmed && trimmed.length) { buf = trimmed; mime = 'video/mp4'; ext = 'mp4'; }
     durationMs = (await probeDurationMs(buf)) ?? undefined;
     if (opts.maxVideoSec && durationMs && durationMs > opts.maxVideoSec * 1000) throw new HttpError(400, `Videos can be up to ${opts.maxVideoSec} seconds`, 'video_too_long');
