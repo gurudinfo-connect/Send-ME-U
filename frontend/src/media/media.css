@@ -25,7 +25,7 @@
 .crop-h.w::after, .crop-h.e::after { top: 6px; height: 28px; width: 3px; background: #fff; left: 18px; }
 .crop-bar { display: flex; align-items: center; justify-content: space-between; padding: 22px 32px; }
 .crop-bar span { display: flex; gap: 14px; }
-.crop-bar button { background: none; border: 0; color: #21c063; font: inherit; font-size: 17px; font-weight: 600; min-width: 48px; min-height: 44px; cursor: pointer; }
+.crop-bar button { background: none; border: 0; color: #0a78ff; font: inherit; font-size: 17px; font-weight: 600; min-width: 48px; min-height: 44px; cursor: pointer; }
 .crop-bar span button { color: #fff; }
 .crop-bar button:disabled { opacity: .4; }
 
@@ -40,7 +40,7 @@
 .trim-h { position: absolute; top: 0; bottom: 0; width: 36px; cursor: ew-resize; touch-action: none; }
 .trim-h::after { content: ''; position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
 .trim-h.l { left: -20px; } .trim-h.r { right: -20px; }
-.trim-h:focus-visible::after { outline: 3px solid #21c063; }
+.trim-h:focus-visible::after { outline: 3px solid #0a78ff; }
 .trim-info { display: flex; gap: 10px; margin-top: 10px; }
 .trim-info button, .trim-info span { display: flex; align-items: center; justify-content: center; height: 36px; border: 0; border-radius: 18px; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; }
 .trim-info button { width: 40px; cursor: pointer; } .trim-info span { padding: 0 14px; }
