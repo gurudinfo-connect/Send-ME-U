@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useNavigationType } from 'react-router-dom';
 
 let homeScroll = 0; // remembered so Back from Private Space etc. returns to the same spot in the chat list
-import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Camera, Users } from 'lucide-react';
+import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Users } from 'lucide-react';
 import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, BrandLogo, ProfilePreview, Button } from '../components/ui';
 import { api, USE_MOCK } from '../services/api';
 import { useUI, usePrivate, useChatPrefs, isMuted } from '../store';
@@ -10,7 +10,6 @@ import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
 import { useStreaks } from '../streaks/hooks';
 import { StreakBadge } from '../streaks/components';
 import { streakService } from '../services/streakService';
-import SnapSheet from '../streaks/SnapSheet';
 import { useStoryRings } from '../media/StoryRing';
 
 // The server sends the last-message time as an ISO timestamp ("2026-12-14T11:43:12.792Z"); show it the way chat apps do.
@@ -66,7 +65,6 @@ export default function Home() {
   const [searching, setSearching] = useState(false);
   const streaks = useStreaks();
   const rings = useStoryRings();
-  const [snap, setSnap] = useState(false);
   const [pv, setPv] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [chatBusy, setChatBusy] = useState(false);
@@ -186,8 +184,6 @@ export default function Home() {
         </div>
       </div>
       <ProfilePreview contact={pv} from={pv?.rect} onClose={() => setPv(null)} />
-      {selectedIds.length === 0 && <button className="snap-fab" aria-label="Send a streak photo" onClick={() => setSnap(true)}><Camera size={26} /></button>}
-      <SnapSheet open={snap} onClose={() => setSnap(false)} chats={all} streaks={streaks.byId} onSent={() => { streaks.reload(); convos.reload(); }} />
     </div>
   );
 }

@@ -482,8 +482,8 @@ export function Chat() {
           <div className="cv-pill">
             <button type="button" aria-label="Cancel recording" onClick={() => stopRec(true)}><Trash2 size={24} color="#ff3b5c" /></button>
             <span className="cv-rec">● Recording 0:{String(rec.secs).padStart(2, '0')}</span>
-            <button type="button" className="cv-mic rec" aria-label="Send voice message" onClick={() => stopRec(false)}><Send size={22} /></button>
           </div>
+          <button type="button" className="cv-mic rec" aria-label="Send voice message" onClick={() => stopRec(false)}><Send size={22} /></button>
         </div>
       ) : (
         <div className={`composer cv ${emoji ? 'with-panel' : ''}`}>
@@ -492,8 +492,8 @@ export function Chat() {
             <input ref={inputRef} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enterSend && send()} />
             {!text.trim() && <button type="button" aria-label="Attach" onClick={() => { setMenu(!menu); setEmoji(false); }}><Paperclip size={28} strokeWidth={1.8} /></button>}
             {!text.trim() && <button type="button" className="cv-cam" aria-label="Open camera" onClick={() => { setMenu(false); setEmoji(false); setSnapCam(true); }}><Camera size={28} strokeWidth={1.8} /></button>}
-            {text.trim() ? <button type="button" className="cv-mic" aria-label="Send" onClick={send}><Send size={24} /></button> : <button type="button" className="cv-mic" aria-label="Record voice message" onClick={startRec}><Mic size={28} /></button>}
           </div>
+          {text.trim() ? <button type="button" className="cv-mic" aria-label="Send" onClick={send}><Send size={24} /></button> : <button type="button" className="cv-mic" aria-label="Record voice message" onClick={startRec}><Mic size={28} /></button>}
         </div>
       )}
       {emoji && !blocked && !rec && <EmojiPanel onPick={(e) => setText((t) => t + e)} onBackspace={backspace} notify={notify} />}

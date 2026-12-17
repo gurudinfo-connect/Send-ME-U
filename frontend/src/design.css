@@ -2097,7 +2097,7 @@ button.ef-row { cursor: pointer; }
 .cv-hbtn:active, .cv-circle:active { transform: scale(.94); }
 
 /* composer */
-.composer.cv { padding: 6px 12px calc(10px + var(--safe-bottom)); gap: 0; }
+.composer.cv { padding: 6px 12px calc(10px + var(--safe-bottom)); gap: 8px; align-items: center; }
 .composer.cv.with-panel { padding-bottom: 8px; }
 .cv-pill { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 60px; padding: 0 5px 0 10px; border-radius: 999px; background: var(--cv-surface); border: 1px solid var(--cv-line); box-shadow: var(--cv-shadow); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .cv-pill:focus-within { border-color: var(--cv-accent); }
@@ -2951,3 +2951,8 @@ button.snap-card.new:active { transform: scale(.98); }
 .sv-save { display: inline-flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 28px; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 16px; font-weight: 500; }
 .sv-save.on { background: #1fa971; }
 .sv-save:disabled { opacity: .6; }
+
+/* mic / send: its own round button beside the message pill */
+.composer.cv > button.cv-mic { width: 60px; height: 60px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--cv-accent); color: #fff; box-shadow: var(--cv-shadow); }
+.composer.cv > button.cv-mic.rec { background: #ff3b5c; animation: pulse 1s infinite; }
+.composer.cv > button.cv-mic:active { transform: scale(.94); }
