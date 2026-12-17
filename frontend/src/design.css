@@ -2889,3 +2889,9 @@ button.yp-row:disabled { opacity: .55; }
 .ph-badge .ph-circle svg { color: #111; stroke: #111; }
 [data-theme='dark'] .ph-badge .ph-circle { background: #0b0c14; }
 [data-theme='dark'] .ph-badge .ph-circle svg { color: #fff; stroke: #fff; }
+
+/* Story ring once the story has been watched: faded grey instead of the colourful gradient */
+.story-wrap.seen { background: #c9ccd8; }
+.chat-row img.av.story-ring.seen, .head-open .head-av img.story-ring.seen { background: radial-gradient(closest-side, var(--bg, #fff) calc(100% - 3px), transparent calc(100% - 2.5px)), #c9ccd8; }
+[data-theme='dark'] .story-wrap.seen { background: #4a4f66; }
+[data-theme='dark'] .chat-row img.av.story-ring.seen, [data-theme='dark'] .head-open .head-av img.story-ring.seen { background: radial-gradient(closest-side, var(--bg, #000) calc(100% - 3px), transparent calc(100% - 2.5px)), #4a4f66; }

@@ -516,6 +516,11 @@ export const api = {
   // stories
   // The server keeps the editor settings (filter / crop-fit / drawings / music) inside `meta`; the viewer reads them straight off the item.
   stories: () => call(() => http.get('/stories'), () => db.stories).then((list) => (Array.isArray(list) ? list.map((g) => ({ ...g, items: (g.items || []).map(flattenStoryItem) })) : list)),
+  // records that I watched this story item (the server then marks the ring as seen = faded)
+  viewStory: (id) => call(() => http.post(`/stories/${id}/view`), () => {
+    for (const g of db.stories || []) { const it = (g.items || []).find((m) => m.id === id); if (it) { it.seen = true; g.seen = g.items.every((m) => m.seen); } }
+    return { ok: true };
+  }),
   storySettings: () => call(() => http.get('/stories/settings'), () => ({ hiddenIds: [], closeFriendsIds: [] })),
   saveStorySettings: (values) => call(() => http.put('/stories/settings', values), () => values),
   archivedStories: () => call(() => http.get('/stories/archive'), () => []),

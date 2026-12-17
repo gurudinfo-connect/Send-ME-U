@@ -147,6 +147,14 @@ export function Stories() {
     let on = true; api.storyViewers(item.id).then((v) => on && setViewerCount((c) => ({ ...c, [item.id]: v.length }))).catch(() => {});
     return () => { on = false; };
   }, [story?.mine, item?.id, viewersOpen]); // eslint-disable-line
+  // watching someone's story marks it seen on the server; when the viewer closes, cached lists are dropped so the ring on chats/profile refreshes faded
+  const watched = useRef(false);
+  useEffect(() => {
+    if (!item || story?.mine) return;
+    watched.current = true;
+    api.viewStory(item.id).catch(() => {});
+  }, [item?.id, story?.mine]); // eslint-disable-line
+  useEffect(() => () => { if (watched.current) clearAsyncCache(); }, []); // eslint-disable-line
   // music attached to the story plays while it is on screen
   useEffect(() => {
     const au = item?.audio; if (!au) return;
