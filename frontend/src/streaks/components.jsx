@@ -21,7 +21,7 @@ export function PhotoStreakBadge({ p, size = 'sm', friendName = 'your friend' })
     : `${p.count} day photo streak${p.fade === 1 ? ', inactive, send a photo to keep it' : ''} with ${friendName}`;
   return (
     <span className={`ph-badge ${size} ${active ? 'active' : 'inactive'} fade-${p.fade}`} role="img" aria-label={label} title={label}>
-      <span className="ph-circle" aria-hidden><Camera size={size === 'sm' ? 12 : 17} strokeWidth={2.2} color="#111" /></span>
+      <span className="ph-circle" aria-hidden><Camera size={size === "sm" ? 12 : 17} strokeWidth={2.2} /></span>
       {p.count > 0 && <b>{p.count}</b>}
     </span>
   );

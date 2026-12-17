@@ -2883,3 +2883,9 @@ button.yp-row:disabled { opacity: .55; }
 [data-theme='dark'] .d3-msg { color: #cfd6ff; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .15); box-shadow: none; }
 [data-theme='dark'] .d3-tile { border-color: rgba(255, 255, 255, .25); }
 @media (prefers-reduced-motion: reduce) { .d3-hero-art, .d3-spark { animation: none; } }
+
+/* Photo-streak camera: black outline on a light disc in the light theme, white outline on a dark disc in the dark theme */
+.ph-badge .ph-circle { background: #fff; }
+.ph-badge .ph-circle svg { color: #111; stroke: #111; }
+[data-theme='dark'] .ph-badge .ph-circle { background: #0b0c14; }
+[data-theme='dark'] .ph-badge .ph-circle svg { color: #fff; stroke: #fff; }
