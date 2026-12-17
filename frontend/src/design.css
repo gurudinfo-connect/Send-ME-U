@@ -2956,3 +2956,9 @@ button.snap-card.new:active { transform: scale(.98); }
 .composer.cv > button.cv-mic { width: 60px; height: 60px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--cv-accent); color: #fff; box-shadow: var(--cv-shadow); }
 .composer.cv > button.cv-mic.rec { background: #ff3b5c; animation: pulse 1s infinite; }
 .composer.cv > button.cv-mic:active { transform: scale(.94); }
+
+/* streak camera: choose people */
+.cs-people { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-top: 4px; }
+.cs-people .cs-all { margin: 0 10px; width: auto; background: rgba(255, 255, 255, .08); }
+.cs-people .cs-all.on { background: rgba(255, 138, 61, .2); }
+.cs-people .cs-all.on .snap-check { background: linear-gradient(135deg, var(--st-1, #ff8a3d), var(--st-2, #ff4d6d)); border-color: transparent; }

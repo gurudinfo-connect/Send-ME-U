@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useNavigationType } from 'react-router-dom';
 
 let homeScroll = 0; // remembered so Back from Private Space etc. returns to the same spot in the chat list
-import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Users } from 'lucide-react';
+import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Camera, Users } from 'lucide-react';
 import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, BrandLogo, ProfilePreview, Button } from '../components/ui';
 import { api, USE_MOCK } from '../services/api';
 import { useUI, usePrivate, useChatPrefs, isMuted } from '../store';
@@ -10,6 +10,7 @@ import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
 import { useStreaks } from '../streaks/hooks';
 import { StreakBadge } from '../streaks/components';
 import { streakService } from '../services/streakService';
+import ChatSnap from '../chat/ChatSnap';
 import { useStoryRings } from '../media/StoryRing';
 
 // The server sends the last-message time as an ISO timestamp ("2026-12-14T11:43:12.792Z"); show it the way chat apps do.
@@ -64,6 +65,7 @@ export default function Home() {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const streaks = useStreaks();
+  const [snap, setSnap] = useState(false); // streak camera
   const rings = useStoryRings();
   const [pv, setPv] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -183,6 +185,8 @@ export default function Home() {
         {list.map((c) => <ChatRow key={c.id} c={c} story={rings[c.friendId]} onStory={selectedIds.length ? undefined : (g) => nav(`/stories?u=${encodeURIComponent(g.id)}`)} onAvatar={(ct, r) => selectedIds.length ? toggleSelected(ct) : setPv({ ...ct, rect: r })} streak={streaks.byId[c.id]} onClick={() => nav(c.type === 'couple' ? '/private/couple' : `/chats/${c.id}`)} onLongPress={toggleSelected} selected={selectedIds.includes(c.id)} selectionMode={selectedIds.length > 0} />)}
         </div>
       </div>
+      {selectedIds.length === 0 && <button className="snap-fab" aria-label="Open streak camera" onClick={() => setSnap(true)}><Camera size={26} /></button>}
+      <ChatSnap open={snap} onClose={() => setSnap(false)} chats={all} streaks={streaks.byId} onSent={() => { streaks.reload(); convos.reload(); }} />
       <ProfilePreview contact={pv} from={pv?.rect} onClose={() => setPv(null)} />
     </div>
   );
