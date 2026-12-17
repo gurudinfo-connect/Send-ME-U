@@ -2794,12 +2794,12 @@ button.yp-row:disabled { opacity: .55; }
 
 /* ===== Streak badges: circled camera (orange = active, blue = inactive) + flame (orange / blue) ===== */
 .ph-badge { gap: 4px; font-weight: 600; }
-.ph-badge .ph-circle { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; box-sizing: border-box; flex: none; }
+.ph-badge .ph-circle { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box; flex: none; }
 .ph-badge.lg .ph-circle { width: 28px; height: 28px; }
 .ph-badge.active { color: #ff7a1a; }
-.ph-badge.active .ph-circle { background: linear-gradient(135deg, #ffb347, #ff7a1a); box-shadow: 0 0 0 1px rgba(255, 122, 26, .35); }
+.ph-badge.active .ph-circle { background: #fff; border: 2.5px solid #ff7a1a; }
 .ph-badge.inactive { color: #2f6bff; opacity: 1; filter: none; }
-.ph-badge.inactive .ph-circle { background: linear-gradient(135deg, #7fb0ff, #3d8bff); box-shadow: 0 0 0 1px rgba(47, 107, 255, .35); }
+.ph-badge.inactive .ph-circle { background: #fff; border: 2.5px solid #2f6bff; }
 .ph-badge.fade-2 { opacity: .55; }
 .ph-badge.fade-2 b { text-decoration: line-through; }
 .st-badges { display: inline-flex; align-items: center; gap: 8px; }
