@@ -314,6 +314,7 @@ export const api = {
   createHighlight: (title, storyIds) => call(() => http.post('/highlights', { title, storyIds }), () => ({})),
   deleteHighlight: (id) => call(() => http.delete(`/highlights/${id}`), () => ({ ok: true })),
   updateMe: (b) => call(() => http.put('/users/me', b), () => Object.assign(db.me, b)),
+  removeAvatar: () => call(() => http.delete('/users/me/avatar'), () => { db.me.avatar = null; return db.me; }),
   uploadAvatar: (file) => call(() => http.post('/users/me/avatar', form({ avatar: file }), multipart), () => { db.me.avatar = URL.createObjectURL(file); return db.me; }),
   // chats
   conversations: (params) => call(() => http.get('/conversations', { params }), () => {

@@ -9,11 +9,14 @@ import {
   Link2,
   QrCode,
   UserCircle2,
-  CircleDot
+  CircleDot,
+  Camera,
+  Images,
+  Trash2
 } from 'lucide-react';
 
 import { useAuth, useUI } from '../store';
-import { useAsync } from '../components/ui';
+import { useAsync, Modal } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
 import { PeopleSheet } from '../profile/ProfileParts';
@@ -29,7 +32,9 @@ export default function TimelineProfile() {
   const name = user?.name || 'My Profile';
   const handle = (user?.handle || '').replace(/^@/, '');
   const avatar = user?.avatar;
-  const avatarInput = useRef(null);   // "Edit avatar": picks a new profile photo
+  const avatarInput = useRef(null);
+  const avatarCam = useRef(null);      // "Change photo" > Take photo
+  const [photoSheet, setPhotoSheet] = useState(false);   // "Edit avatar": picks a new profile photo
   const storyInput = useRef(null);    // tap on the photo: picks a photo / video for a new story
   const [sheet, setSheet] = useState(null); // 'followers' | 'following'
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -112,6 +117,22 @@ export default function TimelineProfile() {
     } catch { notify('Could not create the QR code'); }
   };
   const editAvatar = () => { setMenu(false); setTimeout(() => avatarInput.current?.click(), 0); };
+  const changePhoto = () => { setMenu(false); setPhotoSheet(true); };
+  const photoFromCamera = () => { setPhotoSheet(false); setTimeout(() => avatarCam.current?.click(), 0); };
+  const photoFromGallery = () => { setPhotoSheet(false); setTimeout(() => avatarInput.current?.click(), 0); };
+  const removePhoto = async () => {
+    setPhotoSheet(false);
+    setAvatarBusy(true);
+    try {
+      const updated = await api.removeAvatar();
+      setUser({ ...useAuth.getState().user, ...(updated || {}), avatar: null });
+      notify('Profile photo removed');
+    } catch (error) {
+      notify(errMsg(error));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
   const viewStory = () => { setMenu(false); if (myStory) nav(`/stories?u=${encodeURIComponent(myStory.id)}`); };
 
   const shareProfile = async () => {
@@ -204,6 +225,7 @@ export default function TimelineProfile() {
             </button>
             <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
             <input ref={avatarInput} type="file" accept="image/*" hidden onChange={pickAvatar} />
+            <input ref={avatarCam} type="file" accept="image/*" capture="user" hidden onChange={pickAvatar} />
 
             <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('following')} onKeyDown={x => x.key === 'Enter' && setSheet('following')}>
               <strong>{user.following ?? 0}</strong>
@@ -257,11 +279,18 @@ export default function TimelineProfile() {
             <button type="button" onClick={() => { setMenu(false); shareProfile(); }}><span><Share2 size={22} /></span>Share profile</button>
             <button type="button" onClick={copyLink}><span><Link2 size={22} /></span>Copy link</button>
             <button type="button" onClick={showQr}><span><QrCode size={22} /></span>QR code</button>
+            <button type="button" onClick={changePhoto}><span><Camera size={22} /></span>Change photo</button>
             <button type="button" onClick={editAvatar}><span><UserCircle2 size={22} /></span>Edit avatar</button>
             {hasStory && <button type="button" onClick={viewStory}><span><CircleDot size={22} /></span>View story</button>}
           </div>
         </div>
       )}
+
+      <Modal open={photoSheet} onClose={() => setPhotoSheet(false)} title="Change profile photo">
+        <button type="button" className="menu-row" onClick={photoFromCamera}><span className="ic" style={{ background: '#e2ecff', color: '#2f6bff' }}><Camera size={20} /></span><span className="grow">Take photo</span></button>
+        <button type="button" className="menu-row" onClick={photoFromGallery}><span className="ic" style={{ background: '#e9e2ff', color: '#1236c9' }}><Images size={20} /></span><span className="grow">Choose from gallery</span></button>
+        {avatar && <button type="button" className="menu-row" onClick={removePhoto}><span className="ic" style={{ background: '#ffe1ec', color: '#ff4d6d' }}><Trash2 size={20} /></span><span className="grow" style={{ color: '#ff4d6d' }}>Remove current photo</span></button>}
+      </Modal>
 
       {qr && (
         <div className="tm-pop qr" role="dialog" aria-modal="true" aria-label="Profile QR code" onClick={() => setQr(null)}>

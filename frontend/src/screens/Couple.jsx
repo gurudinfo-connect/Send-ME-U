@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Image as Img, BookOpen, Target, Heart, ChevronRight, Plus, Trash2, Upload, Link2, Check, MapPin } from 'lucide-react';
+import { Image as Img, BookOpen, Target, Heart, ChevronRight, Plus, Trash2, Upload, Link2, Check, MapPin, X } from 'lucide-react';
 import { Avatar, AppHeader, Button, TextField, Modal, Empty, ErrorState, ListSkeleton, Skeleton, useAsync, daysUntil } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
@@ -105,19 +105,101 @@ export function Journal() {
 
 export function SharedGallery() {
   const notify = useUI((s) => s.notify);
+  const me = useAuth((s) => s.user);
   const m = useAsync(() => api.media({ album: 'Couple' }), []);
   const f = useRef(null);
-  const up = async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const r = await api.uploadMedia(file, 'Couple'); m.setData((d) => [r, ...d]); notify('Added to gallery'); } catch (er) { notify(errMsg(er)); } };
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState([]);     // ids chosen for deletion
+  const [viewing, setViewing] = useState(null); // photo opened full-size
+  const [confirm, setConfirm] = useState(null); // array of items waiting for "Delete?" confirmation
+  const [busy, setBusy] = useState(false);
+
+  const items = m.data || [];
+  // only the person who uploaded a picture can delete it (the server enforces this too)
+  const isMine = (x) => x.mine !== false && (x.ownerId == null || x.ownerId === me?.id || x.mine === true);
+
+  const up = async (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; try { const r = await api.uploadMedia(file, 'Couple'); m.setData((d) => [r, ...d]); notify('Added to gallery'); } catch (er) { notify(errMsg(er)); } };
+
+  const exitSelect = () => { setSelecting(false); setPicked([]); };
+  const tapTile = (x) => {
+    if (!selecting) return setViewing(x);
+    if (!isMine(x)) return notify('Only the person who added this can delete it');
+    setPicked((p) => (p.includes(x.id) ? p.filter((i) => i !== x.id) : [...p, x.id]));
+  };
+
+  const doDelete = async () => {
+    const list = confirm || [];
+    if (!list.length || busy) return;
+    setBusy(true);
+    const gone = [];
+    for (const x of list) {
+      try { await api.deleteMedia(x.id); gone.push(x.id); } catch (er) { notify(errMsg(er)); }
+    }
+    if (gone.length) {
+      m.setData((d) => d.filter((x) => !gone.includes(x.id)));
+      notify(gone.length === 1 ? 'Picture deleted' : `${gone.length} pictures deleted`);
+    }
+    setBusy(false); setConfirm(null); setViewing(null); exitSelect();
+  };
+
+  const right = items.length
+    ? (selecting
+      ? <button className="icon-btn" style={{ width: 'auto', padding: '0 10px', fontWeight: 600 }} onClick={exitSelect}>Cancel</button>
+      : <><button className="icon-btn" style={{ width: 'auto', padding: '0 10px', fontWeight: 600 }} onClick={() => setSelecting(true)}>Select</button>
+        <button className="icon-btn" aria-label="Upload" onClick={() => f.current.click()}><Upload size={22} /></button></>)
+    : <button className="icon-btn" aria-label="Upload" onClick={() => f.current.click()}><Upload size={22} /></button>;
+
   return (
     <div className="screen">
-      <AppHeader back fallback="/private/couple" title="Shared Gallery" right={<button className="icon-btn" aria-label="Upload" onClick={() => f.current.click()}><Upload size={22} /></button>} />
+      <AppHeader back fallback="/private/couple" title={selecting ? (picked.length ? `${picked.length} selected` : 'Select pictures') : 'Shared Gallery'} right={right} />
       <input ref={f} type="file" accept="image/*,video/*" hidden onChange={up} />
-      <div className="scroll">
+      <div className="scroll" style={selecting ? { paddingBottom: 96 } : undefined}>
         {m.loading && <ListSkeleton n={2} />}
         {m.error && <ErrorState message={m.error} onRetry={m.reload} />}
         {m.data?.length === 0 && <Empty icon={Img} title="Nothing shared yet" text="Upload photos for just the two of you." />}
-        <div className="masonry">{(m.data || []).map((x) => <div key={x.id} className="tile"><img src={x.src} alt="" /></div>)}</div>
+        <div className="masonry">
+          {items.map((x) => {
+            const on = picked.includes(x.id);
+            return (
+              <button type="button" key={x.id} className="tile" onClick={() => tapTile(x)} aria-label={selecting ? (on ? 'Deselect picture' : 'Select picture') : 'Open picture'}
+                style={{ padding: 0, border: 0, background: 'none', opacity: selecting && !isMine(x) ? 0.45 : 1, outline: on ? '3px solid var(--blue, #2f6bff)' : 'none', outlineOffset: -3 }}>
+                {x.type === 'video' ? <img src={x.poster || x.thumb || x.src} alt="" /> : <img src={x.src} alt="" />}
+                {x.type === 'video' && <span className="dur">{x.duration || 'Video'}</span>}
+                {selecting && <span className="sel-mark" style={on ? undefined : { background: 'rgba(0,0,0,.35)', border: '2px solid #fff' }}>{on && <Check size={14} strokeWidth={3} />}</span>}
+              </button>
+            );
+          })}
+        </div>
       </div>
+
+      {selecting && (
+        <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50, padding: '12px 16px calc(14px + env(safe-area-inset-bottom, 0px))', background: 'var(--card, #fff)', boxShadow: '0 -8px 24px rgba(0,0,0,.12)' }}>
+          <Button disabled={!picked.length} onClick={() => setConfirm(items.filter((x) => picked.includes(x.id)))} style={{ background: picked.length ? '#ff4d6d' : undefined }}>
+            <Trash2 size={18} /> Delete{picked.length ? ` (${picked.length})` : ''}
+          </Button>
+        </div>
+      )}
+
+      {viewing && (
+        <div className="overlay" style={{ background: 'rgba(0,0,0,.94)', alignItems: 'center', zIndex: 9000 }} onClick={() => setViewing(null)}>
+          <div style={{ position: 'absolute', top: 'calc(10px + env(safe-area-inset-top, 0px))', left: 12, right: 12, display: 'flex', justifyContent: 'space-between' }} onClick={(e) => e.stopPropagation()}>
+            <button className="icon-btn" aria-label="Close" style={{ color: '#fff' }} onClick={() => setViewing(null)}><X size={26} /></button>
+            {isMine(viewing) && <button className="icon-btn" aria-label="Delete picture" style={{ color: '#ff6b87' }} onClick={() => setConfirm([viewing])}><Trash2 size={24} /></button>}
+          </div>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', display: 'grid', placeItems: 'center' }}>
+            {viewing.type === 'video'
+              ? <video src={viewing.src} poster={viewing.poster} controls autoPlay playsInline style={{ maxWidth: '100%', maxHeight: '82vh' }} />
+              : <img src={viewing.src} alt="" style={{ maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain' }} />}
+          </div>
+          {!isMine(viewing) && <p style={{ position: 'absolute', bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', color: '#aab', fontSize: 13, margin: 0 }}>Added by your partner — only they can delete it</p>}
+        </div>
+      )}
+
+      <Modal open={!!confirm} onClose={() => !busy && setConfirm(null)} title={confirm?.length > 1 ? `Delete ${confirm.length} pictures?` : 'Delete this picture?'}>
+        <p className="muted" style={{ margin: '0 0 14px', fontSize: 14 }}>It will be removed from the Shared Gallery for both of you. This can't be undone.</p>
+        <Button onClick={doDelete} disabled={busy} style={{ background: '#ff4d6d' }}>{busy ? 'Deleting…' : 'Delete'}</Button>
+        <button type="button" className="menu-row" style={{ justifyContent: 'center', marginTop: 8 }} disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+      </Modal>
     </div>
   );
 }
