@@ -2965,24 +2965,25 @@ button.snap-card.new:active { transform: scale(.98); }
 
 /* ───────── Our Space: partners calendar (HIM / HER / Both / Free) ───────── */
 .cc2 { --him: #1d6bff; --her: #ff8a00; --both: #8b6cf0; --free: #d7dbee; }
-.cc2 .cal-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.cc2 .lg { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 10%, transparent); font-size: 12.5px; font-weight: 500; color: var(--text); }
-.cc2 .lg i { width: 18px; height: 11px; border-radius: 4px; background: var(--him); }
+.cc2 .cal-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 2px 0 6px; }
+.cc2 .lg { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; font-size: 12px; font-weight: 400; color: var(--muted); }
+.cc2 .lg i { width: 8px; height: 8px; border-radius: 50%; background: var(--him); }
 .cc2 .lg.her i { background: var(--her); }
-.cc2 .lg.both i { background: linear-gradient(90deg, #6f8bff, #c77dff); }
-.cc2 .lg.free i { background: transparent; border: 1.5px solid var(--free); }
-.cc2 .cal-head { padding: 4px 6px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 14px; }
-.cc2 .cal-head h2 { display: inline-flex; align-items: center; gap: 4px; font-size: 16.5px; font-weight: 700; }
-.cc2 .cal-grid { gap: 5px; }
-.cc2 .cal-grid .dow { font-size: 12px; font-weight: 500; color: var(--text); padding: 6px 0 4px; }
-.cc2 .cal-day { aspect-ratio: 1 / .92; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; padding: 5px 0 0 7px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 92%, var(--muted)); font-size: 13px; font-weight: 500; color: var(--text); text-align: left; transition: background .15s, border-color .15s; }
-.cc2 .cal-day .n { line-height: 1.1; }
-.cc2 .cal-day.off { opacity: .4; color: var(--text); outline: 0; }
-.cc2 .cal-day.today:not(.sel) { outline: 0; border-color: var(--him); }
-.cc2 .cal-day.sel { background: color-mix(in srgb, var(--him) 12%, var(--card)); color: var(--text); border: 2px solid var(--him); padding: 4px 0 0 6px; box-shadow: none; }
-.cc2 .cal-day .dot { position: absolute; right: 7px; bottom: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--him); }
+.cc2 .lg.both i { background: var(--both); }
+.cc2 .lg.free i { background: transparent; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.cc2 .cal-head { padding: 2px 4px 10px; margin: 0; border: 0; }
+.cc2 .cal-head h2 { display: inline-flex; align-items: center; font-size: 16.5px; font-weight: 600; }
+.cc2 .cal-grid { gap: 2px 0; }
+.cc2 .cal-grid .dow { font-size: 12px; font-weight: 400; color: var(--muted); padding: 8px 0 10px; }
+.cc2 .cal-day { aspect-ratio: auto; height: 46px; width: 46px; max-width: 100%; margin: 0 auto; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; font-size: 15px; font-weight: 400; color: var(--text); text-align: center; transition: background .15s, box-shadow .15s; }
+.cc2 .cal-day .n { line-height: 1; }
+.cc2 .cal-day.off { opacity: 1; color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.cc2 .cal-day.today:not(.sel) { outline: 0; box-shadow: inset 0 0 0 1.5px var(--him); }
+.cc2 .cal-day.sel { background: linear-gradient(135deg, #1236c9, #1d6bff); color: #fff; border: 0; padding: 0; box-shadow: 0 6px 16px rgba(29, 92, 255, .45); }
+.cc2 .cal-day .dot { position: absolute; left: 50%; bottom: 3px; right: auto; transform: translateX(-50%); width: 5px; height: 5px; border-radius: 50%; background: var(--him); }
 .cc2 .cal-day .dot.her { background: var(--her); }
-.cc2 .cal-day .dot.both { background: linear-gradient(135deg, #6f8bff, #c77dff); }
+.cc2 .cal-day .dot.both { background: var(--both); }
+.cc2 .cal-day.sel .dot { box-shadow: 0 0 0 1.5px #fff; }
 .cc2 .cal-day:focus-visible { outline: 2px solid var(--him); outline-offset: 2px; }
 
 .cc2 .tl { display: grid; gap: 4px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }

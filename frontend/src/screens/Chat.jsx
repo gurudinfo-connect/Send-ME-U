@@ -593,6 +593,7 @@ export function Chat() {
 function notificationTarget(x) {
   const d = x.data || {}; const t = String(x.type || '').toLowerCase();
   if (x.event_id || d.eventId) return `/calls/events/${x.event_id || d.eventId}`;
+  if (t === 'couple_update' && d.coupleId) return '/private/couple';
   if (d.conversationId) return `/chats/${d.conversationId}`;
   if (t === 'follow' || t === 'follow_request') return d.userId ? `/people/${d.userId}` : null;
   if (t === 'call') return '/calls';
@@ -604,12 +605,37 @@ function notificationTarget(x) {
   return null;
 }
 
+// Old couple notifications were stored with garbled emoji ("ðŸ’ž"). Undo that on display so they read correctly.
+const CP1252 = { 0x20ac: 0x80, 0x201a: 0x82, 0x192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x2c6: 0x88, 0x2030: 0x89, 0x160: 0x8a, 0x2039: 0x8b, 0x152: 0x8c, 0x17d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x2dc: 0x98, 0x2122: 0x99, 0x161: 0x9a, 0x203a: 0x9b, 0x153: 0x9c, 0x17e: 0x9e, 0x178: 0x9f };
+function unGarble(str) {
+  if (typeof str !== 'string' || !/[ðâÃ]/.test(str)) return str;
+  try {
+    const bytes = Uint8Array.from(Array.from(str, (ch) => { const c = ch.codePointAt(0); const b = c < 256 ? c : CP1252[c]; if (b === undefined) throw new Error('no'); return b; }));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch { return str; }
+}
+
 export function Notifications() {
   const nav = useNavigate(); const notify = useUI((s) => s.notify);
   const n = useAsync(() => api.notifications(), []);
+  const cp = useAsync(() => api.couple().catch(() => null), []);   // tells us which couple invitations are still waiting for an answer
+  const [busy, setBusy] = useState('');
+  const pending = new Set((cp.data?.pendingIn || []).map((i) => i.id));
+  useEffect(() => subscribeCouple((name) => { if (name === 'couple:updated') { cp.reload(); n.reload(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const respond = async (x, status) => {
     try { await api.ceRespond(x.event_id, status); n.setData((d) => d.map((r) => (r.id === x.id ? { ...r, actionable: false, text: `${r.text} · ${status === 'accepted' ? 'Going' : 'Declined'}` } : r))); notify(status === 'accepted' ? 'You are going' : 'Declined'); }
     catch (e) { notify(errMsg(e)); n.reload(); }
+  };
+  const answerInvite = async (x, accept) => {
+    const id = x.data?.inviteId; if (!id || busy) return;
+    setBusy(id);
+    try {
+      if (accept) await api.acceptCouple(id); else await api.rejectCouple(id);
+      clearAsyncCache();
+      notify(accept ? 'You are connected ❤️ Your Our Space is ready' : 'Invitation declined');
+      if (accept) { nav('/private/couple'); return; }
+      cp.reload(); n.reload();
+    } catch (e) { notify(errMsg(e)); cp.reload(); n.reload(); } finally { setBusy(''); }
   };
   const open = (x) => {
     const to = notificationTarget(x);
@@ -624,15 +650,24 @@ export function Notifications() {
         {n.loading && <ListSkeleton n={3} />}
         {n.error && <ErrorState message={n.error} onRetry={n.reload} />}
         {n.data?.length === 0 && <Empty title="All caught up" text="No new notifications." />}
-        {(n.data || []).map((x) => (
-          <div key={x.id} className="menu-row" role={notificationTarget(x) ? 'button' : undefined} style={notificationTarget(x) ? { cursor: 'pointer', flexWrap: 'wrap' } : { flexWrap: 'wrap' }} onClick={notificationTarget(x) ? () => open(x) : undefined}>
-            <span className="grow">{x.text}</span><span className="muted">{x.ago}</span>
-            {x.actionable && <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
-              <Button variant="outline" className="btn-sm" onClick={() => respond(x, 'declined')}>Decline</Button>
-              <Button className="btn-sm" onClick={() => respond(x, 'accepted')}>Accept</Button>
-            </span>}
-          </div>
-        ))}
+        {(n.data || []).map((x) => {
+          const invite = String(x.type).toLowerCase() === 'couple_invite' && x.data?.inviteId;
+          const waiting = invite && pending.has(x.data.inviteId);
+          return (
+            <div key={x.id} className="menu-row" role={notificationTarget(x) ? 'button' : undefined} style={notificationTarget(x) ? { cursor: 'pointer', flexWrap: 'wrap' } : { flexWrap: 'wrap' }} onClick={notificationTarget(x) ? () => open(x) : undefined}>
+              <span className="grow">{unGarble(x.text)}</span><span className="muted">{x.ago}</span>
+              {x.actionable && <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                <Button variant="outline" className="btn-sm" onClick={() => respond(x, 'declined')}>Decline</Button>
+                <Button className="btn-sm" onClick={() => respond(x, 'accepted')}>Accept</Button>
+              </span>}
+              {waiting && <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                <Button variant="outline" className="btn-sm" disabled={!!busy} onClick={() => answerInvite(x, false)}>Decline</Button>
+                <Button className="btn-sm" loading={busy === x.data.inviteId} disabled={!!busy} onClick={() => answerInvite(x, true)}>Accept</Button>
+              </span>}
+              {invite && !waiting && cp.data && <span className="muted" style={{ width: '100%', fontSize: 12.5 }}>{cp.data.linked ? 'Answered' : 'No longer open'}</span>}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

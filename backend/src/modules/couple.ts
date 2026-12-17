@@ -100,7 +100,7 @@ coupleRouter.post('/invite', validate({ body: z.object({ userId: uuid.optional()
     return tx.coupleConnection.create({ data: { inviterId: me, inviteeId: target.id, startDate: toDate(b.startDate), anniversary: toDate(b.anniversary) } });
   });
   const inviter = await prisma.user.findUniqueOrThrow({ where: { id: me } });
-  await notify({ userId: target.id, actorId: me, type: 'COUPLE_INVITE', title: 'Couple invitation ðŸ’ž', body: `${inviter.fullName} invited you to connect as a couple`, data: { inviteId: invite.id } });
+  await notify({ userId: target.id, actorId: me, type: 'COUPLE_INVITE', title: 'Couple invitation 💞', body: `${inviter.fullName} invited you to connect as a couple`, data: { inviteId: invite.id } });
   emitToUsers([me, target.id], 'couple:updated', { id: invite.id });
   res.status(201).json({ sent: true, id: invite.id });
 }));
@@ -131,7 +131,7 @@ const decide = (accept: boolean) => wrap(async (req, res) => {
     return tx.coupleConnection.update({ where: { id: invite.id }, data: { status: 'ACTIVE', respondedAt: new Date(), startDate: invite.startDate ?? new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`), conversationId: conv.id } });
   });
   const mine = await prisma.user.findUniqueOrThrow({ where: { id: me } });
-  await notify({ userId: invite.inviterId, actorId: me, type: 'COUPLE_UPDATE', title: 'Youâ€™re connected ðŸ’ž', body: `${mine.fullName} accepted your invitation`, data: { coupleId: couple.id, conversationId: couple.conversationId } });
+  await notify({ userId: invite.inviterId, actorId: me, type: 'COUPLE_UPDATE', title: 'You’re connected 💞', body: `${mine.fullName} accepted your invitation`, data: { coupleId: couple.id, conversationId: couple.conversationId } });
   emitToUsers([me, invite.inviterId], 'couple:updated', { id: couple.id });
   res.json({ ok: true, status: 'active', couple: await coupleView(me) });
 });

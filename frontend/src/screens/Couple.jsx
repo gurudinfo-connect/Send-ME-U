@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Image as Img, BookOpen, Target, Heart, ChevronRight, Plus, Trash2, Upload, Link2, Check, MapPin, X } from 'lucide-react';
-import { Avatar, AppHeader, Button, TextField, Modal, Empty, ErrorState, ListSkeleton, Skeleton, useAsync, daysUntil } from '../components/ui';
+import { Avatar, AppHeader, Button, TextField, Modal, Empty, ErrorState, ListSkeleton, Skeleton, useAsync, daysUntil, clearAsyncCache } from '../components/ui';
+import { subscribeCouple } from '../services/socket';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { sceneArt } from '../data/art';
@@ -239,19 +240,55 @@ export function Goals() {
 
 export function Invite() {
   const notify = useUI((s) => s.notify);
+  const nav = useNavigate();
+  const c = useAsync(() => api.couple().catch(() => null), []);
+  const [acting, setActing] = useState('');
+  useEffect(() => subscribeCouple((name) => { if (name === 'couple:updated') { clearAsyncCache(); c.reload(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const incoming = c.data?.pendingIn || [], outgoing = c.data?.pendingOut || [];
+  const answer = async (inv, accept) => {
+    if (acting) return;
+    setActing(inv.id);
+    try {
+      if (accept) await api.acceptCouple(inv.id); else await api.rejectCouple(inv.id);
+      clearAsyncCache();
+      if (accept) { notify('You are connected ❤️ Your Our Space is ready'); nav('/private/couple', { replace: true }); return; }
+      notify('Invitation declined'); c.reload();
+    } catch (e) { notify(errMsg(e)); c.reload(); } finally { setActing(''); }
+  };
+  const withdraw = async (inv) => { try { await api.withdrawCoupleInvite(inv.id); clearAsyncCache(); notify('Invitation withdrawn'); c.reload(); } catch (e) { notify(errMsg(e)); } };
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
   const code = 'SMU-' + (useAuth.getState().user?.id || 'u0').toUpperCase() + '-2026';
   const send = async () => {
     if (!v.trim()) return notify('Enter their email or phone');
     setBusy(true);
-    try { await api.invitePartner({ identifier: v.trim() }); notify('Invitation sent ❤️'); setV(''); } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
+    try { await api.invitePartner({ identifier: v.trim() }); notify('Invitation sent ❤️'); setV(''); clearAsyncCache(); c.reload(); } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <div className="screen soft-screen">
       <AppHeader back fallback="/private/couple" title="Invite partner" />
       <div className="scroll">
         <div className="center" style={{ margin: '10px 0 20px' }}><Heart size={64} color="#ff4d6d" fill="#ff4d6d" className="float" /></div>
+        {incoming.map((inv) => (
+          <div key={inv.id} className="card" style={{ padding: 14, marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <Avatar src={inv.from?.avatar} size={48} />
+              <div className="grow" style={{ minWidth: 0 }}><b>{inv.from?.name || 'Someone'}</b><div className="muted" style={{ fontSize: 13 }}>invited you to connect as a couple</div></div>
+            </div>
+            <p className="muted" style={{ fontSize: 12.5, margin: '10px 0 12px' }}>Only the two of you will be linked. Your other chats stay separate.</p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button variant="outline" className="btn-sm" disabled={!!acting} onClick={() => answer(inv, false)}>Decline</Button>
+              <Button className="btn-sm" loading={acting === inv.id} disabled={!!acting} onClick={() => answer(inv, true)}>Accept</Button>
+            </div>
+          </div>
+        ))}
+        {outgoing.map((inv) => (
+          <div key={inv.id} className="card" style={{ padding: 12, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Avatar src={inv.to?.avatar} size={40} />
+            <div className="grow" style={{ minWidth: 0 }}><b>{inv.to?.name || 'Your invite'}</b><div className="muted" style={{ fontSize: 12.5 }}>Waiting for them to accept</div></div>
+            <Button variant="outline" className="btn-sm" onClick={() => withdraw(inv)}>Withdraw</Button>
+          </div>
+        ))}
         <p className="muted center" style={{ marginBottom: 18 }}>Link accounts to unlock your private couple space: shared gallery, journal, goals and countdowns.</p>
         <TextField placeholder="Partner's email or phone" value={v} onChange={(e) => setV(e.target.value)} />
         <Button loading={busy} onClick={send}>Send invitation</Button>

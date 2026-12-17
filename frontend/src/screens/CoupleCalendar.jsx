@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2, User, ChevronDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2, User } from 'lucide-react';
 import { Button, TextField, Modal, Empty, ErrorState, Skeleton } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { subscribeCouple } from '../services/socket';
@@ -78,7 +78,7 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
 
       <div className="cal-head">
         <button className="icon-btn" aria-label="Previous month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() - 1, 1))}><ChevronLeft size={20} /></button>
-        <h2 aria-live="polite">{cur.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} <ChevronDown size={16} aria-hidden /></h2>
+        <h2 aria-live="polite">{cur.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
         <button className="icon-btn" aria-label="Next month" onClick={() => setCur(new Date(cur.getFullYear(), cur.getMonth() + 1, 1))}><ChevronRight size={20} /></button>
       </div>
 
