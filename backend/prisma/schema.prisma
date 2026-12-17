@@ -243,6 +243,7 @@ model User {
   auditLogs       AuditLog[]
   messageDeletions MessageDeletion[]
   starredMessages StarredMessage[]
+  snapViews       MessageSnapView[]
   dismissedSuggestions SuggestionDismissal[]
 
   @@index([status, createdAt])
@@ -664,6 +665,7 @@ model Message {
   pinnedAt        DateTime?
   pinnedById      String?     @db.Uuid
   expiresAt       DateTime?   // disappearing messages
+  oneTime         Boolean     @default(false) // snap: photo/video that each recipient can open once (unless they save it)
   createdAt       DateTime    @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -679,6 +681,7 @@ model Message {
   receipts    MessageReadReceipt[]
   deletions   MessageDeletion[]
   stars       StarredMessage[]
+  snapViews   MessageSnapView[]
 
   @@unique([conversationId, senderId, clientId])
   @@index([conversationId, createdAt(sort: Desc), id])
@@ -747,6 +750,21 @@ model MessageDeletion {
 
   @@id([messageId, userId])
   @@map("message_deletions")
+}
+
+// One row per recipient of a one-time snap: when they opened it, and whether they chose to keep it in the chat.
+model MessageSnapView {
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  openedAt  DateTime @default(now())
+  savedAt   DateTime?
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([openedAt])
+  @@map("message_snap_views")
 }
 
 model StarredMessage {

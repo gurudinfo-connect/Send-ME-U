@@ -6,7 +6,7 @@ import { emitToConversation } from '../lib/realtime';
 import { redis } from '../lib/redis';
 import { removeObject } from '../lib/storage';
 import { callEventReminderJob, expireCalls, scheduledCallReminderJob } from '../modules/calls';
-import { unreferenced } from '../modules/chat';
+import { purgeSnapMedia, unreferenced } from '../modules/chat';
 import { MS } from '../modules/common';
 import { streakReminderJob } from '../modules/streaks';
 import { storyMediaCleanup } from '../modules/stories';
@@ -50,6 +50,17 @@ export async function expireMessages(now = new Date()) {
     emitToConversation(m.conversationId, 'message:deleted', { id: m.id, conversationId: m.conversationId, scope: 'expired' });
   }
   return { messages: rows.length };
+}
+
+/** One-time snaps: files go once every recipient has opened (and nobody saved) a few minutes ago, or after 30 days if never opened. */
+export async function expireSnaps(now = new Date()) {
+  const rows = await prisma.message.findMany({
+    where: { oneTime: true, deletedAt: null, attachments: { some: {} }, snapViews: { none: { savedAt: { not: null } } }, OR: [{ snapViews: { some: { openedAt: { lte: new Date(now.getTime() - 10 * MS.min) } } } }, { createdAt: { lte: new Date(now.getTime() - 30 * 86_400_000) } }] },
+    select: { id: true, createdAt: true }, take: 200,
+  });
+  let purged = 0;
+  for (const m of rows) if (await purgeSnapMedia(m.id, m.createdAt.getTime() <= now.getTime() - 30 * 86_400_000)) purged += 1;
+  return { snaps: purged };
 }
 
 /** Stories vanish for viewers at expiresAt (queries filter on it); this removes the row's files a few minutes later. */
@@ -186,6 +197,7 @@ const every = (name: string, ms: number, fn: () => Promise<unknown>, lockMs = ms
 export function startJobs() {
   every('calls.expire', 15_000, () => expireCalls());
   every('messages.expire', 30_000, () => expireMessages());
+  every('snaps.expire', 60_000, () => expireSnaps());
   every('callevents.remind', 30_000, () => callEventReminderJob());
   every('calls.scheduled', 30_000, () => scheduledCallReminderJob());
   every('calendar.remind', 30_000, () => calendarReminders());

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Check as Tick } from 'lucide-react';
+import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Check as Tick } from 'lucide-react';
 import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
 import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
@@ -13,6 +13,8 @@ import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneCon
 import { useStreak, useStreakEvents } from '../streaks/hooks';
 import { StreakToast, Celebration, shareMilestoneCard } from '../streaks/components';
 import { EmojiPanel, AttachSheet } from '../chat/ChatPanels';
+import ChatSnap from '../chat/ChatSnap';
+import SnapViewer from '../chat/SnapViewer';
 import { lastSeenText } from '../services/lastSeen';
 import { useStoryRings } from '../media/StoryRing';
 
@@ -69,27 +71,50 @@ function StoryRef({ m }) {
   );
 }
 
-function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble }) {
+// A one-time snap in the chat: "Tap to view" for the receiver, a status line for the sender. Once it is saved it becomes a normal photo/video.
+function SnapCard({ m, mine, onView }) {
+  const st = m.snap?.state || (mine ? 'sent' : 'new');
+  const vid = m.type === 'video';
+  const Icon = vid ? Video : Camera;
+  const label = vid ? 'Video snap' : 'Snap';
+  const sub = mine
+    ? ({ sent: m.status === 'read' ? 'Opened' : m.status === 'delivered' ? 'Delivered' : 'Sent', opened: 'Opened', saved: 'Saved by them' }[st] || 'Sent')
+    : ({ new: 'Tap to view', opened: 'Opened', saved: 'Saved' }[st] || 'Opened');
+  const live = !mine && st === 'new';
+  const body = (
+    <>
+      <span className={`snap-ic ${vid ? 'vid' : 'pic'} ${mine || !live ? 'off' : ''}`}>{live || mine ? <Icon size={20} fill={mine && st === 'sent' ? 'currentColor' : 'none'} /> : <Eye size={20} />}</span>
+      <span className="snap-tx"><b>{label}</b><small>{sub}{m.duration && vid ? ` · ${m.duration}` : ''}</small></span>
+    </>
+  );
+  return live
+    ? <button type="button" className="snap-card new" aria-label={`Open ${label}. View once`} onClick={() => onView(m)}>{body}</button>
+    : <div className={`snap-card ${st}`} aria-label={`${label}. ${sub}`}>{body}</div>;
+}
+
+function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onViewSnap }) {
   const mine = m.from === 'me';
   const timer = useRef();
   const down = () => { timer.current = setTimeout(() => onLongPress(m), 450); };
   const up = () => clearTimeout(timer.current);
-  const isMedia = m.type === 'video' || m.type === 'image';
+  const snapHidden = !!m.oneTime && !m.src; // a snap nobody can see in the chat (not opened yet, opened, or sent by me)
+  const isMedia = !snapHidden && (m.type === 'video' || m.type === 'image');
   const short = m.type === 'text' && m.text.length < 34;
-  const userVideo = m.type === 'video' && m.src?.startsWith('blob:'); // a video you picked yourself: show it uncropped too
+  const userVideo = m.type === 'video' && (m.src?.startsWith('blob:') || (!!m.oneTime && !!m.src)); // a video you picked yourself: show it uncropped too
   const pic = m.type === 'image' || userVideo;
-  const cls = `bubble ${mine ? 'out' : 'in'} ${isMedia ? 'media-card' : ''} ${pic ? 'pic' : ''} ${short ? 'inline-time' : ''}`;
+  const cls = `bubble ${mine ? 'out' : 'in'} ${snapHidden ? 'snap-bub' : ''} ${isMedia ? 'media-card' : ''} ${pic ? 'pic' : ''} ${short ? 'inline-time' : ''}`;
   return (
     <div className={`mrow ${mine ? 'me' : ''} ${mark ? `mk-${mark}` : ''}`} data-mid={m.id} style={m.reaction ? { marginBottom: 10 } : undefined}>
       {!mine && <img className="mav" src={avatar} alt="" />}
       <div className={cls} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => { e.preventDefault(); onLongPress(m); }} onDoubleClick={() => onDouble?.(m)}>
         {m.type === 'text' && <span>{m.text}</span>}
+        {snapHidden && <SnapCard m={m} mine={mine} onView={onViewSnap} />}
         {m.type === 'story' && <StoryRef m={m} />}
         {m.type === 'voice' && <VoiceNote m={m} mine={mine} />}
-        {m.type === 'image' && <div className="pic-wrap"><img className="media full" src={m.src} alt="Shared" onClick={() => onOpen(m)} /><span className="pic-time">{fmtTime(m.at)}{mine && <Ticks status={m.status} />}</span></div>}
-        {m.type === 'video' && (
+        {!snapHidden && m.type === 'image' && <div className="pic-wrap"><img className="media full" src={m.src} alt="Shared" onClick={() => onOpen(m)} />{m.oneTime && <span className="snap-saved-tag"><Bookmark size={11} fill="currentColor" /> Saved</span>}<span className="pic-time">{fmtTime(m.at)}{mine && <Ticks status={m.status} />}</span></div>}
+        {!snapHidden && m.type === 'video' && (
           <div style={{ position: 'relative' }} onClick={() => onOpen(m)}>
-            {m.src?.startsWith('blob:') ? <video className="media full" src={m.src} /> : <img className="media" src={m.src} alt="Video" />}
+            {m.src?.startsWith('blob:') || m.oneTime ? <video className="media full" src={m.src} poster={m.poster || undefined} preload="metadata" playsInline muted /> : <img className="media" src={m.src} alt="Video" />}
             {!m.hasPlay && <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}><span style={{ width: 62, height: 62, borderRadius: '50%', background: 'rgba(255,255,255,.25)', display: 'grid', placeItems: 'center', border: '3px solid #fff' }}><Play size={26} color="#fff" fill="#fff" /></span></span>}
             <span className="media-meta"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Video size={18} fill="#fff" />{m.duration}</span><span>{fmtTime(m.at)}</span></span>
           </div>
@@ -97,7 +122,7 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble }) {
         {!isMedia && <div className="time">{starred && <Star size={12} fill="currentColor" aria-label="Starred" />}{fmtTime(m.at)}{mine && <Ticks status={m.status} />}</div>}
         {m.reaction && <span className="react">{m.reaction}</span>}
       </div>
-      {isMedia && !mine && <button className="fwd" aria-label="Forward" onClick={() => onOpen(m)}><Forward size={20} /></button>}
+      {isMedia && !mine && !m.oneTime && <button className="fwd" aria-label="Forward" onClick={() => onOpen(m)}><Forward size={20} /></button>}
     </div>
   );
 }
@@ -131,6 +156,8 @@ export function Chat() {
   const [rec, setRec] = useState(null); // {secs}
   const [react, setReact] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [snapCam, setSnapCam] = useState(false); // chat camera (tap = photo, hold = video, sent as a one-time snap)
+  const [viewing, setViewing] = useState(null); // the one-time snap being opened
   const [dd, setDd] = useState(false);
   const [pv, setPv] = useState(null); // rect of the tapped header avatar while the photo viewer is open
   const rings = useStoryRings();
@@ -199,8 +226,10 @@ export function Chat() {
     const onStatus = ({ id: mid, status }) => setMsgs((c) => c.map((m) => (m.id === mid ? { ...m, status } : m)));
     const onTyping = ({ conversationId, on, typing: t }) => conversationId === id && setTyping(!!(t ?? on)); // the server sends { typing }
     const onReact = ({ messageId, emoji: e }) => setMsgs((c) => c.map((m) => (m.id === messageId ? { ...m, reaction: e } : m)));
+    const onSnap = (m) => { if (m?.id && (m.conversationId === id || !m.conversationId)) setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, ...m, src: m.src } : x))); };
+    s.on('message:snap', onSnap);
     s.on('message:new', onNew); s.on('message:status', onStatus); s.on('typing', onTyping); s.on('message:reaction', onReact);
-    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
+    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); s.off('message:snap', onSnap); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
   }, [id]);
 
   useEffect(() => { if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [msgs, typing]);
@@ -241,6 +270,9 @@ export function Chat() {
     try { const m = await api.sendMedia(id, f, type); addMsg(m); stick.current = true; } catch (er) { notify(errMsg(er)); }
   };
 
+  // Called by the camera: throws on failure so the camera stays open and the person can retry
+  const sendSnap = async (file, type, durationMs) => { const m = await api.sendSnap(id, file, type, durationMs); addMsg(m); stick.current = true; };
+  const patchMsg = (mid, patch) => setMsgs((c) => c.map((x) => (x.id === mid ? { ...x, ...patch } : x)));
   const sendFiles = async (files) => {
     setMenu(false);
     for (const f of files) {
@@ -327,7 +359,7 @@ export function Chat() {
   const sendReport = () => { setPref(id, { reported: true, ...(alsoBlock ? { blocked: true } : {}) }); setSheet(null); notify(alsoBlock ? 'Reported and blocked' : 'Report sent'); };
   const exportChat = () => {
     if (!msgs.length) return notify('Nothing to export');
-    const body = (m) => (m.type === 'text' ? m.text : m.type === 'image' ? '<Photo omitted>' : m.type === 'video' ? '<Video omitted>' : '<Voice message omitted>');
+    const body = (m) => (m.type === 'text' ? m.text : m.oneTime && !m.src ? '<Snap omitted>' : m.type === 'image' ? '<Photo omitted>' : m.type === 'video' ? '<Video omitted>' : '<Voice message omitted>');
     const lines = msgs.map((m) => { const d = new Date(m.at); return `${isNaN(d) ? '' : `${d.toLocaleDateString()}, ${fmtTime(m.at)} - `}${m.from === 'me' ? 'You' : c?.name || 'Them'}: ${body(m)}`; });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain' }));
@@ -436,7 +468,7 @@ export function Chat() {
         {!loading && !error && !starOnly && msgs.length === 0 && <Empty title="No messages yet" text="Say hello 👋" />}
         {needle && matches.length === 0 && <span className="day-chip">No messages found</span>}
         {shownMsgs.length > 0 && <span className="day-chip">{starOnly ? 'Starred' : 'Today'}</span>}
-        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} />)}
+        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} onViewSnap={setViewing} />)}
         {typing && <div className="mrow"><img className="mav" src={c?.avatar} alt="" /><div className="typing" aria-label="Typing" style={{ alignSelf: 'auto' }}><i /><i /><i /></div></div>}
       </div>
 
@@ -459,6 +491,7 @@ export function Chat() {
             <button type="button" aria-label={emoji ? 'Show keyboard' : 'Emoji'} onClick={toggleEmoji}>{emoji ? <Keyboard size={30} strokeWidth={1.8} /> : <Smile size={30} strokeWidth={1.8} />}</button>
             <input ref={inputRef} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enterSend && send()} />
             {!text.trim() && <button type="button" aria-label="Attach" onClick={() => { setMenu(!menu); setEmoji(false); }}><Paperclip size={28} strokeWidth={1.8} /></button>}
+            {!text.trim() && <button type="button" className="cv-cam" aria-label="Open camera" onClick={() => { setMenu(false); setEmoji(false); setSnapCam(true); }}><Camera size={28} strokeWidth={1.8} /></button>}
             {text.trim() ? <button type="button" className="cv-mic" aria-label="Send" onClick={send}><Send size={24} /></button> : <button type="button" className="cv-mic" aria-label="Record voice message" onClick={startRec}><Mic size={28} /></button>}
           </div>
         </div>
@@ -544,10 +577,12 @@ export function Chat() {
           <Button variant="danger" onClick={() => { setMsgs([]); setSheet(null); notify('Chat cleared on this device'); }}>Clear</Button>
         </div>
       </Modal>
+      <ChatSnap open={snapCam} onClose={() => setSnapCam(false)} onSend={sendSnap} name={c?.name} />
+      {viewing && <SnapViewer msg={viewing} convoId={id} name={c?.name} onChange={(patch) => patchMsg(viewing.id, patch)} onClose={() => setViewing(null)} />}
       {preview && (
         <div className="story-view" onClick={() => setPreview(null)} style={{ zIndex: 60 }}>
           <button className="icon-btn" style={{ position: 'absolute', top: 16, right: 12, color: '#fff', zIndex: 3 }} aria-label="Close preview"><X size={26} /></button>
-          {preview.type === 'video' && preview.src?.startsWith('blob:') ? <video className="media" src={preview.src} controls autoPlay style={{ objectFit: 'contain' }} /> : <img className="media" src={preview.src} alt="" style={{ objectFit: 'contain' }} />}
+          {preview.type === 'video' && (preview.src?.startsWith('blob:') || preview.oneTime) ? <video className="media" src={preview.src} poster={preview.poster || undefined} playsInline controls autoPlay style={{ objectFit: 'contain' }} /> : <img className="media" src={preview.src} alt="" style={{ objectFit: 'contain' }} />}
         </div>
       )}
     </div>

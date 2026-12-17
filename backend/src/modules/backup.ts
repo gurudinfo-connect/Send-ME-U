@@ -47,6 +47,7 @@ async function buildSnapshot(me: string, includeVideos: boolean): Promise<Snapsh
         conversationId: c.id, deletedAt: null, deletions: { none: { userId: me } },
         ...(m.clearedAt ? { createdAt: { gt: m.clearedAt } } : {}),
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        NOT: { oneTime: true, snapViews: { none: { userId: me, savedAt: { not: null } } } }, // snaps you did not save are not backed up
       },
       orderBy: { createdAt: 'desc' }, take: room, include: { attachments: true },
     });

@@ -12,7 +12,7 @@ import SnapGallery, { useGallery } from './SnapGallery';
 // decides the actual streak changes. Photos can also be saved to the on-device Gallery.
 
 // One filter bubble: a tiny gradient swatch run through the same CSS filter the camera uses
-function FilterStrip({ value, onChange, label = 'Filters' }) {
+export function FilterStrip({ value, onChange, label = 'Filters' }) {
   const ref = useRef(null);
   useEffect(() => { ref.current?.querySelector('[aria-checked="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }, [value]);
   return (

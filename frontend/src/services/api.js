@@ -348,6 +348,25 @@ export const api = {
     const m = { id: uid(), from: 'me', at: new Date().toISOString(), status: 'sent', type, src: URL.createObjectURL(file), duration: type === 'voice' ? '0:05' : undefined };
     (db.messages[id] ||= mock.messagesFor(id)).push(m); streakService.record(id, { id: m.id, userId: 'u0', kind: type }); return m;
   }),
+  // One-time snaps: a photo/video the other person can open once. The server withholds the file until /open, and keeps it only if they /save it.
+  sendSnap: (id, file, type, durationMs) => call(() => http.post(`/conversations/${id}/media`, form({ file, type, oneTime: 'true', durationMs: durationMs ? Math.round(durationMs) : undefined }), multipart), () => {
+    const m = { id: uid(), from: 'me', at: new Date().toISOString(), status: 'sent', type, oneTime: true, snap: { state: 'sent' }, duration: type === 'video' && durationMs ? `0:${String(Math.max(1, Math.round(durationMs / 1000))).padStart(2, '0')}` : undefined };
+    (db.messages[id] ||= mock.messagesFor(id)).push({ ...m, _src: URL.createObjectURL(file) }); streakService.record(id, { id: m.id, userId: 'u0', kind: type }); return m;
+  }),
+  openSnap: (id, mid) => call(() => http.post(`/conversations/${id}/messages/${mid}/snap/open`), () => {
+    const m = (db.messages[id] || []).find((x) => x.id === mid); if (!m?._src) throw Object.assign(new Error('This snap is no longer available'), { status: 410 });
+    if (m.snap?.state === 'opened') throw Object.assign(new Error('This snap has already been opened'), { status: 410 });
+    if (m.snap) m.snap = { state: m.snap.state === 'saved' ? 'saved' : 'opened' };
+    return { id: mid, type: m.type, src: m._src };
+  }),
+  saveSnap: (id, mid) => call(() => http.post(`/conversations/${id}/messages/${mid}/snap/save`), () => {
+    const m = (db.messages[id] || []).find((x) => x.id === mid); if (!m?._src) throw new Error('This snap is no longer available');
+    m.snap = { state: 'saved' }; m.src = m._src; return { ...m };
+  }),
+  closeSnap: (id, mid) => call(() => http.post(`/conversations/${id}/messages/${mid}/snap/close`), () => {
+    const m = (db.messages[id] || []).find((x) => x.id === mid); if (m && m.snap?.state !== 'saved') { delete m._src; }
+    return { ok: true };
+  }),
   deleteMessage: (id, scope = 'me') => call(() => http.delete(`/messages/${id}`, { params: { scope } }), () => ({ ok: true, scope })),
   // chat backup (the server keeps one backup per person; end-to-end backups are encrypted on the phone before upload)
   backupStatus: () => call(() => http.get('/backups'), () => mockBackup.status()),
