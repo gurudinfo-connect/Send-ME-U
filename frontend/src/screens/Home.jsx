@@ -11,6 +11,7 @@ import { useStreaks } from '../streaks/hooks';
 import { StreakBadge } from '../streaks/components';
 import { streakService } from '../services/streakService';
 import SnapSheet from '../streaks/SnapSheet';
+import { useStoryRings } from '../media/StoryRing';
 
 // The server sends the last-message time as an ISO timestamp ("2026-12-14T11:43:12.792Z"); show it the way chat apps do.
 const ISO = /^\d{4}-\d{2}-\d{2}T/;
@@ -26,18 +27,18 @@ export function chatTime(t) {
   return d.getFullYear() === now.getFullYear() ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-export function ChatRow({ c, onClick, onAvatar, onLongPress, selected = false, selectionMode = false, streak }) {
+export function ChatRow({ c, onClick, onAvatar, onLongPress, selected = false, selectionMode = false, streak, story, onStory }) {
   const timeLabel = chatTime(c.time);
   const recent = /^\d/.test(timeLabel) && !/,\s\d{4}$/.test(timeLabel);
   const muted = !!c.muted || isMuted(useChatPrefs((s) => s.prefs[c.id]));
   const press = useChatLongPress(() => onLongPress?.(c), () => selectionMode ? onLongPress?.(c) : onClick?.());
   return (
     <button type="button" className={`chat-row ${selected ? 'chat-row-selected' : ''}`} aria-pressed={selected} {...press}>
-      <span className="av-hit" role="button" tabIndex={0} aria-label={`View ${c.name} profile picture`}
+      <span className="av-hit" role="button" tabIndex={0} aria-label={story ? `View ${c.name}'s story` : `View ${c.name} profile picture`}
         onPointerDown={(e) => { const r = e.currentTarget.closest('.chat-row'); r?.classList.add('av-press'); const off = () => { r?.classList.remove('av-press'); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); }; window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off); }}
-        onClick={(e) => { e.stopPropagation(); onAvatar(c, e.currentTarget.querySelector('img').getBoundingClientRect()); }}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onAvatar(c, e.currentTarget.querySelector('img').getBoundingClientRect()); } }}>
-        <img className="av" src={c.avatar} alt="" decoding="async" />{selected && <span className="chat-selection-check">✓</span>}
+        onClick={(e) => { e.stopPropagation(); if (story && onStory) onStory(story); else onAvatar(c, e.currentTarget.querySelector('img').getBoundingClientRect()); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (story && onStory) onStory(story); else onAvatar(c, e.currentTarget.querySelector('img').getBoundingClientRect()); } }}>
+        <img className={`av ${story ? `story-ring ${story.seen ? 'seen' : ''}` : ''}`} src={c.avatar} alt="" decoding="async" />{selected && <span className="chat-selection-check">✓</span>}
       </span>
       <span className="meta">
         <span className="nm">{c.name}{c.heart && <span aria-label="heart">❤️</span>}{muted && <BellOff size={15} aria-label="Muted" style={{ opacity: .6 }} />}<StreakBadge s={streak} /></span>
@@ -64,6 +65,7 @@ export default function Home() {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const streaks = useStreaks();
+  const rings = useStoryRings();
   const [snap, setSnap] = useState(false);
   const [pv, setPv] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -180,7 +182,7 @@ export default function Home() {
         <div key={filter} className="swap">
         {filter === 'groups' && !q && list.length > 0 && <button className="ng-action ng-action-home" onClick={() => nav('/groups/new')}><span className="ng-ic"><Users size={22} strokeWidth={2.2} /></span><span className="ng-label">New group</span></button>}
         {filter === 'streaks' && <button className="st-item" style={{ margin: '4px 18px 8px', width: 'calc(100% - 36px)' }} onClick={() => nav('/streaks')}><span className="grow"><b>Streak dashboard</b><small>Pending today, badges and recovery</small></span><ChevronRight size={18} /></button>}
-        {list.map((c) => <ChatRow key={c.id} c={c} onAvatar={(ct, r) => selectedIds.length ? toggleSelected(ct) : setPv({ ...ct, rect: r })} streak={streaks.byId[c.id]} onClick={() => nav(c.type === 'couple' ? '/private/couple' : `/chats/${c.id}`)} onLongPress={toggleSelected} selected={selectedIds.includes(c.id)} selectionMode={selectedIds.length > 0} />)}
+        {list.map((c) => <ChatRow key={c.id} c={c} story={rings[c.friendId]} onStory={selectedIds.length ? undefined : (g) => nav(`/stories?u=${encodeURIComponent(g.id)}`)} onAvatar={(ct, r) => selectedIds.length ? toggleSelected(ct) : setPv({ ...ct, rect: r })} streak={streaks.byId[c.id]} onClick={() => nav(c.type === 'couple' ? '/private/couple' : `/chats/${c.id}`)} onLongPress={toggleSelected} selected={selectedIds.includes(c.id)} selectionMode={selectedIds.length > 0} />)}
         </div>
       </div>
       <ProfilePreview contact={pv} from={pv?.rect} onClose={() => setPv(null)} />

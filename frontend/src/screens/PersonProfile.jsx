@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import { Check, UserPlus, MessageCircle, MoreHorizontal, MapPin, Link2, Briefcase, Sparkles, Lock, Ban, Share2, Images, Clapperboard, Tag, Users } from 'lucide-react';
+import { Check, UserPlus, MessageCircle, MoreHorizontal, MapPin, Link2, Briefcase, Sparkles, Lock, Ban, Share2, Images, Clapperboard, Tag, Users, Heart } from 'lucide-react';
 import { AppHeader, Button, Empty, ErrorState, Modal, Skeleton, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { canViewContent, followAction, fmtCount } from '../profile/relations';
 import { blockPerson, unblockPerson, profileLink, safeUrl, shareLink } from '../profile/actions';
 import { PeopleSheet, PostGrid, PostViewer, Verified } from '../profile/ProfileParts';
+import StoryRing, { useStoryRings } from '../media/StoryRing';
 
 const TABS = [['posts', 'Posts', Images], ['reels', 'Reels', Clapperboard], ['tagged', 'Tagged', Tag]];
 const EMPTY = {
@@ -32,6 +33,8 @@ export default function PersonProfile() {
   const prof = useAsync(() => api.userProfile(id), [id]);
   const p = prof.data;
   const locked = !!p && !p.blocked && !canViewContent({ isPrivate: p.isPrivate, isFollowing: p.isFollowing });
+  const rings = useStoryRings();
+  const liking = useRef(false);
   const content = useAsync(() => (p && !p.blocked ? api.userPosts(id, tab) : Promise.resolve({ locked: false, items: [] })), [id, tab, !!p, !!p?.isFollowing, !!p?.blocked]);
   if (me && String(me.id) === String(id)) return <Navigate to="/profile" replace />;
 
@@ -49,6 +52,15 @@ export default function PersonProfile() {
       if (r.requested) notify(`Follow request sent to ${p.name}`);
     } catch (e) { prof.setData((d) => ({ ...d, ...before })); notify(errMsg(e)); }
     finally { busy.current = false; }
+  };
+  const like = async () => {
+    if (liking.current) return; liking.current = true;
+    const before = { profileLiked: !!p.profileLiked, profileLikes: p.profileLikes || 0 };
+    const on = !before.profileLiked;
+    prof.setData((d) => ({ ...d, profileLiked: on, profileLikes: Math.max(0, before.profileLikes + (on ? 1 : -1)) }));
+    try { const r = await api.likeProfile(id, on); prof.setData((d) => ({ ...d, profileLiked: r.liked, profileLikes: r.likes })); clearAsyncCache(); }
+    catch (e) { prof.setData((d) => ({ ...d, ...before })); notify(errMsg(e)); }
+    finally { liking.current = false; }
   };
   const message = async () => { try { const c = await api.directChat(id); nav(`/chats/${c.id}`); } catch (e) { notify(errMsg(e)); } };
   const share = async () => { const m = await shareLink({ title: `${p.name} on SendMeU`, url: profileLink(p.handle) }); if (m) notify(m); };
@@ -93,11 +105,13 @@ export default function PersonProfile() {
           <>
             <section className="pf-head">
               <div className="pf-top">
-                <span className="avr pf-avatar"><img src={p.avatar} alt={p.name} />{p.online && <i className="on" style={{ width: 16, height: 16 }} />}</span>
+                <StoryRing story={rings[id]} name={p.name}><span className="avr pf-avatar"><img src={p.avatar} alt={p.name} />{p.online && <i className="on" style={{ width: 16, height: 16 }} />}</span></StoryRing>
                 <div className="pf-stats">
                   <div><b>{cnt(p.posts)}</b><span>Posts</span></div>
                   <button onClick={() => openList('followers')} aria-label={`${cnt(p.followers)} followers`}><b>{cnt(p.followers)}</b><span>Followers</span></button>
                   <button onClick={() => openList('following')} aria-label={`${cnt(p.following)} following`}><b>{cnt(p.following)}</b><span>Following</span></button>
+                  <button className="pf-friends" onClick={() => openList('friends')} aria-label={`${cnt(p.friends)} friends`}><b>{cnt(p.friends)}</b><span>Friends</span></button>
+                  <div><b>{cnt(p.profileLikes)}</b><span>Likes</span></div>
                 </div>
               </div>
               <h1 className="pf-name">{p.name}{p.verified && <Verified />}</h1>
@@ -119,6 +133,7 @@ export default function PersonProfile() {
                   {p.isFollowing ? <><Check size={16} />Following</> : p.requested ? 'Requested' : p.isPrivate ? <><UserPlus size={16} />Follow request</> : <><UserPlus size={16} />Follow</>}
                 </button>
                 <button className="pf-btn ghost" onClick={message}><MessageCircle size={16} />Message</button>
+                <button className={`pf-btn ghost icon pf-like ${p.profileLiked ? 'on' : ''}`} onClick={like} aria-pressed={!!p.profileLiked} aria-label={p.profileLiked ? 'Unlike profile' : 'Like profile'}><Heart size={20} fill={p.profileLiked ? 'currentColor' : 'none'} /></button>
                 <ProfileMore onShare={share} onBlock={() => setConfirm(true)} />
               </div>
             </section>
@@ -143,7 +158,7 @@ export default function PersonProfile() {
         )}
       </div>
 
-      {sheet && <PeopleSheet title={sheet === 'followers' ? 'Followers' : 'Following'} userId={id} kind={sheet} onClose={() => setSheet(null)} onOpen={openPerson} />}
+      {sheet && <PeopleSheet title={{ followers: 'Followers', following: 'Following', friends: 'Friends' }[sheet]} userId={id} kind={sheet} onClose={() => setSheet(null)} onOpen={openPerson} />}
       {viewing && <PostViewer post={viewing} reels={(content.data?.items || []).filter(p => p.type === 'video')} onClose={() => setViewing(null)} onChange={patchPost} onRemove={(g) => content.setData((d) => d && ({ ...d, items: d.items.filter((x) => x.id !== g.id) }))} onOpenOwner={(o) => (o.id === id ? setViewing(null) : openPerson(o))} />}
       <Modal open={confirm} onClose={() => !working && setConfirm(false)} title={`Block ${p?.name || ''}?`}>
         <p className="muted" style={{ marginBottom: 14 }}>They won’t be able to find your profile, follow you or message you. You can unblock them later from their profile.</p>

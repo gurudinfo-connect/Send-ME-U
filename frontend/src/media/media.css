@@ -45,3 +45,18 @@
 .trim-info button, .trim-info span { display: flex; align-items: center; justify-content: center; height: 36px; border: 0; border-radius: 18px; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; }
 .trim-info button { width: 40px; cursor: pointer; } .trim-info span { padding: 0 14px; }
 .se:has(.trim) .se-music-chip { top: calc(178px + var(--safe-top, 0px)); }
+
+/* ===== profile: Friends under Followers, Likes under Following ===== */
+.timeline-me-screen .timeline-me-top .tm-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.timeline-me-screen .tm-col .timeline-me-stat { flex: none; }
+.pf-stats .pf-friends { grid-column: 2; }
+.pf-like.on { color: #ff3b5c; }
+
+/* ===== story ring on chat / profile photos ===== */
+.chat-row img.av.story-ring, .head-open .head-av img.story-ring { box-sizing: border-box; padding: 5px; border: 0;
+  background: radial-gradient(closest-side, var(--bg, #000) calc(100% - 3px), transparent calc(100% - 2.5px)), conic-gradient(from 210deg, #1236c9, #2f7bff, #ff8a00, #ff5a1f, #1236c9); }
+.chat-row img.av.story-ring.seen, .head-open .head-av img.story-ring.seen {
+  background: radial-gradient(closest-side, var(--bg, #000) calc(100% - 3px), transparent calc(100% - 2.5px)), #8a8fa3; }
+.story-wrap { display: inline-flex; flex-shrink: 0; align-self: center; border-radius: 50%; padding: 3px; cursor: pointer; background: conic-gradient(from 210deg, #1236c9, #2f7bff, #ff8a00, #ff5a1f, #1236c9); }
+.story-wrap.seen { background: #8a8fa3; }
+.story-wrap > * { margin: 0 !important; border: 2px solid var(--bg, #000) !important; border-radius: 50% !important; }

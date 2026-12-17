@@ -25,18 +25,23 @@ usersRouter.use(requireAuth);
 const fmtCount = (n: number) => (n >= 1e6 ? `${(Math.round(n / 1e5) / 10).toString().replace(/\.0$/, '')}M` : n >= 1e3 ? `${(Math.round(n / 100) / 10).toString().replace(/\.0$/, '')}K` : String(n));
 const mmss = (s?: number | null) => (s == null ? null : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
+// friends = people who follow each other
+const friendsCount = async (id: string) => Number((await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM follows a JOIN follows b ON a."followerId" = b."followeeId" AND a."followeeId" = b."followerId" JOIN users u ON u.id = a."followeeId" AND u.status = 'ACTIVE' WHERE a."followerId" = ${id}::uuid`)[0]?.n ?? 0);
+const profileLikeCount = (id: string) => prisma.profileLike.count({ where: { likedId: id, liker: { status: 'ACTIVE' } } });
+
 async function myDto(userId: string) {
   const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: userInclude });
-  const [posts, friends, albums, couple, followers, following] = await Promise.all([
+  const [posts, friends, albums, couple, followers, following, profileLikes] = await Promise.all([
     prisma.post.count({ where: { userId, deletedAt: null, archivedAt: null } }),
-    prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM follows a JOIN follows b ON a."followerId" = b."followeeId" AND a."followeeId" = b."followerId" WHERE a."followerId" = ${userId}::uuid`,
+    friendsCount(userId),
     prisma.coupleMemory.groupBy({ by: ['album'], where: { ownerId: userId, deletedAt: null } }),
     prisma.coupleConnection.findFirst({ where: { status: 'ACTIVE', OR: [{ inviterId: userId }, { inviteeId: userId }] }, select: { inviterId: true, inviteeId: true } }),
     prisma.follow.count({ where: { followeeId: userId } }),
     prisma.follow.count({ where: { followerId: userId } }),
+    profileLikeCount(userId),
   ]);
   const partnerId = couple ? (couple.inviterId === userId ? couple.inviteeId : couple.inviterId) : null;
-  return meDto(u, { posts, friends: Number(friends[0]?.n ?? 0), albums: albums.length, partnerId, followers, following });
+  return meDto(u, { posts, friends, albums: albums.length, partnerId, followers, following, profileLikes });
 }
 
 // ── me ──
@@ -161,6 +166,7 @@ usersRouter.delete('/me', validate({ body: z.object({ password: z.string().min(1
     prisma.device.deleteMany({ where: { userId: user.id } }),
     prisma.follow.deleteMany({ where: { OR: [{ followerId: user.id }, { followeeId: user.id }] } }),
     prisma.followRequest.deleteMany({ where: { OR: [{ requesterId: user.id }, { targetId: user.id }] } }),
+    prisma.profileLike.deleteMany({ where: { OR: [{ likerId: user.id }, { likedId: user.id }] } }),
     prisma.story.updateMany({ where: { userId: user.id }, data: { deletedAt: new Date() } }),
     prisma.liveLocation.deleteMany({ where: { userId: user.id } }),
     prisma.coupleConnection.updateMany({ where: { status: { in: ['ACTIVE', 'PENDING'] }, OR: [{ inviterId: user.id }, { inviteeId: user.id }] }, data: { status: 'ENDED', endedAt: new Date(), endedById: user.id } }),
@@ -280,7 +286,11 @@ const profileOf = wrap(async (req, res) => {
   const [row] = await personRows(me, [target]);
   const posts = await prisma.post.count({ where: { userId: id, deletedAt: null, archivedAt: null, lockedAt: null } });
   const p = target.profile;
-  res.json({ ...row, posts, title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
+  const [friends, profileLikes, mine] = await Promise.all([
+    friendsCount(id), profileLikeCount(id),
+    prisma.profileLike.findUnique({ where: { likerId_likedId: { likerId: me, likedId: id } } }),
+  ]);
+  res.json({ ...row, friends, profileLikes, profileLiked: !!mine, posts, title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
 });
 usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 
@@ -339,6 +349,40 @@ const listRoute = (dir: 'followers' | 'following') => wrap(async (req, res) => {
 usersRouter.get('/:id/followers', validate({ params: idParam }), listRoute('followers'));
 usersRouter.get('/:id/following', validate({ params: idParam }), listRoute('following'));
 
+// ── friends (follow each other) ──
+usersRouter.get('/:id/friends', validate({ params: idParam }), wrap(async (req, res) => {
+  const id = req.params.id; const me = req.user.id;
+  const target = id === me ? await prisma.user.findUniqueOrThrow({ where: { id } }) : await visibleTarget(me, id);
+  if (!(await canViewContent(me, target))) throw new HttpError(403, 'This account is private');
+  const hidden = await blockedIds(me);
+  const rows = await prisma.follow.findMany({ where: { followerId: id, followee: { status: 'ACTIVE', id: { notIn: [...hidden] }, following: { some: { followeeId: id } } } }, include: { followee: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 200 });
+  res.json(await personList(me, rows.map((r) => ({ user: r.followee }))));
+}));
+
+// ── likes on a whole profile (separate from post / reel likes) ──
+// only the owner can see who liked; everyone else sees the number
+usersRouter.get('/me/likes', wrap(async (req, res) => {
+  const me = req.user.id; const hidden = await blockedIds(me);
+  const rows = await prisma.profileLike.findMany({ where: { likedId: me, liker: { status: 'ACTIVE', id: { notIn: [...hidden] } } }, include: { liker: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 200 });
+  res.json(await personList(me, rows.map((r) => ({ user: r.liker }))));
+}));
+usersRouter.post('/:id/like', validate({ params: idParam }), wrap(async (req, res) => {
+  const id = req.params.id; const me = req.user.id;
+  if (id === me) throw bad('You cannot like your own profile');
+  await visibleTarget(me, id);
+  if (await isBlockedBetween(me, id)) throw new HttpError(403, 'This profile isn’t available');
+  const added = await prisma.profileLike.createMany({ data: [{ likerId: me, likedId: id }], skipDuplicates: true });
+  if (added.count) {
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: me } });
+    await notify({ userId: id, actorId: me, type: 'SYSTEM', title: 'Profile liked', body: `${u.fullName} liked your profile`, data: { userId: me }, push: false });
+  }
+  res.json({ liked: true, likes: await profileLikeCount(id) });
+}));
+usersRouter.delete('/:id/like', validate({ params: idParam }), wrap(async (req, res) => {
+  await prisma.profileLike.deleteMany({ where: { likerId: req.user.id, likedId: req.params.id } });
+  res.json({ liked: false, likes: await profileLikeCount(req.params.id) });
+}));
+
 // ── follow / unfollow / block ──
 async function followState(me: string, id: string) {
   const [following, requested, followers] = await Promise.all([
@@ -382,6 +426,7 @@ usersRouter.post('/:id/block', validate({ params: idParam }), wrap(async (req, r
   if (!(await prisma.user.findFirst({ where: { id, status: 'ACTIVE' }, select: { id: true } }))) throw notFound('User not found');
   await prisma.$transaction([
     prisma.blockedUser.upsert({ where: { blockerId_blockedId: { blockerId: me, blockedId: id } }, create: { blockerId: me, blockedId: id }, update: {} }),
+    prisma.profileLike.deleteMany({ where: { OR: [{ likerId: me, likedId: id }, { likerId: id, likedId: me }] } }),
     prisma.follow.deleteMany({ where: { OR: [{ followerId: me, followeeId: id }, { followerId: id, followeeId: me }] } }),
     prisma.followRequest.deleteMany({ where: { OR: [{ requesterId: me, targetId: id }, { requesterId: id, targetId: me }] } }),
   ]);

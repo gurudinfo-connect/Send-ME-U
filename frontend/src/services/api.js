@@ -423,6 +423,9 @@ export const api = {
     return { following: true, requested: false, followers: relView(p).followers };
   }),
   // also cancels a pending request
+  userFriends: (id) => call(() => http.get(`/users/${id}/friends`), () => []),
+  myProfileLikes: () => call(() => http.get('/users/me/likes'), () => []),
+  likeProfile: (id, on) => call(() => (on ? http.post(`/users/${id}/like`) : http.delete(`/users/${id}/like`)), () => ({ liked: on, likes: on ? 1 : 0 })),
   unfollow: (id) => call(() => http.delete(`/users/${id}/follow`), () => {
     const p = findPerson(id); rel.follow[id] = false; delete rel.requested[id]; keepRel();
     return { following: false, requested: false, followers: relView(p).followers };

@@ -206,9 +206,15 @@ export default function TimelineProfile() {
         <section className="timeline-me-hero">
           <div className="timeline-me-top">
             {/* Followers sits left of the photo, Following right of it (Posts moved to the tabs below) */}
-            <div className="timeline-me-stat left" role="button" tabIndex={0} onClick={() => setSheet('followers')} onKeyDown={x => x.key === 'Enter' && setSheet('followers')}>
-              <strong>{user.followers ?? 0}</strong>
-              <span>{t('Followers')}</span>
+            <div className="tm-col">
+              <div className="timeline-me-stat left" role="button" tabIndex={0} onClick={() => setSheet('followers')} onKeyDown={x => x.key === 'Enter' && setSheet('followers')}>
+                <strong>{user.followers ?? 0}</strong>
+                <span>{t('Followers')}</span>
+              </div>
+              <div className="timeline-me-stat left" role="button" tabIndex={0} onClick={() => setSheet('friends')} onKeyDown={x => x.key === 'Enter' && setSheet('friends')}>
+                <strong>{user.friends ?? 0}</strong>
+                <span>{t('Friends')}</span>
+              </div>
             </div>
             <button
               type="button"
@@ -235,9 +241,15 @@ export default function TimelineProfile() {
             <input ref={avatarCam} type="file" accept="image/*" capture="user" hidden onChange={pickAvatar} />
             {avatarCrop && <ImageCropper file={avatarCrop} aspect={1} onCancel={() => setAvatarCrop(null)} onDone={uploadAvatarFile} />}
 
-            <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('following')} onKeyDown={x => x.key === 'Enter' && setSheet('following')}>
-              <strong>{user.following ?? 0}</strong>
-              <span>{t('Following')}</span>
+            <div className="tm-col">
+              <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('following')} onKeyDown={x => x.key === 'Enter' && setSheet('following')}>
+                <strong>{user.following ?? 0}</strong>
+                <span>{t('Following')}</span>
+              </div>
+              <div className="timeline-me-stat right" role="button" tabIndex={0} onClick={() => setSheet('likes')} onKeyDown={x => x.key === 'Enter' && setSheet('likes')}>
+                <strong>{user.profileLikes ?? 0}</strong>
+                <span>{t('Likes')}</span>
+              </div>
             </div>
           </div>
 
@@ -312,7 +324,7 @@ export default function TimelineProfile() {
 
       {sheet && (
         <PeopleSheet
-          title={sheet === 'followers' ? 'Followers' : 'Following'}
+          title={{ followers: 'Followers', following: 'Following', friends: 'Friends', likes: 'Profile likes' }[sheet]}
           userId={user.id}
           kind={sheet}
           onClose={() => setSheet(null)}

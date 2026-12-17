@@ -11,7 +11,7 @@ export const Verified = ({ size = 18 }) => <BadgeCheck size={size} className="pf
 // ---- followers / following ----------------------------------------------------------------------------------------
 export function PeopleSheet({ title, userId, kind, onClose, onOpen }) {
   const notify = useUI((s) => s.notify);
-  const list = useAsync(() => (kind === 'followers' ? api.userFollowers(userId) : api.userFollowing(userId)), [userId, kind]);
+  const list = useAsync(() => (kind === 'followers' ? api.userFollowers(userId) : kind === 'friends' ? api.userFriends(userId) : kind === 'likes' ? api.myProfileLikes() : api.userFollowing(userId)), [userId, kind]);
   const busy = useRef(new Set());
   const patch = (id, fn) => list.setData((d) => (d || []).map((x) => (x.id === id ? { ...x, ...fn(x) } : x)));
   const toggle = async (p) => {
@@ -33,7 +33,7 @@ export function PeopleSheet({ title, userId, kind, onClose, onOpen }) {
       <div className="pf-list" aria-busy={list.loading}>
         {list.loading && !list.data && <ListSkeleton n={4} />}
         {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
-        {!list.loading && !list.error && rows.length === 0 && <Empty icon={UserPlus} title={kind === 'followers' ? 'No followers yet' : 'Not following anyone yet'} text={kind === 'followers' ? 'When people follow this account, they will show up here.' : 'Accounts they follow will show up here.'} />}
+        {!list.loading && !list.error && rows.length === 0 && <Empty icon={UserPlus} title={{ followers: 'No followers yet', following: 'Not following anyone yet', friends: 'No friends yet', likes: 'No likes yet' }[kind]} text={{ followers: 'When people follow this account, they will show up here.', following: 'Accounts they follow will show up here.', friends: 'People who follow each other show up here.', likes: 'People who like your profile show up here.' }[kind]} />}
         {rows.map((p) => (
           <div key={p.id} className="pf-prow">
             <button className="pf-prow-main" onClick={() => onOpen(p)} aria-label={`Open ${p.name}'s profile`}>

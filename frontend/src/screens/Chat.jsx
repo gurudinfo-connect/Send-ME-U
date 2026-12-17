@@ -14,6 +14,7 @@ import { useStreak, useStreakEvents } from '../streaks/hooks';
 import { StreakToast, Celebration, shareMilestoneCard } from '../streaks/components';
 import { EmojiPanel, AttachSheet } from '../chat/ChatPanels';
 import { lastSeenText } from '../services/lastSeen';
+import { useStoryRings } from '../media/StoryRing';
 
 const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 const BARS = [8, 16, 11, 20, 14, 22, 10, 18, 12, 20, 9, 15, 21, 11, 17, 8, 14, 19, 10, 13];
@@ -132,6 +133,7 @@ export function Chat() {
   const [preview, setPreview] = useState(null);
   const [dd, setDd] = useState(false);
   const [pv, setPv] = useState(null); // rect of the tapped header avatar while the photo viewer is open
+  const rings = useStoryRings();
   const [sub, setSub] = useState('main');
   const [sp, setSp] = useSearchParams();
   const [sheet, setSheet] = useState(sp.get('media') === '1' ? 'media' : null); // contact | report | block | mute | theme | media | clear
@@ -389,7 +391,7 @@ export function Chat() {
       <header className="chat-head cv-head">
         <button className="cv-circle" aria-label="Back" onClick={() => nav(-1)}><ArrowLeft size={28} /></button>
         <div className="head-open cv-headpill" role="group" aria-label={`${c?.name || 'contact'} header`}>
-          {c && <button className="head-av" aria-label={`View ${c.name} profile picture`} onClick={(e) => setPv(e.currentTarget.querySelector('img').getBoundingClientRect())}><span style={{ position: 'relative', display: 'inline-flex' }}><img src={c.avatar} alt="" style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover' }} />{c.online && <i className="dot-online" style={{ width: 13, height: 13, right: 0, bottom: 1 }} />}</span></button>}
+          {c && <button className="head-av" aria-label={rings[c.friendId] ? `View ${c.name}'s story` : `View ${c.name} profile picture`} onClick={(e) => { const g = rings[c.friendId]; if (g) nav(`/stories?u=${encodeURIComponent(g.id)}`); else setPv(e.currentTarget.querySelector('img').getBoundingClientRect()); }}><span style={{ position: 'relative', display: 'inline-flex' }}><img className={rings[c.friendId] ? `story-ring ${rings[c.friendId].seen ? 'seen' : ''}` : ''} src={c.avatar} alt="" style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover' }} />{c.online && <i className="dot-online" style={{ width: 13, height: 13, right: 0, bottom: 1 }} />}</span></button>}
           <button className="head-name" aria-label={`Open ${c?.name || 'contact'} info`} onClick={() => c && nav(`/chats/${id}/info`)}>
             <div className="who">
               <b>{c?.name}{c?.heart && ' ❤️'}{muted && <BellOff size={14} aria-label="Muted" style={{ marginLeft: 6, opacity: .7 }} />}</b>

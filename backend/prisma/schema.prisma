@@ -177,6 +177,8 @@ model User {
 
   followers       Follow[]        @relation("followee")
   following       Follow[]        @relation("follower")
+  profileLikesIn  ProfileLike[]   @relation("likedProfile")
+  profileLikesOut ProfileLike[]   @relation("profileLiker")
   followRequestsIn  FollowRequest[] @relation("frTarget")
   followRequestsOut FollowRequest[] @relation("frRequester")
   blocking        BlockedUser[]   @relation("blocker")
@@ -418,6 +420,19 @@ model Follow {
   @@id([followerId, followeeId])
   @@index([followeeId, createdAt])
   @@map("follows")
+}
+
+model ProfileLike {
+  likerId   String   @db.Uuid
+  likedId   String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  liker User @relation("profileLiker", fields: [likerId], references: [id], onDelete: Cascade)
+  liked User @relation("likedProfile", fields: [likedId], references: [id], onDelete: Cascade)
+
+  @@id([likerId, likedId])
+  @@index([likedId, createdAt])
+  @@map("profile_likes")
 }
 
 model FollowRequest {
