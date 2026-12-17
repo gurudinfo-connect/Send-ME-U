@@ -195,11 +195,13 @@ export function SharedGallery() {
         </div>
       )}
 
+      <div style={{ position: 'relative', zIndex: 9500 }}>
       <Modal open={!!confirm} onClose={() => !busy && setConfirm(null)} title={confirm?.length > 1 ? `Delete ${confirm.length} pictures?` : 'Delete this picture?'}>
         <p className="muted" style={{ margin: '0 0 14px', fontSize: 14 }}>It will be removed from the Shared Gallery for both of you. This can't be undone.</p>
         <Button onClick={doDelete} disabled={busy} style={{ background: '#ff4d6d' }}>{busy ? 'Deleting…' : 'Delete'}</Button>
         <button type="button" className="menu-row" style={{ justifyContent: 'center', marginTop: 8 }} disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
       </Modal>
+      </div>
     </div>
   );
 }

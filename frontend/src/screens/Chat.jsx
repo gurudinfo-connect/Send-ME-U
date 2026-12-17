@@ -11,7 +11,7 @@ import { useUI, useAuth, useMenu, useChatPrefs, isMuted } from '../store';
 import { Capacitor } from '@capacitor/core';
 import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneContacts } from '../services/contacts';
 import { useStreak, useStreakEvents } from '../streaks/hooks';
-import { StreakBar, Celebration, shareMilestoneCard } from '../streaks/components';
+import { StreakToast, Celebration, shareMilestoneCard } from '../streaks/components';
 import { EmojiPanel, AttachSheet } from '../chat/ChatPanels';
 import { lastSeenText } from '../services/lastSeen';
 
@@ -109,12 +109,14 @@ export function Chat() {
   const convo = useAsync(() => api.conversation(id), [id]);
   const streak = useStreak(id);
   const [cel, setCel] = useState(null);
+  const [strike, setStrike] = useState(null); // changes every time a streak strikes -> the banner pops in, then bursts away
   const inputRef = useRef(null);
   useStreakEvents((d) => { // real-time: both friends see counts, ticks and celebrations as they happen
     const ev = d.events || [];
     const m = ev.find((e) => e.type === 'milestone');
-    const n = ev.find((e) => e.type === 'started' || e.type === 'incremented');
-    if (m) setCel({ count: m.days, milestone: true }); else if (n) setCel({ count: n.count });
+    const n = ev.find((e) => e.type === 'started' || e.type === 'incremented' || e.type === 'recovered');
+    if (m || n) setStrike({ at: Date.now() });
+    if (m) setCel({ count: m.days, milestone: true }); // the full-screen card is kept for milestones only
   }, id);
   const [msgs, setMsgs] = useState([]);
   const [page, setPage] = useState(1);
@@ -406,7 +408,7 @@ export function Chat() {
           </span>
         </div>
       </header>
-      {direct && !blocked && <StreakBar s={streak.data} onMessage={() => inputRef.current?.focus()} onPhoto={() => pick('image')} />}
+      {direct && !blocked && <StreakToast s={streak.data} strike={strike} onMessage={() => inputRef.current?.focus()} onPhoto={() => pick('image')} />}
       {cel && <Celebration event={cel} friendName={c?.name || 'your friend'} onClose={() => setCel(null)} onShare={() => shareMilestoneCard({ days: cel.count, friendName: c?.name || 'a friend' }).then((r) => r === 'saved' && notify('Card saved'))} />}
       {searching && (
         <div className="chat-search">

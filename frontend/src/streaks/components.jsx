@@ -11,13 +11,18 @@ export function Flame({ cold = false, size = 16 }) {
   return <span className={`fire emo ${cold ? 'cold-fire' : ''}`} style={{ fontSize: size, width: size, height: size }} aria-hidden="true">🔥</span>;
 }
 
-// Round camera badge for the photo streak: the ring + count fade out as the streak is about to be lost / has been lost.
+// Photo streak badge: a filled circle with a black outlined camera. Orange = active (both keep sending photos),
+// blue = inactive (the streak is fading / lost, or only the chat streak is going). Same rule as the flame: orange / blue.
 export function PhotoStreakBadge({ p, size = 'sm', friendName = 'your friend' }) {
   if (!p || !p.visible) return null;
-  const label = p.fade === 2 ? `Photo streak of ${p.count} days lost` : `${p.count} day photo streak${p.fade === 1 ? ', fading, send a photo to keep it' : ''} with ${friendName}`;
+  const active = p.fade === 0 && p.count > 0;
+  const label = p.count === 0 ? `No photo streak with ${friendName}. Send a photo to start one`
+    : p.fade === 2 ? `Photo streak of ${p.count} days lost`
+    : `${p.count} day photo streak${p.fade === 1 ? ', inactive, send a photo to keep it' : ''} with ${friendName}`;
   return (
-    <span className={`ph-badge ${size} fade-${p.fade}`} role="img" aria-label={label} title={label}>
-      <span className="ph-ring" aria-hidden style={{ fontSize: size === 'sm' ? 16 : 22 }}>📸</span><b>{p.count}</b>
+    <span className={`ph-badge ${size} ${active ? 'active' : 'inactive'} fade-${p.fade}`} role="img" aria-label={label} title={label}>
+      <span className="ph-circle" aria-hidden><Camera size={size === 'sm' ? 12 : 17} strokeWidth={2.2} color="#111" /></span>
+      {p.count > 0 && <b>{p.count}</b>}
     </span>
   );
 }
@@ -27,7 +32,11 @@ export function StreakBadge({ s, size = 'sm' }) {
   if (!s || s.blocked) return null;
   const chatLive = s.count >= 1;
   const showCold = !chatLive && s.cold && s.coldDays >= 1;
-  const photo = s.photo?.visible ? <PhotoStreakBadge p={s.photo} size={size} friendName={s.friend?.name} /> : null;
+  const photoLive = !!s.photo?.visible && s.photo.fade === 0 && s.photo.count > 0;
+  // the two streaks are shown as a pair: when one is going and the other is not, the other shows in blue (inactive)
+  const photo = s.photo?.visible
+    ? <PhotoStreakBadge p={s.photo} size={size} friendName={s.friend?.name} />
+    : chatLive ? <PhotoStreakBadge p={{ visible: true, count: 0, fade: 1 }} size={size} friendName={s.friend?.name} /> : null;
   if (!chatLive && !showCold && !photo) return null;
   let chat = null;
   if (chatLive) {
@@ -46,6 +55,12 @@ export function StreakBadge({ s, size = 'sm' }) {
     chat = (
       <span className={`st-badge cold ${size}`} role="img" aria-label={label} title={label}>
         <Flame cold size={size === 'sm' ? 16 : 22} /><b>{s.coldDays}</b>
+      </span>
+    );
+  } else if (photoLive) {
+    chat = (
+      <span className={`st-badge cold ${size}`} role="img" aria-label="No chat streak right now" title="No chat streak right now">
+        <Flame cold size={size === 'sm' ? 16 : 22} />
       </span>
     );
   }
@@ -82,6 +97,38 @@ export function StreakBar({ s, onMessage, onPhoto }) {
         </div>
       )}
     </section>
+  );
+}
+
+// The streak banner is not a permanent bar: it pops in when a streak strikes (started / +1 / milestone / recovered),
+// stays a few seconds, then bursts into pieces and is gone. `strike` is any new object each time a streak happens.
+const SHARD_COLORS = ['#ff8a3d', '#ff4d6d', '#ffc23d', '#ff6a00', '#ffd76a'];
+export function StreakToast({ s, strike, onMessage, onPhoto, showMs = 5000 }) {
+  const [phase, setPhase] = useState('off'); // off | in | out
+  const [shards] = useState(() => Array.from({ length: 22 }, (_, i) => {
+    const a = (i / 22) * Math.PI * 2 + Math.random() * 0.5; const r = 80 + Math.random() * 130;
+    return { i, dx: Math.round(Math.cos(a) * r * 1.5), dy: Math.round(Math.sin(a) * r * 0.9), rot: Math.round(Math.random() * 600 - 300), size: 7 + Math.round(Math.random() * 11), c: SHARD_COLORS[i % SHARD_COLORS.length], spark: i % 6 === 0 };
+  }));
+  useEffect(() => {
+    if (!strike) return undefined;
+    setPhase('in');
+    const a = setTimeout(() => setPhase('out'), showMs);
+    const b = setTimeout(() => setPhase('off'), showMs + 1000);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [strike, showMs]);
+  if (phase === 'off' || !s) return null;
+  return (
+    <div className={`st-toast ${phase}`} aria-live="polite">
+      <div className="st-toast-body"><StreakBar s={s} onMessage={onMessage} onPhoto={onPhoto} /></div>
+      {phase === 'out' && (
+        <div className="st-shards" aria-hidden>
+          <i className="st-ripple" />
+          {shards.map((p) => (
+            <span key={p.i} style={{ '--dx': `${p.dx}px`, '--dy': `${p.dy}px`, '--rot': `${p.rot}deg`, width: p.spark ? 'auto' : p.size, height: p.spark ? 'auto' : p.size * 0.7, background: p.spark ? 'none' : p.c, fontSize: 16 }}>{p.spark ? '🔥' : ''}</span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
