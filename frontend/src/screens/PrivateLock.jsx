@@ -4,9 +4,22 @@ import { ArrowLeft, Lock, ShieldCheck, Fingerprint, ScanFace } from 'lucide-reac
 import { BrandLogo, Button, TextField, Modal, Toggle, ErrorBox, useGoBack } from '../components/ui';
 import { useAuth, useUI, usePrivate } from '../store';
 import { api, errMsg, privateSession } from '../services/api';
-import { lockConfig, setPassword, verifyPassword, disableLock, clearLock, biometricAvailable, biometricLabel, isIOS, enrollBiometric, verifyBiometric, disableBiometric } from '../services/privateLock';
+import { lockConfig, setPassword, verifyPassword, disableLock, clearLock, biometricAvailable, biometricLabel, isIOS, enrollBiometric, verifyBiometric, disableBiometric, biometricSecret, saveBiometricSecret } from '../services/privateLock';
 
 const MIN = 4;
+
+// Turn on fingerprint / face unlock: the phone confirms it, then the server issues the device secret that later opens locked chats
+// without asking for the PIN. Needs a live Private Space session (the caller has just unlocked).
+async function turnOnBiometric() {
+  if (!(await enrollBiometric())) return { ok: false };
+  try { saveBiometricSecret((await api.privateBiometricEnable()).biometricSecret); return { ok: true }; }
+  catch (e) { disableBiometric(); return { ok: false, error: errMsg(e) }; }
+}
+// Phones that enabled biometrics before this fix have no device secret yet: fetch one right after a normal PIN unlock.
+async function upgradeBiometric() {
+  if (!lockConfig()?.bio || biometricSecret()) return;
+  try { saveBiometricSecret((await api.privateBiometricEnable()).biometricSecret); } catch { /* next PIN unlock tries again */ }
+}
 
 function useBiometric() {
   const [ok, setOk] = useState(false);
@@ -58,7 +71,7 @@ function LockScreen({ mode }) {
         await setPassword(pw);
       } catch (e) { setBusy(false); return bad(errMsg(e)); }
       let msg = 'Private Space lock is on';
-      if (useBio && bio.ok) msg = (await enrollBiometric()) ? `Private Space lock is on — ${bio.label} unlock enabled` : `Lock is on, but ${bio.label} couldn’t be set up`;
+      if (useBio && bio.ok) msg = (await turnOnBiometric()).ok ? `Private Space lock is on — ${bio.label} unlock enabled` : `Lock is on, but ${bio.label} couldn’t be set up`;
       setBusy(false);
       usePrivate.getState().unlock(); usePrivate.getState().refresh(); notify(msg);
       return;
@@ -75,7 +88,8 @@ function LockScreen({ mode }) {
         if (session.recoveryCode) setRecoveryCode(session.recoveryCode);
       } catch (e) { return bad(errMsg(e)); }
       fails.current.n = 0;
-      if (useBio && bio.ok && !lockConfig()?.bio) { const done = await enrollBiometric(); notify(done ? `${bio.label} unlock is on` : `Couldn’t set up ${bio.label}`); usePrivate.getState().refresh(); }
+      if (useBio && bio.ok && !lockConfig()?.bio) { const r = await turnOnBiometric(); notify(r.ok ? `${bio.label} unlock is on` : r.error || `Couldn’t set up ${bio.label}`); usePrivate.getState().refresh(); }
+      else await upgradeBiometric();
       usePrivate.getState().unlock(); return;
     }
     fails.current.n += 1;
@@ -83,8 +97,21 @@ function LockScreen({ mode }) {
     setPw(''); bad('Wrong password');
   };
   const bioUnlock = async (silent) => {
-    setErr(''); setBusy(true); const ok = await verifyBiometric(); setBusy(false);
-    if (ok && privateSession.has()) usePrivate.getState().unlock(); else if (ok) setErr('Enter your PIN to authorize locked chat access'); else if (!silent) setErr(`${bio.label} didn’t unlock. Enter your password instead.`);
+    setErr(''); setBusy(true);
+    try {
+      if (!(await verifyBiometric())) { if (!silent) setErr(`${bio.label} didn’t unlock. Enter your password instead.`); return; }
+      if (!privateSession.has()) {
+        const secret = biometricSecret();
+        if (!secret) { setErr(`Enter your password once to finish setting up ${bio.label}.`); return; }
+        try { privateSession.set((await api.privateUnlockBiometric(secret)).token); }
+        catch (e) {
+          if (e?.response?.status === 401) { disableBiometric(); usePrivate.getState().refresh(); setErr(`${bio.label} unlock was reset. Enter your password, then turn it on again.`); }
+          else setErr(errMsg(e));
+          return;
+        }
+      }
+      usePrivate.getState().unlock();
+    } finally { setBusy(false); }
   };
   useEffect(() => { if (bioOn) bioUnlock(true); }, [bioOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const reset = () => { clearLock(); usePrivate.getState().lock(); logout(); nav('/login', { replace: true }); };
@@ -170,9 +197,9 @@ export function LockSettings({ open, onClose }) {
             <div className="menu-row" style={{ marginBottom: 8 }}>
               <span className="grow">Unlock with {bio.label}</span>
               <Toggle on={!!cfg?.bio} label={`Unlock with ${bio.label}`} onChange={async (v) => {
-                if (!v) { disableBiometric(); usePrivate.getState().refresh(); return notify(`${bio.label} unlock is off`); }
-                const ok = await enrollBiometric(); usePrivate.getState().refresh();
-                notify(ok ? `${bio.label} unlock is on` : `Couldn’t set up ${bio.label}`);
+                if (!v) { disableBiometric(); api.privateBiometricDisable().catch(() => {}); usePrivate.getState().refresh(); return notify(`${bio.label} unlock is off`); }
+                const r = await turnOnBiometric(); usePrivate.getState().refresh();
+                notify(r.ok ? `${bio.label} unlock is on` : r.error || `Couldn’t set up ${bio.label}`);
               }} />
             </div>
           )}

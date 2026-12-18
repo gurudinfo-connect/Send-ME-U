@@ -19,7 +19,7 @@ const save = (c) => localStorage.setItem(key(), JSON.stringify(c));
 export async function setPassword(password) {
   const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
   const old = lockConfig();
-  save({ enabled: true, salt, hash: await digest(password, salt), ...(old?.bio ? { bio: old.bio } : {}) });
+  save({ enabled: true, salt, hash: await digest(password, salt), ...(old?.bio ? { bio: old.bio } : {}), ...(old?.bsec ? { bsec: old.bsec } : {}) });
 }
 export async function verifyPassword(password) {
   const c = lockConfig();
@@ -69,4 +69,7 @@ export async function verifyBiometric() {
   } catch { return false; }
 }
 
-export const disableBiometric = () => { const c = lockConfig(); if (c?.bio) { const { bio, ...rest } = c; save(rest); } };
+// The device-held secret the server issued when biometrics were enabled. It is only ever sent after the phone's own fingerprint / face check passes.
+export const biometricSecret = () => lockConfig()?.bsec || '';
+export const saveBiometricSecret = (secret) => { const c = lockConfig(); if (c && secret) save({ ...c, bsec: secret }); };
+export const disableBiometric = () => { const c = lockConfig(); if (c?.bio || c?.bsec) { const { bio, bsec, ...rest } = c; save(rest); } };

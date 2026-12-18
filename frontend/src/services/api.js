@@ -328,6 +328,9 @@ export const api = {
   privateStatus: () => call(() => http.get('/private/status'), () => ({ pinSet: false })),
   privateSetup: (pin) => call(() => http.post('/private/setup', { pin }), () => ({ token: 'demo-private' })),
   privateUnlock: (pin) => call(() => http.post('/private/unlock', { pin }), () => ({ token: 'demo-private' })),
+  privateUnlockBiometric: (biometricSecret) => call(() => http.post('/private/unlock', { biometricSecret }), () => ({ token: 'demo-private' })),
+  privateBiometricEnable: () => call(() => http.post('/private/biometric/enable'), () => ({ biometricSecret: 'demo-biometric-secret-0000' })),
+  privateBiometricDisable: () => call(() => http.post('/private/biometric/disable'), () => ({ ok: true })),
   createConversation: (b) => call(() => http.post('/conversations', b), () => {
     const who = !b.group && db.people.find((x) => x.id === b.userId); const c = { id: uid(), type: b.group ? 'group' : 'direct', friendId: b.userId, name: b.name || who?.name || 'Chat', avatar: b.avatar ?? who?.avatar, memberIds: b.userIds, last: b.group ? 'You created this group' : 'Say hi 👋', time: 'now', unread: 0, kind: b.group ? 'groups' : 'messages', ...(b.group ? { role: 'admin' } : {}) };
     db.conversations.unshift(c); return c;
