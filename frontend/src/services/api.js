@@ -603,6 +603,8 @@ export const api = {
   coupleAppointments: (params) => call(() => http.get('/couple/appointments', { params }), () => coupleService.appointments(params)),
   createAppointment: (b) => call(() => http.post('/couple/appointments', b), () => coupleService.createAppointment(b)),
   updateAppointment: (id, b) => call(() => http.put(`/couple/appointments/${id}`, b), () => coupleService.updateAppointment(id, b)),
+  planInvitations: () => call(() => http.get('/couple/appointments/invitations'), () => []),
+  respondPlan: (id, action, rev) => call(() => http.post(`/couple/appointments/${id}/respond`, { action, rev }), () => ({ ok: true })),
   cancelAppointment: (id) => call(() => http.delete(`/couple/appointments/${id}`), () => coupleService.cancelAppointment(id)),
   availability: (params) => call(() => http.get('/couple/availability', { params }), () => coupleService.availability(params)),
   addAvailability: (b) => call(() => http.post('/couple/availability', b), () => coupleService.addAvailability(b)),

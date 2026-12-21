@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2 } from 'lucide-react';
 import { Button, TextField, Modal, Empty, ErrorState, Skeleton } from '../components/ui';
 import { api, errMsg } from '../services/api';
@@ -52,6 +53,13 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
   }, [fromIso, toIso]);
 
   useEffect(() => { load(); }, [load]);
+  // "Modify" in the notification centre lands here with ?plan=<id>: open that invitation ready to change and send back
+  const [sp, setSp] = useSearchParams();
+  const planId = sp.get('plan');
+  useEffect(() => {
+    if (!planId || !partner) return;
+    api.planInvitations().then((list) => { const a = list.find((x) => x.id === planId); if (a) { const k = keyOf(new Date(a.start_time)); setPicked(k); setSheet({ date: k, edit: a }); } else notify('That invitation is no longer open'); }).catch(() => {}).finally(() => { const n = new URLSearchParams(sp); n.delete('plan'); setSp(n, { replace: true }); });
+  }, [planId, partner]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => subscribeCouple((name) => { if (name.startsWith('appointment:') || name === 'availability:updated' || name === 'socket:reconnected') load(); }), [load]);
 
   const notify = useUI((s) => s.notify);
@@ -143,6 +151,17 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [invites, setInvites] = useState([]);           // pending plan invitations, both directions
+  const loadInvites = useCallback(() => { if (!solo) api.planInvitations().then(setInvites).catch(() => {}); }, [solo]);
+  useEffect(() => { loadInvites(); }, [loadInvites]);
+  useEffect(() => subscribeCouple((n) => { if (n.startsWith('appointment:') || n === 'socket:reconnected') loadInvites(); }), [loadInvites]);
+  const answer = async (a, action) => {
+    setBusy(true); setErr('');
+    try { await api.respondPlan(a.id, action, a.rev); notify(action === 'accept' ? 'Plan confirmed 🎉' : 'Invitation declined'); loadInvites(); onChanged(); await loadSlots(); }
+    catch (e) { setErr(errMsg(e)); loadInvites(); } finally { setBusy(false); }
+  };
+  const dayInvites = invites.filter((a) => keyOf(new Date(a.start_time)) === day);
+  const pending = form?.status === 'pending';   // editing an invitation that has not been accepted yet
 
   const formDate = form?.date || day;
   const dayFrom = atMin(formDate, DAY_FROM).toISOString(), dayTo = atMin(formDate, DAY_TO).toISOString();
@@ -192,7 +211,7 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
       if (f.kind === 'busy' || f.kind === 'available') { await api.addAvailability({ availability_type: f.kind, start_time: start, end_time: end }); notify(f.kind === 'busy' ? 'Marked as busy' : 'Marked as available'); }
       else {
         const body = { title: f.title, location: f.location, notes: f.notes, start_time: start, end_time: end, visibility: f.kind === 'personal' ? 'private' : 'shared', window: { start: atMin(d, DAY_FROM).toISOString(), end: atMin(d, DAY_TO).toISOString() } };
-        if (f.id) { await api.updateAppointment(f.id, { ...body, rev: f.rev }); notify('Appointment updated'); } else { await api.createAppointment(body); notify(f.kind === 'meetup' ? `Booked. ${partnerName} has been notified` : 'Added to your calendar'); }
+        if (f.id) { await api.updateAppointment(f.id, { ...body, rev: f.rev }); notify(pending ? `Changes sent to ${partnerName}` : 'Appointment updated'); } else { await api.createAppointment(body); notify(f.kind === 'meetup' && !solo ? `Invitation sent to ${partnerName}` : 'Added to your calendar'); }
       }
       setForm(null); onChanged(); await loadSlots();
     } catch (e) {
@@ -203,7 +222,7 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
   const cancelAppt = async () => {
     if (!confirmCancel) return setConfirmCancel(true);
     setBusy(true);
-    try { await api.cancelAppointment(form.id); notify('Appointment cancelled'); setForm(null); setConfirmCancel(false); onChanged(); await loadSlots(); }
+    try { await api.cancelAppointment(form.id); notify(pending ? 'Invitation withdrawn' : 'Appointment cancelled'); setForm(null); setConfirmCancel(false); onChanged(); await loadSlots(); }
     catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   const removeBlock = async (b) => { try { await api.deleteAvailability(b.id); await loadSlots(); } catch (e) { notify(errMsg(e)); } };
@@ -220,6 +239,26 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
           {mutualRanges.map((r) => <button key={r.a} className="cc-chip" onClick={() => pickRange(r)}>{fmtMin(r.a)} – {fmtMin(r.b)}</button>)}
         </div>
       )}
+
+      {dayInvites.length > 0 && !form && (<>
+        <h4 className="cc-h4">Invitations</h4>
+        {dayInvites.map((a) => (
+          <div key={a.id} className="cc-appt cc-invite" style={{ flexWrap: 'wrap' }}>
+            <span className="cc-ic"><CalendarHeart size={18} /></span>
+            <span className="grow"><b>{apptLabel(a)}</b><small>{fmtT(a.start_time)} – {fmtT(a.end_time)} · {a.incoming ? `from ${partnerName}` : `waiting for ${partnerName}`}</small></span>
+            <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }}>
+              {a.incoming ? (<>
+                <Button variant="outline" className="btn-sm" disabled={busy} onClick={() => answer(a, 'decline')}>Decline</Button>
+                <Button variant="outline" className="btn-sm" disabled={busy} onClick={() => { setErr(''); setConfirmCancel(false); setForm(fromAppt(a, day)); }}>Modify</Button>
+                <Button className="btn-sm" loading={busy} onClick={() => answer(a, 'accept')}>Accept</Button>
+              </>) : (
+                <Button variant="outline" className="btn-sm" disabled={busy} onClick={() => { setErr(''); setConfirmCancel(false); setForm(fromAppt(a, day)); }}>Edit &amp; resend</Button>
+              )}
+            </span>
+          </div>
+        ))}
+        {err && <p className="err" role="alert">{err}</p>}
+      </>)}
 
       {dayAppts.length > 0 && !form && (<>
         <h4 className="cc-h4">On this day</h4>
@@ -251,6 +290,7 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
 
       {form && (
         <form className="cc-form" onSubmit={(e) => { e.preventDefault(); submit(); }} aria-label={form.id ? 'Edit appointment' : 'New entry'}>
+          {pending && <p className="cc-note"><Clock size={14} /> {form.incoming ? `${partnerName} invited you. Change anything you like, then send it back.` : `Waiting for ${partnerName} to answer. Edit it and resend if the plan changed.`}</p>}
           {!form.id && (
             <div className="seg" role="tablist" aria-label="What are you adding?">
               {KINDS.filter(([k]) => !solo || k === 'personal' || k === 'busy').map(([k, l, I]) => <button type="button" key={k} role="tab" aria-selected={form.kind === k} className={form.kind === k ? 'active' : ''} onClick={() => startKind(k)}><I size={14} />{l}</button>)}
@@ -272,10 +312,10 @@ function DaySheet({ date, edit = null, kind = null, partnerName, dayAppts, onClo
           {(form.kind === 'meetup' || form.kind === 'personal') && <div className="field"><label className="input textarea-box"><textarea rows={2} placeholder="Notes (optional, only you can see them)" value={form.notes} onChange={set('notes')} maxLength={500} aria-label="Notes" /></label></div>}
           {err && <p className="err" role="alert">{err}</p>}
           <div className="cc-actions">
-            <Button type="submit" loading={busy}>{form.id ? 'Save changes' : form.kind === 'meetup' ? 'Confirm booking' : form.kind === 'personal' ? 'Add to my calendar' : form.kind === 'busy' ? 'Mark busy' : 'Mark available'}</Button>
+            <Button type="submit" loading={busy}>{pending ? (form.incoming ? 'Send changes' : 'Resend invitation') : form.id ? 'Save changes' : form.kind === 'meetup' ? 'Send invitation' : form.kind === 'personal' ? 'Add to my calendar' : form.kind === 'busy' ? 'Mark busy' : 'Mark available'}</Button>
             <Button type="button" variant="outline" onClick={() => { setForm(null); setErr(''); setConfirmCancel(false); }}>Back</Button>
           </div>
-          {form.id && <button type="button" className="cc-danger" disabled={busy} onClick={cancelAppt}>{confirmCancel ? 'Tap again to cancel this appointment' : 'Cancel appointment'}</button>}
+          {form.id && <button type="button" className="cc-danger" disabled={busy} onClick={cancelAppt}>{confirmCancel ? (pending ? 'Tap again to withdraw this invitation' : 'Tap again to cancel this appointment') : (pending ? 'Withdraw invitation' : 'Cancel appointment')}</button>}
         </form>
       )}
     </Modal>
@@ -360,5 +400,5 @@ function DayTimelines({ day, plans, myKind, theirKind, partnerName, onSwap, onOp
 }
 function fromAppt(a, day) {
   const k = keyOf(new Date(a.start_time));
-  return { id: a.id, rev: a.rev, kind: a.visibility === 'private' ? 'personal' : 'meetup', date: k || day, title: a.title, location: a.location || '', notes: a.notes || '', start: minOf(a.start_time, k), end: minOf(a.end_time, k) };
+  return { id: a.id, rev: a.rev, status: a.status, incoming: !!a.incoming, kind: a.visibility === 'private' ? 'personal' : 'meetup', date: k || day, title: a.title, location: a.location || '', notes: a.notes || '', start: minOf(a.start_time, k), end: minOf(a.end_time, k) };
 }

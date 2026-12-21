@@ -595,7 +595,7 @@ export function Chat() {
 function notificationTarget(x) {
   const d = x.data || {}; const t = String(x.type || '').toLowerCase();
   if (x.event_id || d.eventId) return `/calls/events/${x.event_id || d.eventId}`;
-  if (t === 'couple_update' && d.coupleId) return '/private/couple';
+  if (t === 'couple_update' && (d.coupleId || d.kind === 'plan_invite' || d.kind === 'plan_reply')) return '/private/couple';
   if (d.conversationId) return `/chats/${d.conversationId}`;
   if (t === 'follow' || t === 'follow_request') return d.userId ? `/people/${d.userId}` : null;
   if (t === 'call') return '/calls';
@@ -622,8 +622,16 @@ export function Notifications() {
   const n = useAsync(() => api.notifications(), []);
   const cp = useAsync(() => api.couple().catch(() => null), []);   // tells us which couple invitations are still waiting for an answer
   const [busy, setBusy] = useState('');
+  const plans = useAsync(() => api.planInvitations().catch(() => []), []);   // plan invitations still waiting for MY answer
+  const openPlans = new Map((plans.data || []).filter((a) => a.incoming).map((a) => [a.id, a]));
+  const answerPlan = async (x, action) => {
+    const id = x.data?.appointmentId; if (!id || busy) return;
+    setBusy(id);
+    try { await api.respondPlan(id, action, x.data?.rev); clearAsyncCache(); notify(action === 'accept' ? 'Plan confirmed 🎉' : 'Invitation declined'); }
+    catch (e) { notify(errMsg(e)); } finally { setBusy(''); plans.reload(); n.reload(); }
+  };
   const pending = new Set((cp.data?.pendingIn || []).map((i) => i.id));
-  useEffect(() => subscribeCouple((name) => { if (name === 'couple:updated') { cp.reload(); n.reload(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => subscribeCouple((name) => { if (name === 'couple:updated') { cp.reload(); n.reload(); } if (name.startsWith('appointment:')) { plans.reload(); n.reload(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const respond = async (x, status) => {
     try { await api.ceRespond(x.event_id, status); n.setData((d) => d.map((r) => (r.id === x.id ? { ...r, actionable: false, text: `${r.text} · ${status === 'accepted' ? 'Going' : 'Declined'}` } : r))); notify(status === 'accepted' ? 'You are going' : 'Declined'); }
     catch (e) { notify(errMsg(e)); n.reload(); }
@@ -655,9 +663,12 @@ export function Notifications() {
         {(n.data || []).map((x) => {
           const invite = String(x.type).toLowerCase() === 'couple_invite' && x.data?.inviteId;
           const waiting = invite && pending.has(x.data.inviteId);
+          const planInvite = x.data?.kind === 'plan_invite' && x.data?.appointmentId;
+          const planOpen = planInvite && openPlans.get(x.data.appointmentId);
+          const planLive = planOpen && (x.data.rev == null || planOpen.rev === x.data.rev);   // an older version of the invitation is no longer answerable
           return (
             <div key={x.id} className="menu-row" role={notificationTarget(x) ? 'button' : undefined} style={notificationTarget(x) ? { cursor: 'pointer', flexWrap: 'wrap' } : { flexWrap: 'wrap' }} onClick={notificationTarget(x) ? () => open(x) : undefined}>
-              <span className="grow">{unGarble(x.text)}</span><span className="muted">{x.ago}</span>
+              <span className="grow">{unGarble(x.text)}{x.data?.kind === 'plan_invite' && x.data?.startTime && <small className="muted" style={{ display: 'block' }}>{new Date(x.data.startTime).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small>}</span><span className="muted">{x.ago}</span>
               {x.actionable && <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
                 <Button variant="outline" className="btn-sm" onClick={() => respond(x, 'declined')}>Decline</Button>
                 <Button className="btn-sm" onClick={() => respond(x, 'accepted')}>Accept</Button>
@@ -666,6 +677,12 @@ export function Notifications() {
                 <Button variant="outline" className="btn-sm" disabled={!!busy} onClick={() => answerInvite(x, false)}>Decline</Button>
                 <Button className="btn-sm" loading={busy === x.data.inviteId} disabled={!!busy} onClick={() => answerInvite(x, true)}>Accept</Button>
               </span>}
+              {planLive && <span style={{ display: 'flex', gap: 8, width: '100%', marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                <Button variant="outline" className="btn-sm" disabled={!!busy} onClick={() => answerPlan(x, 'decline')}>Decline</Button>
+                <Button variant="outline" className="btn-sm" disabled={!!busy} onClick={() => nav(`/private/couple?plan=${x.data.appointmentId}`)}>Modify</Button>
+                <Button className="btn-sm" loading={busy === x.data.appointmentId} disabled={!!busy} onClick={() => answerPlan(x, 'accept')}>Accept</Button>
+              </span>}
+              {planInvite && !planLive && plans.data && <span className="muted" style={{ width: '100%', fontSize: 12.5 }}>{planOpen ? 'Updated. See the newest message' : 'Answered or no longer open'}</span>}
               {invite && !waiting && cp.data && <span className="muted" style={{ width: '100%', fontSize: 12.5 }}>{cp.data.linked ? 'Answered' : 'No longer open'}</span>}
             </div>
           );

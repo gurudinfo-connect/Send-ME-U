@@ -1031,7 +1031,8 @@ model CoupleAppointment {
   notes      String   @default("") // only ever returned to createdBy
   visibility String   @default("shared") // shared | private
   remindedAt DateTime?
-  status     String   @default("confirmed") // confirmed | cancelled
+  status     String   @default("confirmed") // pending (invitation sent) | confirmed | declined | cancelled
+  proposedById String? @db.Uuid // who sent the latest version of a pending invitation; the OTHER person answers it
   rev        Int      @default(1)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
