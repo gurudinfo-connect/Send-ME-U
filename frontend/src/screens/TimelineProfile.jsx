@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth, useUI } from '../store';
-import { useAsync, Modal, Watermark, GenderCloud } from '../components/ui';
+import { useAsync, Modal, Watermark } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
 import { PeopleSheet } from '../profile/ProfileParts';
@@ -234,7 +234,6 @@ export default function TimelineProfile() {
                 <UserRound size={48} />
               )}
               <span className="tm-cam"><Plus size={18} strokeWidth={3} /></span>
-              <GenderCloud text={user.gender} side="left" />
               {avatarBusy && <span className="tm-busy">…</span>}
             </button>
             <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
@@ -254,7 +253,7 @@ export default function TimelineProfile() {
             </div>
           </div>
 
-          <h1>{name}</h1>
+          <h1>{name}{user.gender && <span className="name-pron">{user.gender}</span>}</h1>
           <p className="timeline-me-handle">
             @{handle}
           </p>

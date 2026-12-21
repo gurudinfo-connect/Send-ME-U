@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Check, UserPlus, MessageCircle, MoreHorizontal, MapPin, Link2, Briefcase, Sparkles, Lock, Ban, Share2, Images, Clapperboard, Tag, Users, Heart } from 'lucide-react';
-import { AppHeader, Button, Empty, ErrorState, GenderCloud, Modal, Skeleton, useAsync, clearAsyncCache } from '../components/ui';
+import { AppHeader, Button, Empty, ErrorState, Modal, Skeleton, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { canViewContent, followAction, fmtCount } from '../profile/relations';
@@ -112,14 +112,13 @@ export default function PersonProfile() {
                 </div>
                 <span className="pp-av">
                   <StoryRing story={rings[id]} name={p.name}><span className="avr pf-avatar pp-avatar"><img src={p.avatar} alt={p.name} />{p.online && <i className="on" style={{ width: 16, height: 16 }} />}</span></StoryRing>
-                  <GenderCloud text={p.gender} />
                 </span>
                 <div className="pp-col">
                   <button className="pp-stat" onClick={() => openList('following')} aria-label={`${cnt(p.following)} following`}><b>{cnt(p.following)}</b><span>Following</span></button>
                   <div className="pp-stat"><b>{cnt(p.profileLikes)}</b><span>Likes</span></div>
                 </div>
               </div>
-              <h1 className="pf-name pp-name">{p.name}{p.verified && <Verified />}</h1>
+              <h1 className="pf-name pp-name">{p.name}{p.gender && <span className="name-pron">{p.gender}</span>}{p.verified && <Verified />}</h1>
               <p className="pp-handle">{p.handle}</p>
               {p.title && <div className="pf-title"><Briefcase size={14} />{p.title}</div>}
               {p.bio && <p className="pf-bio">{p.bio}</p>}
