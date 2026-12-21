@@ -8,14 +8,34 @@ import { env, DEMO_ADMIN_PASSWORD } from '../src/config/env';
 import { hashPassword } from '../src/lib/crypto';
 import { prisma } from '../src/lib/db';
 
-async function admin() {
+/** Returns the id of the admin account used to own the featured channels. Safe to run on every deploy. */
+async function admin(): Promise<string> {
   const email = env.ADMIN_EMAIL.toLowerCase();
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) { if (existing.role !== 'ADMIN') await prisma.user.update({ where: { id: existing.id }, data: { role: 'ADMIN' } }); console.log(`admin exists: ${email}`); return; }
+
+  // 1) Admin already exists under the configured email.
+  const byEmail = await prisma.user.findUnique({ where: { email } });
+  if (byEmail) {
+    if (byEmail.role !== 'ADMIN') await prisma.user.update({ where: { id: byEmail.id }, data: { role: 'ADMIN' } });
+    console.log(`admin exists: ${email}`);
+    return byEmail.id;
+  }
+
+  // 2) ADMIN_EMAIL changed (or was never matched) but an administrator with username 'admin' is already there:
+  //    reuse it instead of failing on the unique username. Its email and password are left untouched.
+  const existingAdmin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { createdAt: 'asc' } });
+  if (existingAdmin) {
+    console.log(`admin exists under a different email (${existingAdmin.email}); ADMIN_EMAIL=${email} left unchanged, reusing it.`);
+    return existingAdmin.id;
+  }
+
+  // 3) No admin yet: create one, picking a free username ('admin' may be taken by a non-admin account).
   if (env.NODE_ENV === 'production' && (env.ADMIN_PASSWORD === 'ChangeMe!12345' || env.ADMIN_PASSWORD === DEMO_ADMIN_PASSWORD)) throw new Error('Set a real ADMIN_PASSWORD before seeding production');
-  await prisma.user.create({ data: { email, username: 'admin', fullName: 'Administrator', role: 'ADMIN', passwordHash: await hashPassword(env.ADMIN_PASSWORD), emailVerifiedAt: new Date(), profile: { create: {} }, settings: { create: {} } } });
-  console.log(`admin created: ${email}`);
+  let username = 'admin';
+  for (let i = 1; await prisma.user.findUnique({ where: { username }, select: { id: true } }); i++) username = `admin${i}`;
+  const created = await prisma.user.create({ data: { email, username, fullName: 'Administrator', role: 'ADMIN', passwordHash: await hashPassword(env.ADMIN_PASSWORD), emailVerifiedAt: new Date(), profile: { create: {} }, settings: { create: {} } } });
+  console.log(`admin created: ${email} (username: ${username})`);
   if (env.ADMIN_PASSWORD === DEMO_ADMIN_PASSWORD) console.log('  signed in with the DEMO password: the admin panel will ask for a new one on first sign-in.');
+  return created.id;
 }
 
 async function demo() {
@@ -40,9 +60,8 @@ const DEFAULT_CHANNELS = [
   ['Singing', 'Music, vocal performances and covers'],
 ] as const;
 
-async function seedChannels() {
-  const owner = await prisma.user.findUnique({ where: { email: env.ADMIN_EMAIL.toLowerCase() }, select: { id: true } });
-  if (!owner) throw new Error('Admin user must exist to seed channels');
+async function seedChannels(ownerId: string) {
+  const owner = { id: ownerId };
 
   // Rename the existing Hiring channel in place, retaining its ID, clips and followers.
   const legacy = await prisma.channel.findFirst({ where: { ownerId: owner.id, category: 'Featured', name: 'Campus Hiring Alerts' }, orderBy: { createdAt: 'asc' } });
@@ -76,7 +95,7 @@ async function seedChannels() {
 }
 
 (async () => {
-  await admin();
-  await seedChannels();
+  const adminId = await admin();
+  await seedChannels(adminId);
   if (process.env.SEED_DEMO === 'true') await demo();
 })().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());
