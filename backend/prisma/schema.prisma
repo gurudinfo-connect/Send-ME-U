@@ -1031,8 +1031,7 @@ model CoupleAppointment {
   notes      String   @default("") // only ever returned to createdBy
   visibility String   @default("shared") // shared | private
   remindedAt DateTime?
-  status     String   @default("confirmed") // pending (invitation sent) | confirmed | declined | cancelled
-  proposedById String? @db.Uuid // who sent the latest version of a pending invitation; the OTHER person answers it
+  status     String   @default("confirmed") // confirmed | cancelled
   rev        Int      @default(1)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -1043,6 +1042,28 @@ model CoupleAppointment {
   @@index([coupleId, startTime])
   @@index([createdById, startTime])
   @@map("couple_appointments")
+}
+
+// A "plan together" invitation. It only becomes a real couple_appointments row when the partner accepts it.
+// (The app also creates this table on first use, so it works even before the migration is applied.)
+model CouplePlanInvite {
+  id            String   @id @default(uuid()) @db.Uuid
+  coupleId      String   @db.Uuid
+  createdById   String   @db.Uuid
+  proposedById  String   @db.Uuid // who sent the latest version; the OTHER person answers it
+  title         String
+  location      String   @default("")
+  startTime     DateTime
+  endTime       DateTime
+  notes         String   @default("")
+  status        String   @default("pending") // pending | accepted | declined | withdrawn
+  rev           Int      @default(1)
+  appointmentId String?  @db.Uuid
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@index([coupleId, status])
+  @@map("couple_plan_invites")
 }
 
 model CoupleAvailability {

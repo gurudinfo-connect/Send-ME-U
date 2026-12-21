@@ -213,7 +213,7 @@ coupleRouter.delete('/goals/:id', openSpace, validate({ params: idParam }), wrap
 
 // â”€â”€ appointments (booking rules shared with the client; DB exclusion constraints are the last line of defence) â”€â”€
 const clean = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max);
-const apptDto = (a: any) => ({ id: a.id, couple_id: a.coupleId, created_by: a.createdById, title: a.title, location: a.location, start_time: a.startTime.toISOString(), end_time: a.endTime.toISOString(), notes: a.notes, visibility: a.visibility, status: a.status, proposed_by: a.proposedById ?? null, rev: a.rev, created_at: a.createdAt.toISOString(), updated_at: a.updatedAt.toISOString() });
+const apptDto = (a: any) => ({ id: a.id, couple_id: a.coupleId, created_by: a.createdById, title: a.title, location: a.location, start_time: a.startTime.toISOString(), end_time: a.endTime.toISOString(), notes: a.notes, visibility: a.visibility, status: a.status, rev: a.rev, created_at: a.createdAt.toISOString(), updated_at: a.updatedAt.toISOString() });
 const availDto = (b: any) => ({ id: b.id, user_id: b.userId, couple_id: b.coupleId, start_time: b.startTime.toISOString(), end_time: b.endTime.toISOString(), availability_type: b.type });
 const outAppt = (a: any, uid: string) => viewAppointment(apptDto(a), uid);
 
@@ -239,43 +239,85 @@ const ctxOf = (appts: any[], avail: any[]) => ({ appointments: appts.map(apptDto
 const partnerNote = async (req: Request, text: string) => req.space.partner && notify({ userId: req.space.partner, actorId: req.space.me, type: 'COUPLE_UPDATE', title: 'Couple calendar', body: text, data: { kind: 'appointment' } });
 const firstName = async (id: string) => ((await prisma.user.findUnique({ where: { id }, select: { fullName: true } }))?.fullName ?? 'Your partner').split(' ')[0];
 
+// ── plan invitations ──
+// "Plan together" is an invitation: it lives in couple_plan_invites (raw SQL, created on first use) and only becomes a real
+// appointment when the partner accepts. Whoever sent the latest version waits; the other person can accept, decline or modify.
+let invitesReady: Promise<void> | null = null;
+const ensureInvites = () => (invitesReady ??= (async () => {
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "couple_plan_invites" (
+  "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+  "coupleId" UUID NOT NULL,
+  "createdById" UUID NOT NULL,
+  "proposedById" UUID NOT NULL,
+  "title" TEXT NOT NULL,
+  "location" TEXT NOT NULL DEFAULT '',
+  "startTime" TIMESTAMP(3) NOT NULL,
+  "endTime" TIMESTAMP(3) NOT NULL,
+  "notes" TEXT NOT NULL DEFAULT '',
+  "status" TEXT NOT NULL DEFAULT 'pending',
+  "rev" INTEGER NOT NULL DEFAULT 1,
+  "appointmentId" UUID,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'),
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'),
+  CONSTRAINT "couple_plan_invites_pkey" PRIMARY KEY ("id")
+)`);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "couple_plan_invites_coupleId_status_idx" ON "couple_plan_invites" ("coupleId", "status")`);
+})().catch((e) => { invitesReady = null; throw e; }));
+type Invite = { id: string; coupleId: string; createdById: string; proposedById: string; title: string; location: string; startTime: Date; endTime: Date; notes: string; status: string; rev: number };
+const inviteDto = (a: Invite, me: string) => ({
+  id: a.id, couple_id: a.coupleId, created_by: a.createdById, proposed_by: a.proposedById, title: a.title, location: a.location, start_time: a.startTime.toISOString(), end_time: a.endTime.toISOString(),
+  notes: a.createdById === me ? a.notes : '', visibility: 'shared', status: 'pending', rev: a.rev, incoming: a.proposedById !== me,
+});
+async function pendingInvite(db: Tx | typeof prisma, id: string, coupleId: string | null): Promise<Invite | null> {
+  if (!coupleId) return null;
+  await ensureInvites();
+  const rows = await db.$queryRaw<Invite[]>`SELECT * FROM couple_plan_invites WHERE id = ${id}::uuid AND "coupleId" = ${coupleId}::uuid AND status = 'pending'`;
+  return rows[0] ?? null;
+}
 const PLAN_VERB: Record<string, string> = { invited: 'invited you to', modified: 'suggested changes to', accepted: 'accepted', declined: 'declined', withdrew: 'withdrew the invitation to' };
-const inviteNote = async (req: Request, a: any, verb: 'invited' | 'modified') => req.space.partner && notify({
+const planLabel = (a: { title: string; location: string }) => apptLabel({ title: a.title, location: a.location });
+const inviteNote = async (req: Request, a: Invite, verb: 'invited' | 'modified') => req.space.partner && notify({
   userId: req.space.partner, actorId: req.space.me, type: 'COUPLE_UPDATE', title: verb === 'invited' ? 'Plan invitation 💌' : 'Plan changed ✏️',
-  body: `${await firstName(req.space.me)} ${PLAN_VERB[verb]} ${apptLabel(apptDto(a))}`, data: { kind: 'plan_invite', appointmentId: a.id, rev: a.rev, action: verb, startTime: a.startTime.toISOString() },
+  body: `${await firstName(req.space.me)} ${PLAN_VERB[verb]} ${planLabel(a)}`, data: { kind: 'plan_invite', appointmentId: a.id, rev: a.rev, action: verb, startTime: a.startTime.toISOString() },
 });
-const replyNote = async (req: Request, a: any, verb: 'accepted' | 'declined' | 'withdrew', to: string) => notify({
+const replyNote = async (req: Request, a: Invite, verb: 'accepted' | 'declined' | 'withdrew', to: string) => notify({
   userId: to, actorId: req.space.me, type: 'COUPLE_UPDATE', title: verb === 'accepted' ? 'Plan confirmed 🎉' : verb === 'declined' ? 'Plan declined' : 'Invitation withdrawn',
-  body: `${await firstName(req.space.me)} ${PLAN_VERB[verb]} ${apptLabel(apptDto(a))}`, data: { kind: 'plan_reply', appointmentId: a.id, action: verb },
+  body: `${await firstName(req.space.me)} ${PLAN_VERB[verb]} ${planLabel(a)}`, data: { kind: 'plan_reply', appointmentId: a.id, action: verb },
 });
-const pendingDto = (a: any, me: string) => ({ ...apptDto(a), notes: a.createdById === me ? a.notes : '', incoming: a.proposedById !== me });
+const ping = (req: Request, name: string, id: string) => emitToUsers([req.space.me, ...(req.space.partner ? [req.space.partner] : [])], name, { id });
 
 // Invitations waiting for an answer (both directions): the notification centre and the day sheet read this.
 coupleRouter.get('/appointments/invitations', openSpace, wrap(async (req, res) => {
-  if (!req.space.partner) return res.json([]);
-  const rows = await prisma.coupleAppointment.findMany({ where: { coupleId: req.space.id, status: 'pending', visibility: 'shared', endTime: { gt: new Date() } }, orderBy: { startTime: 'asc' } });
-  res.json(rows.map((a) => pendingDto(a, req.space.me)));
+  if (!req.space.partner || !req.space.id) return res.json([]);
+  await ensureInvites();
+  const rows = await prisma.$queryRaw<Invite[]>`SELECT * FROM couple_plan_invites WHERE "coupleId" = ${req.space.id}::uuid AND status = 'pending' AND "endTime" > (now() AT TIME ZONE 'UTC') ORDER BY "startTime" ASC`;
+  res.json(rows.map((a) => inviteDto(a, req.space.me)));
 }));
 // Answer an invitation. Only the person who did NOT send the latest version may accept or decline it.
 coupleRouter.post('/appointments/:id/respond', openSpace, validate({ params: idParam, body: z.object({ action: z.enum(['accept', 'decline']), rev: z.number().int().optional() }) }), wrap(async (req, res) => {
   const { action } = req.body as { action: 'accept' | 'decline' };
   const out = await withCoupleLock(req.space.id ?? req.space.me, async (tx) => {
-    const cur = await tx.coupleAppointment.findFirst({ where: { id: req.params.id, coupleId: req.space.id, status: 'pending', visibility: 'shared' } });
+    const cur = await pendingInvite(tx, req.params.id, req.space.id);
     if (!cur) throw new HttpError(404, 'That invitation is no longer open', 'not_found');
     if (cur.proposedById === req.space.me) throw new HttpError(403, 'Wait for your partner to answer this one', 'not_yours');
     if (req.body.rev != null && Number(req.body.rev) !== cur.rev) throw new HttpError(409, 'This invitation was just changed. Showing the latest version.', 'stale');
-    if (action === 'decline') return tx.coupleAppointment.update({ where: { id: cur.id }, data: { status: 'declined', rev: { increment: 1 } } });
+    if (action === 'decline') {
+      await tx.$executeRaw`UPDATE couple_plan_invites SET status = 'declined', rev = rev + 1, "updatedAt" = (now() AT TIME ZONE 'UTC') WHERE id = ${cur.id}::uuid`;
+      return { invite: cur, appt: null as any };
+    }
     if (startsInPast(cur.startTime)) throw new HttpError(422, PAST_MESSAGE, 'in_past');
     const win = { start: +cur.startTime, end: +cur.endTime };
     const lo = new Date(win.start - 12 * 36e5), hi = new Date(win.end + 12 * 36e5);
     const ctx = ctxOf(await apptsIn(tx, req.space, lo, hi), await availIn(tx, req.space, lo, hi));
-    const verdict = checkBooking({ range: win, window: { start: win.start, end: win.end }, users: everyone(req.space), ignoreId: cur.id, ...ctx });
+    const verdict = checkBooking({ range: win, window: win, users: everyone(req.space), ...ctx });
     if (!verdict.ok) throw new HttpError(409, `${verdict.message} Tap Modify to suggest another time.`, verdict.code);
-    return tx.coupleAppointment.update({ where: { id: cur.id }, data: { status: 'confirmed', rev: { increment: 1 } } });
+    const appt = await tx.coupleAppointment.create({ data: { coupleId: req.space.id, createdById: cur.createdById, title: cur.title, location: cur.location, startTime: cur.startTime, endTime: cur.endTime, notes: cur.notes, visibility: 'shared' } });
+    await tx.$executeRaw`UPDATE couple_plan_invites SET status = 'accepted', rev = rev + 1, "appointmentId" = ${appt.id}::uuid, "updatedAt" = (now() AT TIME ZONE 'UTC') WHERE id = ${cur.id}::uuid`;
+    return { invite: cur, appt };
   });
-  if (out.proposedById) await replyNote(req, out, action === 'accept' ? 'accepted' : 'declined', out.proposedById);
-  emitToUsers([req.space.me, req.space.partner!], action === 'accept' ? 'appointment:created' : 'appointment:cancelled', { id: out.id });
-  res.json({ ok: true, status: out.status, appointment: out.status === 'confirmed' ? outAppt(out, req.space.me) : null });
+  await replyNote(req, out.invite, action === 'accept' ? 'accepted' : 'declined', out.invite.proposedById);
+  ping(req, out.appt ? 'appointment:created' : 'appointment:cancelled', out.appt?.id ?? out.invite.id);
+  res.json({ ok: true, status: out.appt ? 'confirmed' : 'declined', appointment: out.appt ? outAppt(out.appt, req.space.me) : null });
 }));
 
 coupleRouter.get('/appointments', openSpace, wrap(async (req, res) => {
@@ -301,6 +343,19 @@ const windowOf = (b: any, start: string, end: string) => {
 };
 coupleRouter.post('/appointments', openSpace, wrap(async (req, res) => {
   const f = apptFields(req.space.partner ? req.body : { ...req.body, visibility: 'private' });
+  if (f.visibility === 'shared' && req.space.partner && req.space.id) { // plan together = send an invitation (nothing is booked until it is accepted)
+    await ensureInvites();
+    const win = windowOf(req.body, f.start, f.end);
+    const lo = new Date(Math.min(win.start, ms(f.start))); const hi = new Date(Math.max(win.end, ms(f.end)));
+    const ctx = ctxOf(await apptsIn(prisma, req.space, lo, hi), await availIn(prisma, req.space, lo, hi));
+    const verdict = checkBooking({ range: { start: ms(f.start), end: ms(f.end) }, window: win, users: everyone(req.space), ...ctx });
+    if (!verdict.ok) throw new HttpError(409, verdict.message!, verdict.code);
+    const rows = await prisma.$queryRaw<Invite[]>`INSERT INTO couple_plan_invites ("coupleId","createdById","proposedById",title,location,"startTime","endTime",notes)
+      VALUES (${req.space.id}::uuid, ${req.space.me}::uuid, ${req.space.me}::uuid, ${f.title}, ${f.location}, ${new Date(f.start).toISOString()}::timestamptz AT TIME ZONE 'UTC', ${new Date(f.end).toISOString()}::timestamptz AT TIME ZONE 'UTC', ${clean(req.body.notes, 500)}) RETURNING *`;
+    await inviteNote(req, rows[0], 'invited');
+    ping(req, 'appointment:created', rows[0].id);
+    return res.status(201).json(inviteDto(rows[0], req.space.me));
+  }
   const created = await withCoupleLock(req.space.id ?? req.space.me, async (tx) => {
     const win = f.visibility === 'shared' ? windowOf(req.body, f.start, f.end) : { start: ms(f.start), end: ms(f.end) };
     const lo = new Date(Math.min(win.start, ms(f.start))); const hi = new Date(Math.max(win.end, ms(f.end)));
@@ -308,18 +363,33 @@ coupleRouter.post('/appointments', openSpace, wrap(async (req, res) => {
     const r = { start: ms(f.start), end: ms(f.end) };
     const verdict = f.visibility === 'shared' && req.space.partner ? checkBooking({ range: r, window: win, users: everyone(req.space), ...ctx }) : checkPersonal({ range: r, userId: req.space.me, appointments: ctx.appointments });
     if (!verdict.ok) throw new HttpError(409, verdict.message!, verdict.code);
-    // a plan together is an INVITATION: it only becomes a booking when the partner accepts it
-    const invite = f.visibility === 'shared' && !!req.space.partner;
-    return tx.coupleAppointment.create({ data: { coupleId: req.space.id, createdById: req.space.me, title: f.title, location: f.location, startTime: new Date(f.start), endTime: new Date(f.end), notes: clean(req.body.notes, 500), visibility: f.visibility, ...(invite ? { status: 'pending', proposedById: req.space.me } : {}) } });
+    return tx.coupleAppointment.create({ data: { coupleId: req.space.id, createdById: req.space.me, title: f.title, location: f.location, startTime: new Date(f.start), endTime: new Date(f.end), notes: clean(req.body.notes, 500), visibility: f.visibility } });
   });
-  if (created.status === 'pending') await inviteNote(req, created, 'invited');
+  if (created.visibility === 'shared') await partnerNote(req, `${await firstName(req.space.me)} booked ${apptLabel(apptDto(created))}`);
   emitToUsers([req.space.me, ...(created.visibility === 'shared' && req.space.partner ? [req.space.partner] : [])], 'appointment:created', { id: created.id });
   if (created.visibility !== 'shared' && req.space.partner) emitToUsers([req.space.partner], 'availability:updated', {});
   res.status(201).json(outAppt(created, req.space.me));
 }));
 coupleRouter.put('/appointments/:id', openSpace, validate({ params: idParam }), wrap(async (req, res) => {
+  const inv = await pendingInvite(prisma, req.params.id, req.space.id);
+  if (inv) { // modify and resend: the turn passes to the other person
+    if (req.body.rev != null && Number(req.body.rev) !== inv.rev) throw new HttpError(409, 'This was just changed. Showing the latest version.', 'stale');
+    const f = apptFields(req.body, { visibility: 'shared', title: inv.title, location: inv.location, startTime: inv.startTime, endTime: inv.endTime });
+    const win = windowOf(req.body, f.start, f.end);
+    const lo = new Date(Math.min(win.start, ms(f.start))); const hi = new Date(Math.max(win.end, ms(f.end)));
+    const ctx = ctxOf(await apptsIn(prisma, req.space, lo, hi), await availIn(prisma, req.space, lo, hi));
+    const verdict = checkBooking({ range: { start: ms(f.start), end: ms(f.end) }, window: win, users: everyone(req.space), ...ctx });
+    if (!verdict.ok) throw new HttpError(409, verdict.message!, verdict.code);
+    const notes = inv.createdById === req.space.me && req.body.notes !== undefined ? clean(req.body.notes, 500) : inv.notes;
+    const rows = await prisma.$queryRaw<Invite[]>`UPDATE couple_plan_invites SET title = ${f.title}, location = ${f.location}, "startTime" = ${new Date(f.start).toISOString()}::timestamptz AT TIME ZONE 'UTC', "endTime" = ${new Date(f.end).toISOString()}::timestamptz AT TIME ZONE 'UTC',
+      notes = ${notes}, "proposedById" = ${req.space.me}::uuid, rev = rev + 1, "updatedAt" = (now() AT TIME ZONE 'UTC') WHERE id = ${inv.id}::uuid AND status = 'pending' RETURNING *`;
+    if (!rows[0]) throw new HttpError(404, 'That invitation is no longer open', 'not_found');
+    await inviteNote(req, rows[0], 'modified');
+    ping(req, 'appointment:updated', rows[0].id);
+    return res.json(inviteDto(rows[0], req.space.me));
+  }
   const updated = await withCoupleLock(req.space.id ?? req.space.me, async (tx) => {
-    const cur = await tx.coupleAppointment.findFirst({ where: { id: req.params.id, ...inSpace(req.space, 'createdById'), status: { in: ['confirmed', 'pending'] } } });
+    const cur = await tx.coupleAppointment.findFirst({ where: { id: req.params.id, ...inSpace(req.space, 'createdById'), status: 'confirmed' } });
     if (!cur || outAppt(cur, req.space.me) === null) throw new HttpError(404, 'That appointment no longer exists', 'not_found');
     if (req.body.rev != null && Number(req.body.rev) !== cur.rev) throw new HttpError(409, 'This was just changed. Showing the latest version.', 'stale');
     const f = apptFields(req.body, cur); const win = f.visibility === 'shared' ? windowOf(req.body, f.start, f.end) : { start: ms(f.start), end: ms(f.end) };
@@ -329,22 +399,27 @@ coupleRouter.put('/appointments/:id', openSpace, validate({ params: idParam }), 
     const verdict = f.visibility === 'shared' && req.space.partner ? checkBooking({ range: r, window: win, users: everyone(req.space), ignoreId: cur.id, ...ctx }) : checkPersonal({ range: r, userId: cur.createdById, ignoreId: cur.id, appointments: ctx.appointments });
     if (!verdict.ok) throw new HttpError(409, verdict.message!, verdict.code);
     const notes = cur.createdById === req.space.me && req.body.notes !== undefined ? clean(req.body.notes, 500) : cur.notes; // notes stay with their author
-    // editing a pending invitation = modify and resend: the turn passes to the other person
-    return tx.coupleAppointment.update({ where: { id: cur.id }, data: { title: f.title, location: f.location, startTime: new Date(f.start), endTime: new Date(f.end), notes, rev: { increment: 1 }, ...(cur.status === 'pending' ? { proposedById: req.space.me } : {}) } });
+    return tx.coupleAppointment.update({ where: { id: cur.id }, data: { title: f.title, location: f.location, startTime: new Date(f.start), endTime: new Date(f.end), notes, rev: { increment: 1 } } });
   });
-  if (updated.status === 'pending') await inviteNote(req, updated, 'modified');
-  else if (updated.visibility === 'shared') await partnerNote(req, `${await firstName(req.space.me)} changed ${apptLabel(apptDto(updated))}`);
+  if (updated.visibility === 'shared') await partnerNote(req, `${await firstName(req.space.me)} changed ${apptLabel(apptDto(updated))}`);
   emitToUsers([req.space.me, ...(updated.visibility === 'shared' && req.space.partner ? [req.space.partner] : [])], 'appointment:updated', { id: updated.id });
   if (updated.visibility !== 'shared' && req.space.partner) emitToUsers([req.space.partner], 'availability:updated', {});
   res.json(outAppt(updated, req.space.me));
 }));
 coupleRouter.delete('/appointments/:id', openSpace, validate({ params: idParam }), wrap(async (req, res) => {
+  const inv = await pendingInvite(prisma, req.params.id, req.space.id);
+  if (inv) { // withdraw an invitation that has not been accepted
+    await prisma.$executeRaw`UPDATE couple_plan_invites SET status = 'withdrawn', rev = rev + 1, "updatedAt" = (now() AT TIME ZONE 'UTC') WHERE id = ${inv.id}::uuid AND status = 'pending'`;
+    if (req.space.partner) await replyNote(req, inv, 'withdrew', req.space.partner);
+    ping(req, 'appointment:cancelled', inv.id);
+    return res.json({ ok: true });
+  }
   const gone = await withCoupleLock(req.space.id ?? req.space.me, async (tx) => {
-    const cur = await tx.coupleAppointment.findFirst({ where: { id: req.params.id, status: { in: ['confirmed', 'pending'] }, AND: [inSpace(req.space, 'createdById'), { OR: [{ visibility: 'shared' }, { createdById: req.space.me }] }] } });
+    const cur = await tx.coupleAppointment.findFirst({ where: { id: req.params.id, status: 'confirmed', AND: [inSpace(req.space, 'createdById'), { OR: [{ visibility: 'shared' }, { createdById: req.space.me }] }] } });
     if (!cur) throw new HttpError(404, 'That appointment no longer exists', 'not_found');
     return tx.coupleAppointment.update({ where: { id: cur.id }, data: { status: 'cancelled', rev: { increment: 1 } } });
   });
-  if (gone.visibility === 'shared' && req.space.partner) await (gone.proposedById ? replyNote(req, gone, 'withdrew', req.space.partner) : partnerNote(req, `${await firstName(req.space.me)} cancelled ${apptLabel(apptDto(gone))}`));
+  if (gone.visibility === 'shared') await partnerNote(req, `${await firstName(req.space.me)} cancelled ${apptLabel(apptDto(gone))}`);
   emitToUsers([req.space.me, ...(gone.visibility === 'shared' && req.space.partner ? [req.space.partner] : [])], 'appointment:cancelled', { id: gone.id });
   if (gone.visibility !== 'shared' && req.space.partner) emitToUsers([req.space.partner], 'availability:updated', {});
   res.json({ ok: true });
