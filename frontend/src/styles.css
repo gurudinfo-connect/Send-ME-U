@@ -1449,3 +1449,4 @@ ul { list-style: none; }
   filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
 .wm-rect, .pv-media img.wm { right: 10px; bottom: 10px; left: auto; top: auto; width: clamp(44px, 13%, 72px); height: auto; max-height: none; object-fit: contain; }
 .tm-pop-photo img.wm.wm-circle { width: 17%; height: auto; right: 20%; bottom: 14%; object-fit: contain; }
+.couple-photo { height: 240px; object-fit: cover; object-position: center 70%; }

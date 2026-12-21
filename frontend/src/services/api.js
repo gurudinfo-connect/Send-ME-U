@@ -590,6 +590,7 @@ export const api = {
   invitePartner: (b) => call(() => http.post('/couple/invite', b), () => ({ sent: true })),
   acceptCouple: (inviteId) => call(() => http.post('/couple/accept', { inviteId }), () => ({ ok: true, status: 'active' })),
   rejectCouple: (inviteId) => call(() => http.post('/couple/reject', { inviteId }), () => ({ ok: true, status: 'rejected' })),
+  removePartner: () => call(() => http.delete('/couple'), () => { db.couple.partner = null; return { ok: true }; }),
   withdrawCoupleInvite: (id) => call(() => http.delete(`/couple/invite/${id}`), () => ({ ok: true })),
   journal: () => call(() => http.get('/couple/journal'), () => db.journal),
   addJournal: (b) => call(() => http.post('/couple/journal', b), () => { const j = { id: uid(), date: new Date().toISOString().slice(0, 10), ...b }; db.journal.unshift(j); return j; }),

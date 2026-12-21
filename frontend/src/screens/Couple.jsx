@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Image as Img, BookOpen, Target, Heart, ChevronRight, Plus, Trash2, Upload, Link2, Check, MapPin, X } from 'lucide-react';
+import { Image as Img, BookOpen, Target, Heart, HeartCrack, ChevronRight, Plus, Trash2, Upload, Link2, Check, MapPin, X } from 'lucide-react';
 import { Avatar, AppHeader, Button, TextField, Modal, Empty, ErrorState, ListSkeleton, Skeleton, useAsync, daysUntil, clearAsyncCache } from '../components/ui';
 import { subscribeCouple } from '../services/socket';
 import { api, errMsg } from '../services/api';
@@ -10,30 +10,61 @@ import { CoupleCalendar } from './CoupleCalendar';
 
 const dayDiff = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso)) / 86400000));
 
-const CoupleArt = () => (
-  <svg className="couple-art" viewBox="0 0 430 230" preserveAspectRatio="xMidYMax slice" aria-hidden>
+// Dusk scene: glowing sky, hazy layered mountains, a lake and a couple holding hands in silhouette.
+// To use a real photo instead, drop one at public/couple-scene.jpg (landscape, about 860x520); it is picked up automatically.
+const CoupleArt = () => {
+  const [photo, setPhoto] = useState(true);
+  if (photo) return <img className="couple-art couple-photo" src="/couple-scene.jpg" alt="" aria-hidden onError={() => setPhoto(false)} />;
+  return (
+  <svg className="couple-art" viewBox="0 0 430 260" preserveAspectRatio="xMidYMax slice" aria-hidden>
     <defs>
-      <linearGradient id="cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9ddff" stopOpacity="0" /><stop offset=".55" stop-color="#c9b4ff" /><stop offset="1" stop-color="#ff9fcf" /></linearGradient>
-      <linearGradient id="ch1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a5af0" /><stop offset="1" stop-color="#4b2fc0" /></linearGradient>
-      <linearGradient id="ch2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3fd6" /><stop offset="1" stop-color="#2d1b86" /></linearGradient>
+      <linearGradient id="cs-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2a6b" stopOpacity="0" /><stop offset=".35" stop-color="#6a4fb8" /><stop offset=".62" stop-color="#d16fa8" /><stop offset=".82" stop-color="#ff9a6b" /><stop offset="1" stop-color="#ffc98a" /></linearGradient>
+      <radialGradient id="cs-sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6d8" /><stop offset=".25" stop-color="#ffd59a" stopOpacity=".9" /><stop offset="1" stop-color="#ff9a6b" stopOpacity="0" /></radialGradient>
+      <linearGradient id="cs-m1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a74c9" /><stop offset="1" stop-color="#e59ab4" /></linearGradient>
+      <linearGradient id="cs-m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b4aa8" /><stop offset="1" stop-color="#b0709f" /></linearGradient>
+      <linearGradient id="cs-m3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#43307f" /><stop offset="1" stop-color="#6c4a93" /></linearGradient>
+      <linearGradient id="cs-lake" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb98a" /><stop offset=".5" stop-color="#b274a8" /><stop offset="1" stop-color="#4a3586" /></linearGradient>
+      <linearGradient id="cs-hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1b5e" /><stop offset="1" stop-color="#120a2e" /></linearGradient>
+      <filter id="cs-blur"><feGaussianBlur stdDeviation="5" /></filter>
+      <filter id="cs-soft"><feGaussianBlur stdDeviation="1.6" /></filter>
     </defs>
-    <rect width="430" height="230" fill="url(#cs)" />
-    <circle cx="300" cy="86" r="30" fill="#fff" opacity=".55" />
-    <path d="M0 150 L70 104 L130 142 L200 92 L280 148 L350 108 L430 150 V230 H0Z" fill="url(#ch1)" opacity=".75" />
-    <path d="M0 184 C80 150 150 170 220 168 C300 166 360 150 430 178 V230 H0Z" fill="url(#ch2)" />
-    <g fill="#1d1250">
-      <circle cx="198" cy="148" r="11" /><path d="M180 186 c0-22 8-34 18-34 s18 12 18 34z" />
-      <circle cx="226" cy="150" r="10" /><path d="M210 186 c0-20 7-31 16-31 s16 11 16 31z" />
+    <rect width="430" height="260" fill="url(#cs-sky)" />
+    <g fill="#fff" opacity=".8">{[[40,24,.9],[90,12,.6],[150,30,.7],[250,16,.8],[320,34,.6],[380,14,.9],[410,44,.5],[20,58,.5],[120,52,.4],[350,60,.5]].map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r} />)}</g>
+    <circle cx="215" cy="150" r="70" fill="url(#cs-sun)" />
+    <circle cx="215" cy="150" r="14" fill="#fff3cf" />
+    <g filter="url(#cs-blur)" fill="#ffd8c0" opacity=".55"><ellipse cx="90" cy="118" rx="60" ry="8" /><ellipse cx="340" cy="104" rx="70" ry="7" /><ellipse cx="250" cy="130" rx="46" ry="5" /></g>
+    <path d="M0 168 L55 132 L100 156 L160 120 L215 160 L270 126 L330 154 L380 128 L430 160 V190 H0Z" fill="url(#cs-m1)" opacity=".85" />
+    <path d="M0 182 L60 150 L115 176 L175 144 L225 182 L290 148 L350 178 L430 146 V200 H0Z" fill="url(#cs-m2)" />
+    <path d="M0 196 L70 172 L140 196 L200 178 L260 198 L330 174 L430 200 V210 H0Z" fill="url(#cs-m3)" />
+    <rect y="196" width="430" height="34" fill="url(#cs-lake)" opacity=".9" />
+    <g filter="url(#cs-soft)" opacity=".6"><ellipse cx="215" cy="206" rx="22" ry="2.2" fill="#fff0cc" /><ellipse cx="215" cy="213" rx="34" ry="1.8" fill="#ffd2a8" /><ellipse cx="215" cy="220" rx="48" ry="1.6" fill="#ffb98a" /></g>
+    <path d="M0 232 C70 214 140 224 215 218 C290 212 360 222 430 226 V260 H0Z" fill="url(#cs-hill)" />
+    <g filter="url(#cs-blur)"><ellipse cx="216" cy="226" rx="46" ry="8" fill="#ffb98a" opacity=".22" /></g>
+    <g fill="#0f0828">
+      <circle cx="201" cy="171" r="6" />
+      <path d="M192 183 Q201 178 210 183 L212 207 L207 208 L207 238 L202.5 238 L201 213 L199.6 213 L198 238 L193.5 238 L193.5 208 L189 207 Z" />
+      <circle cx="231" cy="174" r="5.4" />
+      <path d="M225 169 Q219 176 222 190 Q224 182 227 178Z" />
+      <path d="M225.5 182 Q231 179 236.5 182 L238.5 200 L245 238 L217 238 L223.5 200 Z" />
     </g>
-    <path d="M212 126c-4-6-12-2-9 5 2 4 9 8 9 8s7-4 9-8c3-7-5-11-9-5z" fill="#ff8a00" />
+    <path d="M210.5 188 Q218 199 224.5 193" stroke="#0f0828" strokeWidth="3" fill="none" strokeLinecap="round" />
+    <g stroke="#ffd2a0" strokeWidth=".7" fill="none" opacity=".7" strokeLinecap="round"><path d="M207 171 Q208 177 210 183 L212 207" /><path d="M236 176 Q238 190 245 238" /></g>
+    <g fill="#ffb3c8" opacity=".8">{[[170,196,1.4],[262,190,1.1],[300,206,1.6],[130,204,1.1]].map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r} />)}</g>
+    <path d="M216 150c-3-5-10-2-7.5 4 2 3.5 7.5 7 7.5 7s5.5-3.500 7.5-7c2.500-6-4.500-9-7.500-4z" fill="#ff6f91" opacity=".95" transform="translate(0,-46) scale(1)" />
   </svg>
-);
+  );
+};
 
 export function Couple() {
   const nav = useNavigate();
   const user = useAuth((s) => s.user);
   const c = useAsync(() => api.couple(), []);
   const notify = useUI((s) => s.notify);
+  const [confirmRemove, setConfirmRemove] = useState(false); const [removing, setRemoving] = useState(false);
+  const removePartner = async () => {
+    setRemoving(true);
+    try { await api.removePartner(); clearAsyncCache(); setConfirmRemove(false); notify('Partner removed'); c.reload(); window.dispatchEvent(new Event('smu:chats-changed')); } catch (e) { notify(errMsg(e)); } finally { setRemoving(false); }
+  };
   const rows = [
     ['Live Location', MapPin, '#e2ecff', '#2f6bff', '/private/couple/location'],
     ['Private Journal', BookOpen, '#e9e2ff', '#1236c9', '/private/couple/journal'],
@@ -65,8 +96,18 @@ export function Couple() {
           <button key={l} className="menu-row" onClick={() => nav(to)}><span className="ic" style={{ background: bg, color: fg }}><I size={20} /></span><span className="grow">{l}</span><ChevronRight size={18} color="var(--muted)" /></button>
         ))}
         <button className="menu-row" onClick={() => nav('/private/couple/invite')}><span className="ic" style={{ background: '#ffe1ec', color: '#ff8a00' }}><Link2 size={20} /></span><span className="grow">{c.data?.partner ? 'Invitations & linking' : 'Invite a partner (optional)'}</span><ChevronRight size={18} color="var(--muted)" /></button>
+        {c.data?.partner && (
+          <button className="menu-row" onClick={() => setConfirmRemove(true)} style={{ color: '#d6204a' }}><span className="ic" style={{ background: '#ffe1e6', color: '#d6204a' }}><HeartCrack size={20} /></span><span className="grow">Remove partner</span><ChevronRight size={18} color="var(--muted)" /></button>
+        )}
         <CoupleArt />
       </div>
+      <Modal open={confirmRemove} onClose={() => setConfirmRemove(false)} title={`Remove ${c.data?.partner?.name || 'partner'}?`}>
+        <p className="muted" style={{ marginBottom: 16 }}>You will stop sharing Our Space: the calendar, live location, gallery and goals. Each of you keeps what you created privately. Your partner is told the connection ended. You can invite someone again later.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <Button variant="outline" onClick={() => setConfirmRemove(false)}>Cancel</Button>
+          <Button variant="danger" loading={removing} onClick={removePartner}>Remove</Button>
+        </div>
+      </Modal>
     </div>
   );
 }
