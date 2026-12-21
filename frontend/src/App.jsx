@@ -18,16 +18,28 @@ const reloadOnce = () => {
   window.location.reload(); return true;
 };
 const retry = (load) => () => load().catch(() => new Promise((r) => setTimeout(r, 700)).then(load)).catch((e) => { if (reloadOnce()) return new Promise(() => {}); throw e; });
-const screen = (load, name) => lazy(retry(name ? () => load().then((m) => ({ default: m[name] })) : load));
+const loaders = [];
+const screen = (load, name) => { loaders.push(load); return lazy(retry(name ? () => load().then((m) => ({ default: m[name] })) : load)); };
+const publicScreen = (load, name) => { const c = screen(load, name); loaders.pop(); return c; }; // sign-in / legal pages are not worth preloading for a signed-in user
+// Once signed in, download every screen quietly in the background (main tabs and Chat first). After that, moving between pages is instant:
+// the files are already on the phone, so nothing is fetched when you tap.
+let preloaded = false;
+function preloadScreens() {
+  if (preloaded) return; preloaded = true;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+  const queue = [...loaders]; // already in priority order below; the loader list is filled by the screen() calls
+  const next = () => { const f = queue.shift(); if (!f) return; f().catch(() => {}).finally(() => idle(next)); };
+  next(); next(); // two at a time
+}
 
-const Onboarding = screen(() => import('./screens/Onboarding'));
-const Login = screen(() => import('./screens/Auth'), 'Login');
-const SignUp = screen(() => import('./screens/Auth'), 'SignUp');
-const ForgotPassword = screen(() => import('./screens/Auth'), 'ForgotPassword');
-const ResetPassword = screen(() => import('./screens/Auth'), 'ResetPassword');
-const LoginHelp = screen(() => import('./screens/Auth'), 'LoginHelp');
-const TermsPage = screen(() => import('./screens/Legal'), 'TermsPage');
-const PrivacyPolicyPage = screen(() => import('./screens/Legal'), 'PrivacyPolicyPage');
+const Onboarding = publicScreen(() => import('./screens/Onboarding'));
+const Login = publicScreen(() => import('./screens/Auth'), 'Login');
+const SignUp = publicScreen(() => import('./screens/Auth'), 'SignUp');
+const ForgotPassword = publicScreen(() => import('./screens/Auth'), 'ForgotPassword');
+const ResetPassword = publicScreen(() => import('./screens/Auth'), 'ResetPassword');
+const LoginHelp = publicScreen(() => import('./screens/Auth'), 'LoginHelp');
+const TermsPage = publicScreen(() => import('./screens/Legal'), 'TermsPage');
+const PrivacyPolicyPage = publicScreen(() => import('./screens/Legal'), 'PrivacyPolicyPage');
 const Home = screen(() => import('./screens/Home'));
 const Chat = screen(() => import('./screens/Chat'), 'Chat');
 const Notifications = screen(() => import('./screens/Chat'), 'Notifications');
@@ -85,6 +97,7 @@ const Wait = () => <div className="screen" aria-busy="true" />;
 function Protected() {
   const { user, ready } = useAuth();
   const loc = useLocation();
+  useEffect(() => { if (ready && user) setTimeout(preloadScreens, 600); }, [ready, user]);
   if (!ready) return null;
   return user ? <><CoupleSync /><EventSync /><AutoBackup /><NotificationHub /><CallOverlay /><Outlet /></> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 }
