@@ -2964,13 +2964,13 @@ button.snap-card.new:active { transform: scale(.98); }
 .cs-people .cs-all.on .snap-check { background: linear-gradient(135deg, var(--st-1, #ff8a3d), var(--st-2, #ff4d6d)); border-color: transparent; }
 
 /* ───────── Our Space: partners calendar (HIM / HER / Both / Free) ───────── */
-.cc2 { --him: #1d6bff; --her: #ff8a00; --both: #e5383b; --free: #d7dbee; }
+.cc2 { --slot: #e2e5ee; --him: #1d6bff; --her: #ff8a00; --both: #e5383b; --free: #d7dbee; }
 .cc2 .cal-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 2px 0 6px; }
 .cc2 .lg { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; font-size: 12px; font-weight: 400; color: var(--muted); }
 .cc2 .lg i { width: 8px; height: 8px; border-radius: 50%; background: var(--him); }
 .cc2 .lg.her i { background: var(--her); }
 .cc2 .lg.both i { background: var(--both); }
-.cc2 .lg.free i { background: #23232b; border-radius: 2px; }
+.cc2 .lg.free i { background: var(--slot); border-radius: 2px; }
 .cc2 .cal-head { padding: 2px 4px 10px; margin: 0; border: 0; }
 .cc2 .cal-head h2 { display: inline-flex; align-items: center; font-size: 16.5px; font-weight: 600; }
 .cc2 .cal-grid { gap: 2px 0; }
@@ -2995,10 +2995,10 @@ button.snap-card.new:active { transform: scale(.98); }
 .cc2 .tl-row.her .tl-label { color: var(--her); }
 .cc2 .tl-row.both .tl-label { color: var(--both); }
 .cc2 .tl-blocks { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; }
-.cc2 .tl-blocks i { height: 22px; border-radius: 4px; background: #23232b; }
+.cc2 .tl-blocks i { height: 22px; border-radius: 4px; background: var(--slot); }
 .cc2 .tl-blocks i.him { background: var(--him); }
 .cc2 .tl-blocks i.her { background: var(--her); }
-.cc2 .tl-blocks i.tg { background: var(--both); }
+.cc2 .tl-blocks i.tg { background: linear-gradient(180deg, #ff7b7e 0%, #ee3f43 45%, #c4121c 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.65), inset 0 -2px 3px rgba(120,0,10,.35), 0 1px 4px rgba(229,56,59,.45); }
 .cc2 .tl-row.axis { margin: 2px 0 0; }
 .cc2 .tl-axis { position: relative; height: 14px; font-size: 10.5px; color: var(--muted); }
 .cc2 .tl-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
@@ -3019,3 +3019,5 @@ button.snap-card.new:active { transform: scale(.98); }
 .cc2 .pb:active { transform: translateY(1px); }
 .cc2 .pb:focus-visible { outline: 2px solid var(--him); outline-offset: 2px; }
 @media (max-width: 340px) { .cc2 .pb { font-size: 13px; padding: 0 6px; } }
+
+[data-theme='dark'] .cc2 { --slot: #3a3d4b; }
