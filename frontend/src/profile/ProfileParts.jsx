@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, Bookmark, Check, Flag, Heart, ImageOff, Lock, MessageCircle, MoreVertical, Play, Pause, Send, Trash2, Unlock, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
-import { Empty, ErrorState, ListSkeleton, Modal, clearAsyncCache, useAsync } from '../components/ui';
+import { Empty, ErrorState, ListSkeleton, Modal, Watermark, clearAsyncCache, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { followAction, fmtCount, timeAgo } from './relations';
@@ -391,6 +391,7 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove, canMan
             : broken
               ? <div className="pv-broken" role="alert"><ImageOff size={34} /><b>This {video ? 'video' : 'photo'} is no longer available</b><span>{lostHint(me?.id === post.userId, video ? 'video' : 'post')}</span></div>
               : <img src={video ? post.poster : post.src} alt={post.caption || `Post by ${post.owner.name}`} onError={() => setBroken(true)} />}
+          {!broken && (video ? post.src || post.poster : post.src) && <Watermark />}
           {video && !post.src && <span className="pv-play" aria-hidden><Play size={34} fill="currentColor" /></span>}
           {video && post.duration && <span className="pf-badge"><Play size={13} fill="currentColor" />{post.duration}</span>}
         </div>

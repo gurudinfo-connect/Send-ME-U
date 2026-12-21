@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import { Search, Share2, Pencil, Plus, ChevronDown, ArrowLeft, X, Camera, Image as ImageIcon, CircleDot, Eye, LogOut, Copy, User, AtSign, Phone, Link2, Info } from 'lucide-react';
+import { Search, Share2, Pencil, Plus, ChevronDown, ArrowLeft, X, Camera, Image as ImageIcon, CircleDot, Eye, LogOut, Copy, User, AtSign, Phone, Link2, Info, Users } from 'lucide-react';
 import { Button, Modal } from '../components/ui';
 import { useAuth, useUI, useProfile, moodActive } from '../store';
 import { api, errMsg } from '../services/api';
@@ -211,6 +211,7 @@ export function EditProfile() {
   const FIELDS = {
     name: { icon: User, label: 'Name', value: user?.name, hint: 'This is the name people see in chats and on your profile.', max: 25, check: (v) => (v.trim().length < 2 ? 'Name must be at least 2 characters' : '') },
     about: { icon: Info, label: 'About', value: user?.about, empty: 'Set About', hint: 'Tell people a little about you.', max: 160, area: true },
+    gender: { icon: Users, label: 'Gender', value: user?.gender, empty: 'Add gender', hint: 'Type how you identify, in your own words. It shows on your profile for others to see. Leave it empty to hide it.', max: 30 },
     phone: { icon: Phone, label: 'Phone', value: user?.phone, empty: 'Add phone number', hint: 'Include your country code, e.g. +91 98765 43210', max: 20, mode: 'tel' },
     handle: { icon: AtSign, label: 'Reserved username', value: handle, hint: '3–20 letters, numbers, . or _', max: 20, check: (v) => (/^[a-z0-9._]{3,20}$/i.test(v.replace(/^@/, '')) ? '' : 'Username: 3–20 letters, numbers, . or _') },
     links: { icon: Link2, label: 'Links', value: user?.links, empty: 'Add links', hint: 'Your Instagram, website or any link.', max: 80 },

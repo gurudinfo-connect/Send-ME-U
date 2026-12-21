@@ -3021,3 +3021,37 @@ button.snap-card.new:active { transform: scale(.98); }
 @media (max-width: 340px) { .cc2 .pb { font-size: 13px; padding: 0 6px; } }
 
 [data-theme='dark'] .cc2 { --slot: #3a3d4b; }
+
+/* ───────── Other people's profile: same centered arrangement as your own ───────── */
+.pp-hero { padding: 18px 22px 4px; text-align: center; }
+.pp-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pp-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.pp-stat { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 2px 4px; border: 0; background: none; font: inherit; color: var(--text); text-align: center; }
+button.pp-stat { cursor: pointer; border-radius: 10px; }
+button.pp-stat:active { background: var(--line); }
+.pp-stat b { font-size: 20px; font-weight: 750; line-height: 1.2; }
+.pp-stat span { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.pp-hero .pp-avatar { width: 104px; height: 104px; padding: 4px; flex: none; }
+.pp-hero .story-wrap { flex: none; }
+.pp-hero .pp-name { justify-content: center; margin: 18px 0 4px; font-size: 23px; font-weight: 750; }
+.pp-handle { margin: 0; font-size: 15px; color: var(--muted); }
+.pp-hero .pf-title, .pp-hero .pf-meta, .pp-hero .pf-chips { justify-content: center; }
+.pp-hero .pf-bio { margin-top: 10px; text-align: center; }
+.pp-hero .pf-actions { margin-top: 16px; }
+.pp-count { margin-left: 6px; font-style: normal; font-size: 13px; font-weight: 600; color: #2f6bff; }
+.timeline-me-screen .timeline-me-hero h1, .timeline-me-screen .timeline-me-handle, .timeline-me-screen .timeline-me-bio { text-align: center; }
+
+/* Gender cloud: a small floating cloud against the lower side of a profile photo */
+.pp-av { position: relative; flex: none; display: inline-flex; }
+.gcloud { --cloud: #f4f8ff; position: absolute; bottom: -6px; z-index: 3; display: grid; place-items: center; box-sizing: border-box; min-width: 56px; max-width: 98px; height: 32px; padding: 0 14px; border-radius: 18px; background: var(--cloud); color: #1d3fb8; font-size: 12.5px; font-weight: 700; line-height: 1; pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(47, 107, 255, .28)); animation: gcloud-float 3.8s ease-in-out infinite; }
+.gcloud.right { right: -30px; }
+.gcloud.left { left: -30px; bottom: 2px; }
+.gcloud span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize; }
+.gcloud::before, .gcloud::after { content: ''; position: absolute; border-radius: 50%; background: var(--cloud); z-index: -1; }
+.gcloud::before { width: 20px; height: 20px; left: 9px; top: -9px; animation: gcloud-puff 3.8s ease-in-out infinite; }
+.gcloud::after { width: 25px; height: 25px; right: 10px; top: -13px; animation: gcloud-puff 3.8s ease-in-out .5s infinite; }
+@keyframes gcloud-float { 0%, 100% { transform: translateY(0) translateX(0); } 50% { transform: translateY(-4px) translateX(2px); } }
+@keyframes gcloud-puff { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+[data-theme='dark'] .gcloud { --cloud: #2b3556; color: #d6e3ff; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .5)); }
+@media (prefers-reduced-motion: reduce) { .gcloud, .gcloud::before, .gcloud::after { animation: none; } }

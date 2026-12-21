@@ -41,7 +41,7 @@ export const card = (u: UserWithProfile) => ({
 
 export const meDto = (u: any, extra: Record<string, unknown> = {}) => ({
   id: u.id, name: u.fullName, fullName: u.fullName, handle: u.username, username: u.username, email: u.email, phone: u.phone ?? '',
-  about: u.profile?.about ?? '', bio: u.profile?.bio ?? '', links: u.profile?.links ?? '', title: u.profile?.title ?? '', location: u.profile?.location ?? '',
+  about: u.profile?.about ?? '', gender: u.profile?.gender ?? '', bio: u.profile?.bio ?? '', links: u.profile?.links ?? '', title: u.profile?.title ?? '', location: u.profile?.location ?? '',
   website: u.profile?.website ?? '', skills: u.profile?.skills ?? [], interests: u.profile?.interests ?? [],
   avatar: toAvatarUrl(u.profile?.avatarUrl), isPrivate: u.isPrivate, verified: u.verified, role: u.role,
   dateOfBirth: u.dateOfBirth ? u.dateOfBirth.toISOString().slice(0, 10) : null,

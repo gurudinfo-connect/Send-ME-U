@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Check, UserPlus, MessageCircle, MoreHorizontal, MapPin, Link2, Briefcase, Sparkles, Lock, Ban, Share2, Images, Clapperboard, Tag, Users, Heart } from 'lucide-react';
-import { AppHeader, Button, Empty, ErrorState, Modal, Skeleton, useAsync, clearAsyncCache } from '../components/ui';
+import { AppHeader, Button, Empty, ErrorState, GenderCloud, Modal, Skeleton, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { canViewContent, followAction, fmtCount } from '../profile/relations';
@@ -103,18 +103,24 @@ export default function PersonProfile() {
 
         {p && !p.blocked && (
           <>
-            <section className="pf-head">
-              <div className="pf-top">
-                <StoryRing story={rings[id]} name={p.name}><span className="avr pf-avatar"><img src={p.avatar} alt={p.name} />{p.online && <i className="on" style={{ width: 16, height: 16 }} />}</span></StoryRing>
-                <div className="pf-stats">
-                  <div><b>{cnt(p.posts)}</b><span>Posts</span></div>
-                  <button onClick={() => openList('followers')} aria-label={`${cnt(p.followers)} followers`}><b>{cnt(p.followers)}</b><span>Followers</span></button>
-                  <button onClick={() => openList('following')} aria-label={`${cnt(p.following)} following`}><b>{cnt(p.following)}</b><span>Following</span></button>
-                  <button className="pf-friends" onClick={() => openList('friends')} aria-label={`${cnt(p.friends)} friends`}><b>{cnt(p.friends)}</b><span>Friends</span></button>
-                  <div><b>{cnt(p.profileLikes)}</b><span>Likes</span></div>
+            <section className="pf-head pp-hero">
+              {/* same arrangement as your own profile: Followers and Friends left of the photo, Following and Likes right of it */}
+              <div className="pp-top">
+                <div className="pp-col">
+                  <button className="pp-stat" onClick={() => openList('followers')} aria-label={`${cnt(p.followers)} followers`}><b>{cnt(p.followers)}</b><span>Followers</span></button>
+                  <button className="pp-stat" onClick={() => openList('friends')} aria-label={`${cnt(p.friends)} friends`}><b>{cnt(p.friends)}</b><span>Friends</span></button>
+                </div>
+                <span className="pp-av">
+                  <StoryRing story={rings[id]} name={p.name}><span className="avr pf-avatar pp-avatar"><img src={p.avatar} alt={p.name} />{p.online && <i className="on" style={{ width: 16, height: 16 }} />}</span></StoryRing>
+                  <GenderCloud text={p.gender} />
+                </span>
+                <div className="pp-col">
+                  <button className="pp-stat" onClick={() => openList('following')} aria-label={`${cnt(p.following)} following`}><b>{cnt(p.following)}</b><span>Following</span></button>
+                  <div className="pp-stat"><b>{cnt(p.profileLikes)}</b><span>Likes</span></div>
                 </div>
               </div>
-              <h1 className="pf-name">{p.name}{p.verified && <Verified />}</h1>
+              <h1 className="pf-name pp-name">{p.name}{p.verified && <Verified />}</h1>
+              <p className="pp-handle">{p.handle}</p>
               {p.title && <div className="pf-title"><Briefcase size={14} />{p.title}</div>}
               {p.bio && <p className="pf-bio">{p.bio}</p>}
               <div className="pf-meta">
@@ -140,7 +146,7 @@ export default function PersonProfile() {
 
             <div className="pf-tabs" role="tablist" aria-label="Profile content">
               {TABS.map(([k, label, Icon]) => (
-                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}><Icon size={20} /><span>{label}</span></button>
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}><Icon size={20} /><span>{label}</span>{k === 'posts' && <em className="pp-count">{cnt(p.posts)}</em>}</button>
               ))}
             </div>
 

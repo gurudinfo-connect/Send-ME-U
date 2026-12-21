@@ -256,6 +256,7 @@ model UserProfile {
   userId       String   @unique @db.Uuid
   bio          String   @default("")
   about        String   @default("")
+  gender       String?  // free text the person types themselves, shown on their profile
   avatarUrl    String?
   avatarThumbUrl String?
   coverUrl     String?

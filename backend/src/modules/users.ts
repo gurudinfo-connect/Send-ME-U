@@ -50,7 +50,7 @@ usersRouter.get('/me', wrap(async (req, res) => { res.json(await myDto(req.user.
 const profileBody = z.object({
   name: z.string().trim().min(2).max(60).optional(), fullName: z.string().trim().min(2).max(60).optional(),
   handle: z.string().trim().max(31).optional(), username: z.string().trim().max(31).optional(),
-  about: z.string().max(200).optional(), bio: z.string().max(200).optional(),
+  about: z.string().max(200).optional(), gender: z.string().trim().max(30).optional(), bio: z.string().max(200).optional(),
   links: z.string().max(200).optional(), title: z.string().max(80).optional(), location: z.string().max(80).optional(),
   website: z.string().max(200).refine((v) => !v || /^https?:\/\/\S+$/i.test(v), 'Website must start with http:// or https://').optional(),
   skills: z.array(z.string().max(30)).max(20).optional(), interests: z.array(z.string().max(30)).max(20).optional(),
@@ -87,6 +87,7 @@ const updateMe = wrap(async (req, res) => {
   if (b.isPrivate !== undefined) userData.isPrivate = b.isPrivate;
   if (b.dateOfBirth) userData.dateOfBirth = new Date(`${b.dateOfBirth}T00:00:00Z`);
   for (const k of ['about', 'bio', 'links', 'title', 'location', 'website', 'skills', 'interests', 'latitude', 'longitude'] as const) if ((b as any)[k] !== undefined) (profileData as any)[k] = (b as any)[k];
+  if (b.gender !== undefined) (profileData as any).gender = b.gender.trim() || null;   // empty text clears it
   await prisma.user.update({ where: { id: req.user.id }, data: { ...userData, profile: { upsert: { create: profileData as any, update: profileData } } } });
   // approving a private account => nothing to do; going public auto-accepts pending requests
   if (b.isPrivate === false) {
@@ -162,7 +163,7 @@ usersRouter.delete('/me', validate({ body: z.object({ password: z.string().min(1
   const tomb = randomId(10);
   await prisma.$transaction([
     prisma.user.update({ where: { id: user.id }, data: { status: 'DELETED', deletedAt: new Date(), email: `deleted+${tomb}@deleted.sendmeu.invalid`, phone: null, username: `deleted_${tomb}`, fullName: 'Deleted user', passwordHash: await hashPassword(randomId(32)) } }),
-    prisma.userProfile.updateMany({ where: { userId: user.id }, data: { bio: '', about: '', avatarUrl: null, avatarThumbUrl: null, coverUrl: null, title: null, location: null, website: null, links: null, skills: [], interests: [], latitude: null, longitude: null } }),
+    prisma.userProfile.updateMany({ where: { userId: user.id }, data: { bio: '', about: '', gender: null, avatarUrl: null, avatarThumbUrl: null, coverUrl: null, title: null, location: null, website: null, links: null, skills: [], interests: [], latitude: null, longitude: null } }),
     prisma.device.deleteMany({ where: { userId: user.id } }),
     prisma.follow.deleteMany({ where: { OR: [{ followerId: user.id }, { followeeId: user.id }] } }),
     prisma.followRequest.deleteMany({ where: { OR: [{ requesterId: user.id }, { targetId: user.id }] } }),
@@ -290,7 +291,7 @@ const profileOf = wrap(async (req, res) => {
     friendsCount(id), profileLikeCount(id),
     prisma.profileLike.findUnique({ where: { likerId_likedId: { likerId: me, likedId: id } } }),
   ]);
-  res.json({ ...row, friends, profileLikes, profileLiked: !!mine, posts, title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
+  res.json({ ...row, friends, profileLikes, profileLiked: !!mine, posts, gender: p?.gender ?? '', title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
 });
 usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 

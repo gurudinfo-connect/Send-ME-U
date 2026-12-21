@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth, useUI } from '../store';
-import { useAsync, Modal } from '../components/ui';
+import { useAsync, Modal, Watermark, GenderCloud } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import ProfilePosts from '../components/ProfilePosts';
 import { PeopleSheet } from '../profile/ProfileParts';
@@ -234,6 +234,7 @@ export default function TimelineProfile() {
                 <UserRound size={48} />
               )}
               <span className="tm-cam"><Plus size={18} strokeWidth={3} /></span>
+              <GenderCloud text={user.gender} side="left" />
               {avatarBusy && <span className="tm-busy">…</span>}
             </button>
             <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
@@ -293,7 +294,7 @@ export default function TimelineProfile() {
       {menu && (
         <div className="tm-pop" role="dialog" aria-modal="true" aria-label="Profile photo options" onClick={() => setMenu(false)}>
           <div className="tm-pop-photo" onClick={x => x.stopPropagation()}>
-            {avatar ? <img src={avatar} alt={name} draggable={false} /> : <UserRound size={96} />}
+            {avatar ? <><img src={avatar} alt={name} draggable={false} /><Watermark shape="circle" /></> : <UserRound size={96} />}
           </div>
           <div className="tm-pop-acts" onClick={x => x.stopPropagation()}>
             <button type="button" onClick={() => { setMenu(false); shareProfile(); }}><span><Share2 size={22} /></span>Share profile</button>
