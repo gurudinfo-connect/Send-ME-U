@@ -20,10 +20,10 @@ export const Wordmark = ({ size = 26, dark = false, lockup = false }) => (
 // The gender a person typed on their profile, as a little floating cloud tucked against their photo (parent must be position: relative).
 export const GenderCloud = ({ text, side = 'right' }) => (text ? <span className={`gcloud ${side}`} role="note" aria-label={`Gender: ${text}`} title={text}><span>{text}</span></span> : null);
 
-// Brand mark laid over a photo someone is viewing, bottom-right, so a screenshot of it always carries the app's logo.
+// The app's mail symbol laid over a photo someone is viewing, bottom-right, so a screenshot of it always carries our mark.
 // It is display-only: the uploaded file itself is never changed. shape="circle" tucks it inside a round avatar.
 export const Watermark = ({ shape = 'rect' }) => (
-  <img className={`wm wm-${shape}`} src="/logo-new.png" alt="" aria-hidden="true" draggable={false} />
+  <img className={`wm wm-${shape}`} src="/logo-icon.png" alt="" aria-hidden="true" draggable={false} />
 );
 
 export const BrandLogo = ({ height, width, dark = false, className = '' }) => {

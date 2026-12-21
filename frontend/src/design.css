@@ -2964,11 +2964,11 @@ button.snap-card.new:active { transform: scale(.98); }
 .cs-people .cs-all.on .snap-check { background: linear-gradient(135deg, var(--st-1, #ff8a3d), var(--st-2, #ff4d6d)); border-color: transparent; }
 
 /* ───────── Our Space: partners calendar (HIM / HER / Both / Free) ───────── */
-.cc2 { --slot: #e2e5ee; --him: #1d6bff; --her: #ff8a00; --both: #e5383b; --free: #d7dbee; }
+.cc2 { --slot: #e2e5ee; --him: #1d6bff; --her: #ff8a00; --both: #e5383b; --they: #14b8a6; --free: #d7dbee; }
+.cc2 .k-him { --c: var(--him); } .cc2 .k-her { --c: var(--her); } .cc2 .k-they { --c: var(--they); }
 .cc2 .cal-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 2px 0 6px; }
 .cc2 .lg { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; font-size: 12px; font-weight: 400; color: var(--muted); }
-.cc2 .lg i { width: 8px; height: 8px; border-radius: 50%; background: var(--him); }
-.cc2 .lg.her i { background: var(--her); }
+.cc2 .lg i { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--him)); }
 .cc2 .lg.both i { background: var(--both); }
 .cc2 .lg.free i { background: var(--slot); border-radius: 2px; }
 .cc2 .cal-head { padding: 2px 4px 10px; margin: 0; border: 0; }
@@ -2980,8 +2980,7 @@ button.snap-card.new:active { transform: scale(.98); }
 .cc2 .cal-day.off { opacity: 1; color: color-mix(in srgb, var(--muted) 80%, transparent); }
 .cc2 .cal-day.today:not(.sel) { outline: 0; box-shadow: inset 0 0 0 1.5px var(--him); }
 .cc2 .cal-day.sel { background: linear-gradient(135deg, #1236c9, #1d6bff); color: #fff; border: 0; padding: 0; box-shadow: 0 6px 16px rgba(29, 92, 255, .45); }
-.cc2 .cal-day .dot { position: absolute; left: 50%; bottom: 3px; right: auto; transform: translateX(-50%); width: 5px; height: 5px; border-radius: 50%; background: var(--him); }
-.cc2 .cal-day .dot.her { background: var(--her); }
+.cc2 .cal-day .dot { position: absolute; left: 50%; bottom: 3px; right: auto; transform: translateX(-50%); width: 5px; height: 5px; border-radius: 50%; background: var(--c, var(--him)); }
 .cc2 .cal-day .dot.both { background: var(--both); }
 .cc2 .cal-day.sel .dot { box-shadow: 0 0 0 1.5px #fff; }
 .cc2 .cal-day:focus-visible { outline: 2px solid var(--him); outline-offset: 2px; }
@@ -2991,30 +2990,28 @@ button.snap-card.new:active { transform: scale(.98); }
 .cc2 .tl-card { padding: 12px; border-radius: 16px; background: color-mix(in srgb, var(--muted) 9%, var(--card)); }
 .cc2 .tl-row { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 8px; margin-bottom: 7px; }
 .cc2 .tl-label { font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
-.cc2 .tl-row.him .tl-label { color: var(--him); }
-.cc2 .tl-row.her .tl-label { color: var(--her); }
+.cc2 .tl-row[class*='k-'] .tl-label { color: var(--c); }
 .cc2 .tl-row.both .tl-label { color: var(--both); }
 .cc2 .tl-blocks { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; }
 .cc2 .tl-blocks i { height: 22px; border-radius: 4px; background: var(--slot); }
-.cc2 .tl-blocks i.him { background: var(--him); }
-.cc2 .tl-blocks i.her { background: var(--her); }
+.cc2 .tl-blocks i.own { background: var(--c); }
 .cc2 .tl-blocks i.tg { background: linear-gradient(180deg, #ff7b7e 0%, #ee3f43 45%, #c4121c 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.65), inset 0 -2px 3px rgba(120,0,10,.35), 0 1px 4px rgba(229,56,59,.45); }
 .cc2 .tl-row.axis { margin: 2px 0 0; }
 .cc2 .tl-axis { position: relative; height: 14px; font-size: 10.5px; color: var(--muted); }
 .cc2 .tl-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .cc2 .tl-axis span.start { transform: none; }
 .cc2 .tl-axis span.end { transform: translateX(-100%); }
-.cc2 .hh-plan { border-left-color: var(--him); }
-.cc2 .hh-plan.her { border-left-color: var(--her); }
+.cc2 .hh-plan { border-left-color: var(--c, var(--him)); }
 .cc2 .hh-plan.both { border-left-color: var(--both); background: color-mix(in srgb, var(--both) 12%, transparent); }
 
 .cc2 .plan-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .cc2 .plan-btns.solo { grid-template-columns: 1fr 1fr; }
 .cc2 .pb { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; padding: 0 10px; border-radius: 14px; font-size: 14px; font-weight: 600; color: #fff; }
-.cc2 .pb.him { background: linear-gradient(135deg, #1236c9, #1d6bff); box-shadow: 0 6px 14px rgba(29, 92, 255, .28); }
-.cc2 .pb.her { background: linear-gradient(135deg, #ff8a00, #ff6a00); box-shadow: 0 6px 14px rgba(255, 138, 0, .28); }
-.cc2 .pb.pb-tg { background: color-mix(in srgb, var(--both) 16%, var(--card)); color: #3a1fa8; }
-[data-theme='dark'] .cc2 .pb.pb-tg { color: #d9ccff; }
+.cc2 .pb.k-him { background: linear-gradient(135deg, #1236c9, #1d6bff); box-shadow: 0 6px 14px rgba(29, 92, 255, .28); }
+.cc2 .pb.k-her { background: linear-gradient(135deg, #ff8a00, #ff6a00); box-shadow: 0 6px 14px rgba(255, 138, 0, .28); }
+.cc2 .pb.k-they { background: linear-gradient(135deg, #0d9488, #2dd4bf); box-shadow: 0 6px 14px rgba(20, 184, 166, .3); }
+.cc2 .pb.pb-tg { background: color-mix(in srgb, var(--both) 16%, var(--card)); color: #a3171c; }
+[data-theme='dark'] .cc2 .pb.pb-tg { color: #ffc4c6; }
 .cc2 .plan-btns:not(.solo) .pb.pb-tg { grid-column: 1 / -1; }
 .cc2 .pb:active { transform: translateY(1px); }
 .cc2 .pb:focus-visible { outline: 2px solid var(--him); outline-offset: 2px; }
@@ -3055,3 +3052,11 @@ button.pp-stat:active { background: var(--line); }
 @keyframes gcloud-puff { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 [data-theme='dark'] .gcloud { --cloud: #2b3556; color: #d6e3ff; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .5)); }
 @media (prefers-reduced-motion: reduce) { .gcloud, .gcloud::before, .gcloud::after { animation: none; } }
+
+.gender-chip { flex: 1; min-height: 42px; border-radius: 12px; border: 1.5px solid var(--line); background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.gender-chip.on { background: color-mix(in srgb, #2f6bff 14%, transparent); border-color: #2f6bff; color: #1d3fb8; }
+[data-theme='dark'] .gender-chip.on { color: #cfe0ff; }
+.gender-chip:focus-visible { outline: 2px solid #2f6bff; outline-offset: 2px; }
+
+/* Clear chat authentication checkbox (contact info) */
+.ci-check { width: 22px; height: 22px; accent-color: #2f6bff; flex: none; pointer-events: none; }

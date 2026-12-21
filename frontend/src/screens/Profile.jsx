@@ -7,6 +7,7 @@ import { api, errMsg } from '../services/api';
 import { MENU, buildIndex } from '../profile/registry';
 import { t } from '../i18n';
 import ImageCropper from '../media/ImageCropper';
+import { kindOf } from '../couple/gender';
 
 const PRESETS = [['😊', 'Happy'], ['🥰', 'Feeling loved'], ['🎧', 'Vibing'], ['🔥', 'Focused'], ['😴', 'Sleepy'], ['🌧️', 'Need some space'], ['✈️', 'On the move'], ['🍿', 'Movie mode']];
 const FOR = [['1h', 'For 1 hour'], ['today', 'Today'], ['week', 'This week'], ['never', "Don't clear"]];
@@ -211,13 +212,17 @@ export function EditProfile() {
   const FIELDS = {
     name: { icon: User, label: 'Name', value: user?.name, hint: 'This is the name people see in chats and on your profile.', max: 25, check: (v) => (v.trim().length < 2 ? 'Name must be at least 2 characters' : '') },
     about: { icon: Info, label: 'About', value: user?.about, empty: 'Set About', hint: 'Tell people a little about you.', max: 160, area: true },
-    gender: { icon: Users, label: 'Gender', value: user?.gender, empty: 'Add gender', hint: 'Type how you identify, in your own words. It shows on your profile for others to see. Leave it empty to hide it.', max: 30 },
+    gender: { icon: Users, label: 'Gender', value: user?.gender, empty: 'Add gender', hint: 'Pick one. It shows on your profile, and Our Space uses it for your colour (He/Him blue, She/Her orange, They teal). Tap it again to hide it.', max: 30, options: ['He/Him', 'She/Her', 'They'] },
     phone: { icon: Phone, label: 'Phone', value: user?.phone, empty: 'Add phone number', hint: 'Include your country code, e.g. +91 98765 43210', max: 20, mode: 'tel' },
     handle: { icon: AtSign, label: 'Reserved username', value: handle, hint: '3–20 letters, numbers, . or _', max: 20, check: (v) => (/^[a-z0-9._]{3,20}$/i.test(v.replace(/^@/, '')) ? '' : 'Username: 3–20 letters, numbers, . or _') },
     links: { icon: Link2, label: 'Links', value: user?.links, empty: 'Add links', hint: 'Your Instagram, website or any link.', max: 80 },
   };
   const f = field ? FIELDS[field] : null;
-  const open = (k) => { setVal(k === 'handle' ? handle : (user?.[k] || '')); setErr(''); setField(k); };
+  const open = (k) => {
+    let v = k === 'handle' ? handle : (user?.[k] || '');
+    if (k === 'gender') { const kk = kindOf(v); v = { him: 'He/Him', her: 'She/Her', they: 'They' }[kk] || ''; } // map old typed text onto the 3 options
+    setVal(v); setErr(''); setField(k);
+  };
   const save = async () => {
     const v = val.trim(); const bad = f.check?.(v); if (bad) return setErr(bad);
     setBusy(true); setErr('');
@@ -268,13 +273,20 @@ export function EditProfile() {
         {f && (
           <>
             <p className="muted" style={{ margin: '-4px 0 12px' }}>{f.hint}</p>
+            {f.options && (
+              <div role="radiogroup" aria-label={`${f.label} options`} style={{ display: 'flex', gap: 8, margin: '0 0 14px' }}>
+                {f.options.map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={val === c} className={`gender-chip ${val === c ? 'on' : ''}`} onClick={() => setVal(val === c ? '' : c)}>{c}</button>
+                ))}
+              </div>
+            )}
             {err && <div className="error-box" role="alert">{err}</div>}
-            <label className={`input ${f.area ? 'textarea-box' : ''}`}>
+            {!f.options && <label className={`input ${f.area ? 'textarea-box' : ''}`}>
               {f.area
                 ? <textarea autoFocus rows={4} maxLength={f.max} aria-label={f.label} value={val} onChange={(e) => setVal(e.target.value)} />
                 : <input autoFocus maxLength={f.max} inputMode={f.mode} aria-label={f.label} value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />}
               <small className="muted">{val.length}/{f.max}</small>
-            </label>
+            </label>}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
               <Button variant="outline" onClick={() => setField(null)}>Cancel</Button>
               <Button loading={busy} onClick={save}>Save</Button>

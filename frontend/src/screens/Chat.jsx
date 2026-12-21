@@ -227,9 +227,11 @@ export function Chat() {
     const onTyping = ({ conversationId, on, typing: t }) => conversationId === id && setTyping(!!(t ?? on)); // the server sends { typing }
     const onReact = ({ messageId, emoji: e }) => setMsgs((c) => c.map((m) => (m.id === messageId ? { ...m, reaction: e } : m)));
     const onSnap = (m) => { if (m?.id && (m.conversationId === id || !m.conversationId)) setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, ...m, src: m.src } : x))); };
+    const onCleared = ({ conversationId, by }) => { if (conversationId === id) { setMsgs([]); if (by && by !== useAuth.getState().user?.id) notify('This chat was cleared by the other person'); } };
+    s.on('conversation:cleared', onCleared);
     s.on('message:snap', onSnap);
     s.on('message:new', onNew); s.on('message:status', onStatus); s.on('typing', onTyping); s.on('message:reaction', onReact);
-    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); s.off('message:snap', onSnap); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
+    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); s.off('conversation:cleared', onCleared); s.off('message:snap', onSnap); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
   }, [id]);
 
   useEffect(() => { if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [msgs, typing]);
@@ -571,10 +573,10 @@ export function Chat() {
         </div>
       </Modal>
       <Modal open={sheet === 'clear'} onClose={() => setSheet(null)} title="Clear this chat?">
-        <p className="muted" style={{ marginBottom: 16 }}>Messages are removed from this device only.</p>
+        <p className="muted" style={{ marginBottom: 16 }}>{c?.partnerAllowsClear ? `${c.name} turned on Clear chat authentication, so the messages will be removed from their phone too.` : 'Messages are removed from your phone only.'}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <Button variant="outline" onClick={() => setSheet(null)}>Cancel</Button>
-          <Button variant="danger" onClick={() => { setMsgs([]); setSheet(null); notify('Chat cleared on this device'); }}>Clear</Button>
+          <Button variant="danger" onClick={async () => { try { const r = await api.clearChat(id); setMsgs([]); setSheet(null); clearAsyncCache(); window.dispatchEvent(new Event('smu:chats-changed')); notify(r?.both ? 'Chat cleared for both of you' : 'Chat cleared on your phone'); } catch (e) { notify(errMsg(e)); } }}>Clear</Button>
         </div>
       </Modal>
       <ChatSnap open={snapCam} onClose={() => setSnapCam(false)} onSend={sendSnap} name={c?.name} />

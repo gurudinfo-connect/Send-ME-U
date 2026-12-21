@@ -50,7 +50,7 @@ usersRouter.get('/me', wrap(async (req, res) => { res.json(await myDto(req.user.
 const profileBody = z.object({
   name: z.string().trim().min(2).max(60).optional(), fullName: z.string().trim().min(2).max(60).optional(),
   handle: z.string().trim().max(31).optional(), username: z.string().trim().max(31).optional(),
-  about: z.string().max(200).optional(), gender: z.string().trim().max(30).optional(), bio: z.string().max(200).optional(),
+  about: z.string().max(200).optional(), gender: z.enum(['He/Him', 'She/Her', 'They', '']).optional(), bio: z.string().max(200).optional(),
   links: z.string().max(200).optional(), title: z.string().max(80).optional(), location: z.string().max(80).optional(),
   website: z.string().max(200).refine((v) => !v || /^https?:\/\/\S+$/i.test(v), 'Website must start with http:// or https://').optional(),
   skills: z.array(z.string().max(30)).max(20).optional(), interests: z.array(z.string().max(30)).max(20).optional(),

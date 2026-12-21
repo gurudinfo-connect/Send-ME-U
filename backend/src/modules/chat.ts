@@ -155,6 +155,7 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
       mutedUntil: muted && m.mutedUntil!.getTime() < FOREVER.getTime() ? m.mutedUntil : null, wallpaper: m.wallpaper ?? undefined, disappearAfterSec: c.disappearAfterSec,
       online: other ? other.settings?.showOnlineStatus !== false && seenBy.has(other.id) && online.has(other.id) : false,
       lastSeen: other && other.settings?.showLastSeen !== false && seenBy.has(other.id) ? other.lastSeenAt ?? null : null, memberIds: c.members.map((x) => x.userId), created: c.createdAt,
+      allowPartnerClear: m.allowPartnerClear, partnerAllowsClear: isGroup ? false : !!c.members.find((x) => x.userId !== me)?.allowPartnerClear,
       role: m.role.toLowerCase(), blockedByMe: other ? hiddenSet.has(other.id) : false, onlyAdminsPost: c.group?.onlyAdminsPost,
     };
   });
@@ -256,7 +257,7 @@ chatRouter.get('/:id', validate({ params: idParam }), wrap(async (req, res) => {
 const prefBody = z.object({
   pinned: z.boolean().optional(), archived: z.boolean().optional(), favorite: z.boolean().optional(), wallpaper: z.string().max(300).nullable().optional(),
   muted: z.union([z.boolean(), z.string().datetime()]).optional(), contactName: z.string().max(60).nullable().optional(), contactPhone: z.string().max(25).nullable().optional(),
-  disappearAfterSec: z.number().int().min(5).max(31536000).nullable().optional(),
+  disappearAfterSec: z.number().int().min(5).max(31536000).nullable().optional(), allowPartnerClear: z.boolean().optional(),
 });
 chatRouter.patch('/:id', validate({ params: idParam, body: prefBody }), wrap(async (req, res) => {
   const me = req.user.id; const id = req.params.id; const b = req.body as z.infer<typeof prefBody>;
@@ -273,6 +274,7 @@ chatRouter.patch('/:id', validate({ params: idParam, body: prefBody }), wrap(asy
   if (b.muted !== undefined) data.mutedUntil = b.muted === false ? null : b.muted === true ? FOREVER : new Date(b.muted);
   if (b.contactName !== undefined) data.contactName = b.contactName;
   if (b.contactPhone !== undefined) data.contactPhone = b.contactPhone;
+  if (b.allowPartnerClear !== undefined) { if (m.conversation.type === 'GROUP') throw bad('Only available in one-to-one chats'); data.allowPartnerClear = b.allowPartnerClear; }
   if (Object.keys(data).length) await prisma.conversationMember.update({ where: { conversationId_userId: { conversationId: id, userId: me } }, data });
   if (b.disappearAfterSec !== undefined) {
     if (m.conversation.type === 'GROUP' && m.role === 'MEMBER') throw forbidden('Only group admins can change disappearing messages');
@@ -296,9 +298,19 @@ chatRouter.delete('/:id', validate({ params: idParam }), wrap(async (req, res) =
   await clearFor(req.user.id, req.params.id);
   res.json({ ok: true });
 }));
+// Clear chat: always clears my copy. In a one-to-one chat it also clears the other person's copy, but ONLY if they
+// ticked "Clear chat authentication" for this chat; otherwise their phone keeps everything.
 chatRouter.post('/:id/clear', validate({ params: idParam }), wrap(async (req, res) => {
-  await requireMember(req.user.id, req.params.id); await assertConversationAccessible(req, req.params.id);
-  await clearFor(req.user.id, req.params.id); res.json({ ok: true });
+  const me = req.user.id; const id = req.params.id;
+  const m = await requireMember(me, id); await assertConversationAccessible(req, id);
+  await clearFor(me, id);
+  let both = false;
+  if (m.conversation.type !== 'GROUP') {
+    const other = await prisma.conversationMember.findFirst({ where: { conversationId: id, userId: { not: me }, leftAt: null, allowPartnerClear: true } });
+    if (other) { await clearFor(other.userId, id); emitToUser(other.userId, 'conversation:cleared', { conversationId: id, by: me }); both = true; }
+  }
+  emitToUser(me, 'conversation:cleared', { conversationId: id, by: me });
+  res.json({ ok: true, both });
 }));
 async function clearFor(me: string, conversationId: string) {
   await prisma.$executeRaw`INSERT INTO message_deletions ("messageId","userId") SELECT id, ${me}::uuid FROM messages WHERE "conversationId" = ${conversationId}::uuid ON CONFLICT DO NOTHING`;

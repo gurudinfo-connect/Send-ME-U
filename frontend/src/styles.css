@@ -1447,5 +1447,5 @@ ul { list-style: none; }
 /* Screenshot watermark: app logo, bottom-right of a viewed photo. Never intercepts touches. */
 .wm { position: absolute; pointer-events: none; user-select: none; -webkit-user-drag: none; opacity: .9; height: auto; object-fit: contain;
   filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
-.wm-rect, .pv-media img.wm { right: 10px; bottom: 10px; left: auto; top: auto; width: clamp(84px, 24%, 150px); height: auto; max-height: none; object-fit: contain; }
-.tm-pop-photo img.wm.wm-circle { width: 38%; height: auto; right: 17%; bottom: 15%; object-fit: contain; }
+.wm-rect, .pv-media img.wm { right: 10px; bottom: 10px; left: auto; top: auto; width: clamp(44px, 13%, 72px); height: auto; max-height: none; object-fit: contain; }
+.tm-pop-photo img.wm.wm-circle { width: 17%; height: auto; right: 20%; bottom: 14%; object-fit: contain; }

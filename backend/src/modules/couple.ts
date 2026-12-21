@@ -62,7 +62,7 @@ async function coupleView(me: string) {
   return {
     status: 'active', linked: true, id: active.id, iAmHim: (active.himUserId ?? active.inviterId) === me, coupleName: active.coupleName, startDate: fmtDate(active.startDate), anniversary: fmtDate(active.anniversary), theme: active.theme,
     cover: toUrl(active.coverUrl), conversationId: active.conversationId, daysTogether: active.startDate ? daysBetween(active.startDate) : 0,
-    nextAnniversary: anniversary ? nextAnnual(anniversary) : null, partner: { ...card(partner), about: partner.profile?.about ?? '', dateOfBirth: fmtDate(partner.dateOfBirth) }, pendingIn, pendingOut,
+    nextAnniversary: anniversary ? nextAnnual(anniversary) : null, partner: { ...card(partner), about: partner.profile?.about ?? '', gender: partner.profile?.gender ?? '', dateOfBirth: fmtDate(partner.dateOfBirth) }, pendingIn, pendingOut,
   };
 }
 export function nextAnnual(d: Date, from = new Date()) {
@@ -127,7 +127,8 @@ const decide = (accept: boolean) => wrap(async (req, res) => {
     if (conv) conv = await tx.conversation.update({ where: { id: conv.id }, data: { type: 'COUPLE', directKey: null } });
     else conv = await tx.conversation.create({ data: { type: 'COUPLE', createdById: invite.inviterId, members: { create: [{ userId: me }, { userId: invite.inviterId }] } } });
     await tx.conversationMember.updateMany({ where: { conversationId: conv.id, userId: { in: [me, invite.inviterId] }, leftAt: { not: null } }, data: { leftAt: null } });
-    await tx.privateChat.deleteMany({ where: { conversationId: conv.id } });
+    // the existing chat (with all its history) moves into Private Space for BOTH people; it is never unlocked or dropped here
+    for (const uid of [me, invite.inviterId]) await tx.privateChat.upsert({ where: { userId_conversationId: { userId: uid, conversationId: conv.id } }, create: { userId: uid, conversationId: conv.id }, update: {} });
     return tx.coupleConnection.update({ where: { id: invite.id }, data: { status: 'ACTIVE', respondedAt: new Date(), startDate: invite.startDate ?? new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`), conversationId: conv.id } });
   });
   const mine = await prisma.user.findUniqueOrThrow({ where: { id: me } });

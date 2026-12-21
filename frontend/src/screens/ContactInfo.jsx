@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, MoreVertical, Phone, Video, Search, MessageCircle, Share2, Bell, Image as Img, Lock, Palette, Star, Ban, ThumbsDown, AtSign, User, MapPin, Info, Users, UserPlus, Heart, Calendar, ChevronRight, X, Check as Tick } from 'lucide-react';
+import { ArrowLeft, MoreVertical, Phone, Video, Search, MessageCircle, Share2, Bell, Image as Img, Lock, ShieldCheck, Trash2, Palette, Star, Ban, ThumbsDown, AtSign, User, MapPin, Info, Users, UserPlus, Heart, Calendar, ChevronRight, X, Check as Tick } from 'lucide-react';
 import { Modal, Button, TextField, DropMenu, ErrorState, ListSkeleton, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI, useMenu, useChatPrefs, isMuted } from '../store';
@@ -69,6 +69,14 @@ export default function ContactInfo() {
     try { if (navigator.share) await navigator.share({ title: title, url }); else { await navigator.clipboard.writeText(url); notify('Link copied'); } } catch { /* cancelled */ }
   };
   const sendReport = () => { setPref(id, { reported: true, ...(alsoBlock ? { blocked: true } : {}) }); setSheet(null); notify(alsoBlock ? 'Reported and blocked' : 'Report sent'); };
+  const toggleClearAuth = async () => {
+    try { await api.updateChat(id, { allowPartnerClear: !c.allowPartnerClear }); convo.reload(); notify(!c.allowPartnerClear ? `${c.name} can now clear this chat on your phone too` : 'Clear chat authentication off'); } catch (e) { notify(errMsg(e)); }
+  };
+  const [clearing, setClearing] = useState(false);
+  const doClear = async () => {
+    setClearing(true);
+    try { const r = await api.clearChat(id); window.dispatchEvent(new Event('smu:chats-changed')); msgs.reload?.(); setSheet(null); notify(r?.both ? 'Chat cleared for both of you' : 'Chat cleared on your phone'); } catch (e) { notify(errMsg(e)); } finally { setClearing(false); }
+  };
   const lockChat = async () => { try { await api.lockChat(id, true); notify('Chat moved to Private Space'); nav('/home', { replace: true }); } catch (e) { notify(errMsg(e)); } };
 
   const menuItems = [
@@ -129,6 +137,11 @@ export default function ContactInfo() {
             right={<span className={`toggle ${muted ? '' : 'on'}`} aria-hidden />} />
           <Row icon={Palette} label="Chat theme" value={wallName} onClick={() => setSheet('theme')} right={<ChevronRight size={18} />} />
           <Row icon={Lock} label="Lock chat" value="Move this chat to Private Space" onClick={lockChat} right={<ChevronRight size={18} />} />
+          {direct && (
+            <Row icon={ShieldCheck} label="Clear chat authentication" value={`Allow ${c.name} to clear this chat on my phone too`} onClick={toggleClearAuth}
+              right={<input type="checkbox" className="ci-check" checked={!!c.allowPartnerClear} readOnly tabIndex={-1} aria-label="Clear chat authentication" />} />
+          )}
+          <Row icon={Trash2} label="Clear chat" value={direct && c.partnerAllowsClear ? `${c.name} allowed it, so it clears for both of you` : 'Remove all messages from my phone'} onClick={() => setSheet('clear')} right={<ChevronRight size={18} />} />
         </section>
 
         {isGroup && (
@@ -153,6 +166,13 @@ export default function ContactInfo() {
         </section>
       </div>
 
+      <Modal open={sheet === 'clear'} onClose={() => setSheet(null)} title="Clear this chat?">
+        <p className="muted" style={{ marginBottom: 16 }}>{direct && c.partnerAllowsClear ? `${c.name} turned on Clear chat authentication, so the messages will be removed from their phone too.` : 'Messages are removed from your phone only.'}</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <Button variant="outline" onClick={() => setSheet(null)}>Cancel</Button>
+          <Button variant="danger" loading={clearing} onClick={doClear}>Clear</Button>
+        </div>
+      </Modal>
       <Modal open={sheet === 'contact'} onClose={() => setSheet(null)} title={pref.contact ? 'Edit contact' : 'Add to contacts'}>
         <TextField placeholder="Name" maxLength={40} value={cName} onChange={(e) => setCName(e.target.value)} />
         <TextField placeholder="Phone number (optional)" inputMode="tel" maxLength={20} value={cPhone} onChange={(e) => setCPhone(e.target.value.replace(/[^0-9+\- ]/g, ''))} />

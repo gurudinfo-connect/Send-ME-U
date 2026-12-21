@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, 
 import { Button, TextField, Modal, Empty, ErrorState, Skeleton } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { subscribeCouple } from '../services/socket';
-import { useUI } from '../store';
+import { useAuth, useUI } from '../store';
+import { pairKinds, ROW_LABEL, PLAN_LABEL } from '../couple/gender';
 import { apptLabel, startsInPast, PAST_MESSAGE } from '../couple/scheduling';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -54,26 +55,27 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
   useEffect(() => subscribeCouple((name) => { if (name.startsWith('appointment:') || name === 'availability:updated' || name === 'socket:reconnected') load(); }), [load]);
 
   const notify = useUI((s) => s.notify);
-  const mySide = iAmHim ? 'him' : 'her';
-  const sideOf = (p) => (p.mine === iAmHim ? 'him' : 'her');
+  const user = useAuth((s) => s.user);
+  // colours follow the gender each person typed on their profile: me first, then my partner
+  const kinds = pairKinds(user?.gender, partner?.gender, iAmHim);
+  const myKind = kinds.me, theirKind = kinds.partner;
+  const kindFor = (who) => (who === 'me' ? myKind : theirKind);
   // a shared meetup belongs to both of you, anything else to whoever made it
   const plansOn = (k) => plans.filter((p) => new Date(p.start_time) < atMin(k, 1440) && new Date(p.end_time) > atMin(k, 0))
-    .map((p) => ({ ...p, side: sideOf(p), sides: p.shared && partner ? ['him', 'her'] : [sideOf(p)], a: Math.max(0, minOf(p.start_time, k)), b: Math.min(1440, minOf(p.end_time, k)) }));
-  const toneOf = (list) => { const on = new Set(list.flatMap((p) => p.sides)); return on.size === 2 ? 'both' : on.size ? [...on][0] : ''; };
+    .map((p) => { const side = p.mine ? 'me' : 'partner'; return { ...p, side, sides: p.shared && partner ? ['me', 'partner'] : [side], a: Math.max(0, minOf(p.start_time, k)), b: Math.min(1440, minOf(p.end_time, k)) }; });
+  const toneOf = (list) => { const on = new Set(list.flatMap((p) => p.sides)); return on.size === 2 ? 'both' : on.size ? `k-${kindFor([...on][0])}` : ''; };
   const past = picked < keyOf(today);
   const solo = !partner;
   const open = (k, extra = {}) => { setPicked(k); setSheet({ date: k, ...extra }); };
   const first = (partner?.name || 'your partner').split(' ')[0];
-  const planFor = (side) => (side === mySide ? open(picked, { kind: 'personal' })
-    : notify(`Only ${first} can add plans on their side. Tap Plan Together to book something for both of you.`));
   const dayPlans = plansOn(picked);
 
   return (
     <section className="cc cc2" aria-label="Calendar">
       <div className="cal-legend" aria-label="Colour key">
         {solo
-          ? <><span className={`lg ${mySide}`}><i />You</span><span className="lg free"><i />Free</span></>
-          : <><span className="lg him"><i />HIM</span><span className="lg her"><i />HER</span><span className="lg both"><i />Together</span><span className="lg free"><i />Free</span></>}
+          ? <><span className={`lg k-${myKind}`}><i />Me</span><span className="lg free"><i />Free</span></>
+          : <><span className={`lg k-${myKind}`}><i />Me</span><span className={`lg k-${theirKind}`}><i />{ROW_LABEL[theirKind]}</span><span className="lg both"><i />Meet</span><span className="lg free"><i />Free</span></>}
       </div>
 
       <div className="cal-head">
@@ -96,18 +98,18 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
         })}
       </div>
 
-      <DayTimelines solo={solo} day={picked} plans={dayPlans} mySide={mySide} partnerName={first} onSwap={onSwap}
+      <DayTimelines solo={solo} day={picked} plans={dayPlans} myKind={myKind} theirKind={theirKind} partnerName={first} onSwap={kinds.known ? null : onSwap}
         onOpen={(p) => { const a = appts.find((x) => x.id === p.id); open(picked, a && !past ? { edit: a } : {}); }} />
 
       {past ? <p className="cc-empty">This day has passed. Pick today or a later date to plan.</p> : solo ? (
         <div className="plan-btns solo">
-          <button className={`pb ${mySide}`} onClick={() => open(picked, { kind: 'personal' })}><Plus size={17} /> Add a plan</button>
+          <button className={`pb k-${myKind}`} onClick={() => open(picked, { kind: 'personal' })}><Plus size={17} /> Add a plan</button>
           <button className="pb pb-tg" onClick={() => open(picked, { kind: 'busy' })}><Clock size={17} /> Block time</button>
         </div>
       ) : (
         <div className="plan-btns">
-          <button className="pb him" onClick={() => planFor('him')}><CalendarHeart size={17} /> + Plan for HIM</button>
-          <button className="pb her" onClick={() => planFor('her')}><CalendarHeart size={17} /> + Plan for HER</button>
+          <button className={`pb k-${myKind}`} onClick={() => open(picked, { kind: 'personal' })}><CalendarHeart size={17} /> + Plan for ME</button>
+          <button className={`pb k-${theirKind}`} onClick={() => notify(`Only ${first} can add plans on their side. Tap Plan Together to book something for both of you.`)}><CalendarHeart size={17} /> + Plan for {PLAN_LABEL[theirKind]}</button>
           <button className="pb pb-tg" onClick={() => open(picked, { kind: 'meetup' })}><Users size={17} /> Plan Together</button>
         </div>
       )}
@@ -314,18 +316,21 @@ function blank(kind, date = keyOf(new Date()), r = null) {
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const AXIS = [[0, '12 AM', 'start'], [6, '6 AM'], [12, '12 PM'], [18, '6 PM'], [24, '12 AM', 'end']];
 const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
-function DayTimelines({ day, plans, mySide, partnerName, onSwap, onOpen, solo }) {
-  const names = { [mySide]: 'You', [mySide === 'him' ? 'her' : 'him']: partnerName };
-  const rows = solo ? [[mySide, 'YOU']] : [['him', 'HIM'], ['her', 'HER'], ['both', 'BOTH']];
+function DayTimelines({ day, plans, myKind, theirKind, partnerName, onSwap, onOpen, solo }) {
+  const kindFor = (who) => (who === 'me' ? myKind : theirKind);
+  const names = { me: 'You', partner: partnerName };
+  // Me first (coloured by my gender), then my partner, then Both
+  const rows = solo ? [['me', 'ME']] : [['me', 'ME'], ['partner', ROW_LABEL[theirKind]], ['both', 'MEET']];
   const together = (p) => p.sides.length === 2;
   const stateAt = (row, h) => {
     const a = h * 60, b = a + 60;
-    const hit = plans.filter((p) => p.a < b && p.b > a && (row === 'both' ? together(p) : p.sides.includes(row)));
+    // plans made together show red in the MEET row only; the Me and partner rows keep to each person's own plans
+    const hit = plans.filter((p) => p.a < b && p.b > a && (row === 'both' ? together(p) : !together(p) && p.sides.includes(row)));
     if (!hit.length) return '';
-    return hit.some(together) ? 'tg' : row;
+    return row === 'both' ? 'tg' : 'own';
   };
   const said = (row) => {
-    const list = plans.filter((p) => (row === 'both' ? together(p) : p.sides.includes(row)));
+    const list = plans.filter((p) => (row === 'both' ? together(p) : !together(p) && p.sides.includes(row)));
     return list.length ? list.map((p) => `${p.label}, ${fmtMin(p.a)} to ${fmtMin(p.b)}`).join('. ') : 'nothing planned';
   };
   return (
@@ -333,9 +338,9 @@ function DayTimelines({ day, plans, mySide, partnerName, onSwap, onOpen, solo })
       <b className="tl-title">{prettyDay(day)}</b>
       <div className="tl-card">
         {rows.map(([row, label]) => (
-          <div key={row} className={`tl-row ${row}`}>
+          <div key={row} className={`tl-row ${row} ${row === 'both' ? '' : `k-${kindFor(row)}`}`}>
             <span className="tl-label">{label}</span>
-            <div className="tl-blocks" role="img" aria-label={`${row === 'both' ? 'Together' : solo ? 'You' : names[row]}: ${said(row)}`}>
+            <div className="tl-blocks" role="img" aria-label={`${row === 'both' ? 'Meet' : names[row]}: ${said(row)}`}>
               {HOURS.map((h) => <i key={h} className={stateAt(row, h)} title={`${hourLabel(h)}`} />)}
             </div>
           </div>
@@ -344,7 +349,7 @@ function DayTimelines({ day, plans, mySide, partnerName, onSwap, onOpen, solo })
       </div>
       {plans.length === 0 && <p className="cc-empty">{solo ? 'You are free. The blocks fill in when you plan something.' : 'Nothing planned. The blocks fill in when either of you plans something.'}</p>}
       {plans.map((p) => (
-        <button key={p.id} className={`hh-plan ${together(p) ? 'both' : p.side}`} onClick={() => onOpen(p)}>
+        <button key={p.id} className={`hh-plan ${together(p) ? 'both' : `k-${kindFor(p.side)}`}`} onClick={() => onOpen(p)}>
           <span className="grow">{p.label}<small>{together(p) ? 'Planned together' : names[p.side]}</small></span>
           <small>{fmtMin(p.a)} – {fmtMin(p.b)}</small>
         </button>
