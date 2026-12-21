@@ -6,7 +6,7 @@ import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
 import { accuratePosition, LOCATION_HELP } from '../services/position';
 import { usable } from '../couple/fix';
-import { getSocket, emitTyping, joinRoom, leaveRoom } from '../services/socket';
+import { getSocket, emitTyping, joinRoom, leaveRoom, subscribeCouple } from '../services/socket';
 import { useUI, useAuth, useMenu, useChatPrefs, isMuted } from '../store';
 import { Capacitor } from '@capacitor/core';
 import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneContacts } from '../services/contacts';

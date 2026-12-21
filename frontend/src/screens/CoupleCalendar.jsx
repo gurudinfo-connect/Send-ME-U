@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2, User } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CalendarHeart, Plus, Trash2, Clock, MapPin, Users, EyeOff, Ban, CheckCircle2 } from 'lucide-react';
 import { Button, TextField, Modal, Empty, ErrorState, Skeleton } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { subscribeCouple } from '../services/socket';
@@ -73,7 +73,7 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
       <div className="cal-legend" aria-label="Colour key">
         {solo
           ? <><span className={`lg ${mySide}`}><i />You</span><span className="lg free"><i />Free</span></>
-          : <><span className="lg him"><i />HIM</span><span className="lg her"><i />HER</span><span className="lg both"><i />Both</span><span className="lg free"><i />Free</span></>}
+          : <><span className="lg him"><i />HIM</span><span className="lg her"><i />HER</span><span className="lg both"><i />Together</span><span className="lg free"><i />Free</span></>}
       </div>
 
       <div className="cal-head">
@@ -102,13 +102,13 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
       {past ? <p className="cc-empty">This day has passed. Pick today or a later date to plan.</p> : solo ? (
         <div className="plan-btns solo">
           <button className={`pb ${mySide}`} onClick={() => open(picked, { kind: 'personal' })}><Plus size={17} /> Add a plan</button>
-          <button className="pb together" onClick={() => open(picked, { kind: 'busy' })}><Clock size={17} /> Block time</button>
+          <button className="pb pb-tg" onClick={() => open(picked, { kind: 'busy' })}><Clock size={17} /> Block time</button>
         </div>
       ) : (
         <div className="plan-btns">
           <button className="pb him" onClick={() => planFor('him')}><CalendarHeart size={17} /> + Plan for HIM</button>
           <button className="pb her" onClick={() => planFor('her')}><CalendarHeart size={17} /> + Plan for HER</button>
-          <button className="pb together" onClick={() => open(picked, { kind: 'meetup' })}><Users size={17} /> Plan Together</button>
+          <button className="pb pb-tg" onClick={() => open(picked, { kind: 'meetup' })}><Users size={17} /> Plan Together</button>
         </div>
       )}
 
@@ -309,29 +309,43 @@ function blank(kind, date = keyOf(new Date()), r = null) {
   return { kind, date, title: '', location: '', notes: '', ...(startsInPast(atMin(date, t.start)) ? upcomingTimes() : t) };
 }
 
-// 24-hour timelines for the picked day: one row for Him, one for Her (one row when there is no partner yet).
-const TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+// The picked day as hourly partitions: one row for Him, one for Her and one for Both (plans made together).
+// Blue = his plan, orange = her plan, red = planned together, black = nothing planned.
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const AXIS = [[0, '12 AM', 'start'], [6, '6 AM'], [12, '12 PM'], [18, '6 PM'], [24, '12 AM', 'end']];
+const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 function DayTimelines({ day, plans, mySide, partnerName, onSwap, onOpen, solo }) {
   const names = { [mySide]: 'You', [mySide === 'him' ? 'her' : 'him']: partnerName };
-  const rows = solo ? [[mySide, 'YOU']] : [['him', 'HIM'], ['her', 'HER']];
-  const forRow = (side) => plans.filter((p) => p.sides.includes(side));
-  const said = (list) => (list.length ? list.map((p) => `${p.label}, ${fmtMin(p.a)} to ${fmtMin(p.b)}`).join('. ') : 'free all day');
+  const rows = solo ? [[mySide, 'YOU']] : [['him', 'HIM'], ['her', 'HER'], ['both', 'BOTH']];
+  const together = (p) => p.sides.length === 2;
+  const stateAt = (row, h) => {
+    const a = h * 60, b = a + 60;
+    const hit = plans.filter((p) => p.a < b && p.b > a && (row === 'both' ? together(p) : p.sides.includes(row)));
+    if (!hit.length) return '';
+    return hit.some(together) ? 'tg' : row;
+  };
+  const said = (row) => {
+    const list = plans.filter((p) => (row === 'both' ? together(p) : p.sides.includes(row)));
+    return list.length ? list.map((p) => `${p.label}, ${fmtMin(p.a)} to ${fmtMin(p.b)}`).join('. ') : 'nothing planned';
+  };
   return (
     <div className="tl">
       <b className="tl-title">{prettyDay(day)}</b>
-      {rows.map(([side, label]) => (
-        <div key={side} className={`tl-row ${side}`}>
-          <span className="tl-pill"><User size={15} aria-hidden />{label}</span>
-          <div className="tl-scale" aria-hidden>{TICKS.map((h) => <span key={h}>{pad(h)}:00<i /></span>)}</div>
-          <div className="tl-track" role="img" aria-label={`${solo ? 'You' : names[side]}: ${said(forRow(side))}`}>
-            {forRow(side).map((p) => <i key={p.id} style={{ left: `${p.a / 14.4}%`, width: `${Math.max(1.2, (p.b - p.a) / 14.4)}%` }} />)}
+      <div className="tl-card">
+        {rows.map(([row, label]) => (
+          <div key={row} className={`tl-row ${row}`}>
+            <span className="tl-label">{label}</span>
+            <div className="tl-blocks" role="img" aria-label={`${row === 'both' ? 'Together' : solo ? 'You' : names[row]}: ${said(row)}`}>
+              {HOURS.map((h) => <i key={h} className={stateAt(row, h)} title={`${hourLabel(h)}`} />)}
+            </div>
           </div>
-        </div>
-      ))}
-      {plans.length === 0 && <p className="cc-empty">{solo ? 'You are free. The bar fills in when you plan something.' : 'Both free. The bars fill in when either of you plans something.'}</p>}
+        ))}
+        <div className="tl-row axis" aria-hidden><span className="tl-label" /><div className="tl-axis">{AXIS.map(([h, t, edge]) => <span key={h} className={edge || ''} style={{ left: `${(h / 24) * 100}%` }}>{t}</span>)}</div></div>
+      </div>
+      {plans.length === 0 && <p className="cc-empty">{solo ? 'You are free. The blocks fill in when you plan something.' : 'Nothing planned. The blocks fill in when either of you plans something.'}</p>}
       {plans.map((p) => (
-        <button key={p.id} className={`hh-plan ${p.sides.length === 2 ? 'both' : p.side}`} onClick={() => onOpen(p)}>
-          <span className="grow">{p.label}<small>{p.sides.length === 2 ? 'Both of you' : names[p.side]}</small></span>
+        <button key={p.id} className={`hh-plan ${together(p) ? 'both' : p.side}`} onClick={() => onOpen(p)}>
+          <span className="grow">{p.label}<small>{together(p) ? 'Planned together' : names[p.side]}</small></span>
           <small>{fmtMin(p.a)} – {fmtMin(p.b)}</small>
         </button>
       ))}
