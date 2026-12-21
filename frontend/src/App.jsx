@@ -1,44 +1,86 @@
-import { useEffect } from 'react';
+import { Fragment, Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Fragment } from 'react';
 import { useAuth } from './store';
 import { useLang } from './i18n';
 import { Toast, BottomNav, PageTransition } from './components/ui';
 import ErrorBoundary from './components/ErrorBoundary';
 import Splash from './screens/Splash';
-import Onboarding from './screens/Onboarding';
-import { Login, SignUp, ForgotPassword, ResetPassword, LoginHelp } from './screens/Auth';
-import { TermsPage, PrivacyPolicyPage } from './screens/Legal';
-import Home from './screens/Home';
-import { Chat, Notifications } from './screens/Chat';
-import { NewChat, NewGroup } from './screens/NewChat';
-import ContactInfo from './screens/ContactInfo';
-import Streaks from './screens/Streaks';
-import Discover from './screens/Discover';
-import Daily from './screens/Daily';
-import ChannelClips from './screens/ChannelClips';
-import Timeline from './screens/Timeline';
-import PersonProfile from './screens/PersonProfile';
-import TimelineProfile from './screens/TimelineProfile';
-import Calls from './screens/Calls';
-import { CreateChannel, StatusPrivacy, AdPreferences } from './screens/DailyCallsMenu';
-import PrivateSpace, { LockedChats, SavedLocations } from './screens/PrivateSpace';
-import { Stories, StoryCreate } from './screens/Stories';
-import { Couple, Journal, SharedGallery, Goals, Invite } from './screens/Couple';
-import Calendar from './screens/Calendar';
-import LiveLocation from './screens/LiveLocation';
 import CoupleSync from './couple/CoupleSync';
 import EventSync from './callEvents/EventSync';
 import { AutoBackup } from './profile/ChatBackup';
 import NotificationHub from './components/NotificationHub';
 import CallOverlay from './calls/CallOverlay';
-import { EventsList, EventForm, AddGuests, EventDetails, JoinLink } from './screens/CallEvents';
-import CallRoom from './screens/CallRoom';
-import Memories from './screens/Memories';
-import { PrivateGate } from './screens/PrivateLock';
-import { Starred, Broadcasts, BroadcastNew, BroadcastView, Communities, CommunityNew, CommunityView, LinkedDevices, Payments } from './screens/MenuPages';
-import { Profile, EditProfile, SettingsPage } from './screens/Profile';
-import YouPage from './profile/YouPages';
+
+// Every screen is its own download: the app opens with only the shell + the screen you are on, instead of loading all ~60 screens first.
+// A failed download (weak signal, or the app was updated while it was open) is retried once, then the page reloads ONCE to pick up the new files.
+const reloadOnce = () => {
+  try { if (sessionStorage.getItem('smu_chunk_reload')) return false; sessionStorage.setItem('smu_chunk_reload', '1'); } catch { return false; }
+  window.location.reload(); return true;
+};
+const retry = (load) => () => load().catch(() => new Promise((r) => setTimeout(r, 700)).then(load)).catch((e) => { if (reloadOnce()) return new Promise(() => {}); throw e; });
+const screen = (load, name) => lazy(retry(name ? () => load().then((m) => ({ default: m[name] })) : load));
+
+const Onboarding = screen(() => import('./screens/Onboarding'));
+const Login = screen(() => import('./screens/Auth'), 'Login');
+const SignUp = screen(() => import('./screens/Auth'), 'SignUp');
+const ForgotPassword = screen(() => import('./screens/Auth'), 'ForgotPassword');
+const ResetPassword = screen(() => import('./screens/Auth'), 'ResetPassword');
+const LoginHelp = screen(() => import('./screens/Auth'), 'LoginHelp');
+const TermsPage = screen(() => import('./screens/Legal'), 'TermsPage');
+const PrivacyPolicyPage = screen(() => import('./screens/Legal'), 'PrivacyPolicyPage');
+const Home = screen(() => import('./screens/Home'));
+const Chat = screen(() => import('./screens/Chat'), 'Chat');
+const Notifications = screen(() => import('./screens/Chat'), 'Notifications');
+const NewChat = screen(() => import('./screens/NewChat'), 'NewChat');
+const NewGroup = screen(() => import('./screens/NewChat'), 'NewGroup');
+const ContactInfo = screen(() => import('./screens/ContactInfo'));
+const Streaks = screen(() => import('./screens/Streaks'));
+const Discover = screen(() => import('./screens/Discover'));
+const Daily = screen(() => import('./screens/Daily'));
+const ChannelClips = screen(() => import('./screens/ChannelClips'));
+const Timeline = screen(() => import('./screens/Timeline'));
+const PersonProfile = screen(() => import('./screens/PersonProfile'));
+const TimelineProfile = screen(() => import('./screens/TimelineProfile'));
+const Calls = screen(() => import('./screens/Calls'));
+const CreateChannel = screen(() => import('./screens/DailyCallsMenu'), 'CreateChannel');
+const StatusPrivacy = screen(() => import('./screens/DailyCallsMenu'), 'StatusPrivacy');
+const AdPreferences = screen(() => import('./screens/DailyCallsMenu'), 'AdPreferences');
+const PrivateSpace = screen(() => import('./screens/PrivateSpace'));
+const LockedChats = screen(() => import('./screens/PrivateSpace'), 'LockedChats');
+const SavedLocations = screen(() => import('./screens/PrivateSpace'), 'SavedLocations');
+const Stories = screen(() => import('./screens/Stories'), 'Stories');
+const StoryCreate = screen(() => import('./screens/Stories'), 'StoryCreate');
+const Couple = screen(() => import('./screens/Couple'), 'Couple');
+const Journal = screen(() => import('./screens/Couple'), 'Journal');
+const SharedGallery = screen(() => import('./screens/Couple'), 'SharedGallery');
+const Goals = screen(() => import('./screens/Couple'), 'Goals');
+const Invite = screen(() => import('./screens/Couple'), 'Invite');
+const Calendar = screen(() => import('./screens/Calendar'));
+const LiveLocation = screen(() => import('./screens/LiveLocation'));
+const EventsList = screen(() => import('./screens/CallEvents'), 'EventsList');
+const EventForm = screen(() => import('./screens/CallEvents'), 'EventForm');
+const AddGuests = screen(() => import('./screens/CallEvents'), 'AddGuests');
+const EventDetails = screen(() => import('./screens/CallEvents'), 'EventDetails');
+const JoinLink = screen(() => import('./screens/CallEvents'), 'JoinLink');
+const CallRoom = screen(() => import('./screens/CallRoom'));
+const Memories = screen(() => import('./screens/Memories'));
+const PrivateGate = screen(() => import('./screens/PrivateLock'), 'PrivateGate');
+const Starred = screen(() => import('./screens/MenuPages'), 'Starred');
+const Broadcasts = screen(() => import('./screens/MenuPages'), 'Broadcasts');
+const BroadcastNew = screen(() => import('./screens/MenuPages'), 'BroadcastNew');
+const BroadcastView = screen(() => import('./screens/MenuPages'), 'BroadcastView');
+const Communities = screen(() => import('./screens/MenuPages'), 'Communities');
+const CommunityNew = screen(() => import('./screens/MenuPages'), 'CommunityNew');
+const CommunityView = screen(() => import('./screens/MenuPages'), 'CommunityView');
+const LinkedDevices = screen(() => import('./screens/MenuPages'), 'LinkedDevices');
+const Payments = screen(() => import('./screens/MenuPages'), 'Payments');
+const Profile = screen(() => import('./screens/Profile'), 'Profile');
+const EditProfile = screen(() => import('./screens/Profile'), 'EditProfile');
+const SettingsPage = screen(() => import('./screens/Profile'), 'SettingsPage');
+const YouPage = screen(() => import('./profile/YouPages'));
+
+// While a screen's files download we show an empty screen of the right size (no spinner flash for a few milliseconds)
+const Wait = () => <div className="screen" aria-busy="true" />;
 
 function Protected() {
   const { user, ready } = useAuth();
@@ -49,11 +91,11 @@ function Protected() {
 
 // Screens that show the bottom navigation
 function WithNav() {
-  return (<div className="with-nav"><PageTransition><Outlet /></PageTransition><BottomNav /></div>);
+  return (<div className="with-nav"><PageTransition><Suspense fallback={<Wait />}><Outlet /></Suspense></PageTransition><BottomNav /></div>);
 }
 
 function Plain() {
-  return <PageTransition><Outlet /></PageTransition>;
+  return <PageTransition><Suspense fallback={<Wait />}><Outlet /></Suspense></PageTransition>;
 }
 
 export default function App() {

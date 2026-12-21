@@ -9,6 +9,7 @@ import { uploadLimiter } from '../middleware/rateLimit';
 import { upload, uploadVideo } from '../middleware/upload';
 import { addDays, startOfDay } from './engine';
 import { blockedIds, card, fmtDate, toDate } from './common';
+import { emitToUsers } from '../lib/realtime';
 
 export const miscRouter = Router();
 miscRouter.use(requireAuth);
@@ -167,6 +168,13 @@ miscRouter.get('/channels/:id/clips', validate({ params: idParam, query: z.objec
   const items = page.filter((_, i) => alive[i]);
   res.json({ items: items.map(clipDto), nextBefore: more ? page[page.length - 1].createdAt.toISOString() : null });
 }));
+/** A new reel: channel followers who are online refetch (capped, so a huge channel cannot flood the socket). */
+async function announceClip(channelId: string, by: string) {
+  try {
+    const f = await prisma.channelFollower.findMany({ where: { channelId }, select: { userId: true }, take: 2000 });
+    emitToUsers(f.map((x) => x.userId).filter((u) => u !== by), 'feed:changed', { kind: 'clips', channelId, by });
+  } catch { /* best effort */ }
+}
 miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimiter, uploadVideo.single('media'), wrap(async (req, res) => {
   const ch = await prisma.channel.findUnique({ where: { id: req.params.id }, select: { id: true, name: true, category: true, ownerId: true, owner: { select: { role: true } } } });
   if (!ch) throw notFound('Channel not found');
@@ -182,6 +190,7 @@ miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimi
     include: { author: { select: { id: true, fullName: true, username: true } } },
   });
   await prisma.channel.update({ where: { id: ch.id }, data: { lastPost: title || 'New clip', lastPostAt: clip.createdAt } });
+  void announceClip(ch.id, req.user.id);
   res.status(201).json(clipDto(clip));
 }));
 miscRouter.delete('/channels/:id/clips/:clipId', validate({ params: z.object({ id: uuid, clipId: uuid }) }), wrap(async (req, res) => {

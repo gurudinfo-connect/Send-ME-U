@@ -293,6 +293,27 @@ export default function ChannelClips() {
     } catch (e) { notify(errMsg(e)); }
     finally { setDeletingComment(null); }
   };
+  // New reels from other people: picked up when the app returns / the server says the feed changed. If you are on the first reel they slide
+  // in on top; otherwise we only tell you (inserting above would make the reel you are watching jump).
+  const live = useRef({ active: null, first: null }); live.current = { active, first: clips[0]?.id };
+  useEffect(() => {
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const feed = await api.channelClips(id);
+        setClips(cur => {
+          const have = new Set(cur.map(c => c.id)); const fresh = (feed.items || []).filter(c => !have.has(c.id));
+          if (!fresh.length) return cur;
+          if (!cur.length || live.current.active === live.current.first) return [...fresh, ...cur];
+          notify('New reels available. Tap ↻ to see them'); return cur;
+        });
+      } catch { /* offline: try again on the next resume */ }
+    };
+    window.addEventListener('smu:resume', check); window.addEventListener('smu:data-changed', check);
+    return () => { window.removeEventListener('smu:resume', check); window.removeEventListener('smu:data-changed', check); };
+  }, [id, notify]);
+  const nextId = clips[clips.findIndex(c => c.id === active) + 1]?.id; // the next reel is fetched ahead so a swipe starts instantly
+
   const share = async clip => {
     const url = `${window.location.origin}/channels/${encodeURIComponent(id)}`;
     try {
@@ -324,7 +345,7 @@ export default function ChannelClips() {
               poster={clip.thumbnailUrl || undefined}
               muted={muted}
               loop playsInline autoPlay={clip.id === active} disablePictureInPicture
-              preload={clip.id === active ? 'auto' : 'metadata'}
+              preload={clip.id === active || clip.id === nextId ? 'auto' : 'metadata'}
               onClick={() => onVideoTap(clip)}
               onTimeUpdate={e => { if (clip.id === active && e.currentTarget.duration) setProgress(e.currentTarget.currentTime / e.currentTarget.duration * 100); }}
               onError={() => setFailed(f => ({ ...f, [clip.id]: true }))}

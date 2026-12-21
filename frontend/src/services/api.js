@@ -112,7 +112,7 @@ http.interceptors.response.use(
     // Connection-level failure (no response: server waking up, signal blip). Safe to repeat a read, so retry up to 3 times with a pause.
     if (cfg && !err.response && String(cfg.method).toLowerCase() === 'get' && (cfg._netTry || 0) < 3) {
       cfg._netTry = (cfg._netTry || 0) + 1;
-      await sleep(1500 * cfg._netTry);
+      await sleep(500 * cfg._netTry);
       return http(cfg);
     }
     const isAuthCall = /\/auth\/(login|register|refresh|google|firebase-phone)(?:$|[/?])/.test(cfg?.url || '');

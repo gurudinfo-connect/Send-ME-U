@@ -6,7 +6,7 @@ import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
 import { accuratePosition, LOCATION_HELP } from '../services/position';
 import { usable } from '../couple/fix';
-import { getSocket, emitTyping, joinRoom, leaveRoom, subscribeCouple } from '../services/socket';
+import { getSocket, connectSocket, emitTyping, joinRoom, leaveRoom, subscribeCouple } from '../services/socket';
 import { useUI, useAuth, useMenu, useChatPrefs, isMuted } from '../store';
 import { Capacitor } from '@capacitor/core';
 import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneContacts } from '../services/contacts';
@@ -127,6 +127,8 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onVie
   );
 }
 
+// Last messages of each chat, kept in memory: reopening a chat shows them instantly while the fresh ones load
+const msgCache = new Map();
 export function Chat() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -144,10 +146,10 @@ export function Chat() {
     if (m || n) setStrike({ at: Date.now() });
     if (m) setCel({ count: m.days, milestone: true }); // the full-screen card is kept for milestones only
   }, id);
-  const [msgs, setMsgs] = useState([]);
+  const [msgs, setMsgs] = useState(() => msgCache.get(id) || []);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !msgCache.has(id));
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(false);
@@ -214,25 +216,48 @@ export function Chat() {
       setMsgs((cur) => (p === 1 ? [...items] : [...items, ...cur.filter((x) => !items.some((i) => i.id === x.id))]));
       setHasMore(!!r.hasMore); setPage(p); setError('');
       if (p === 1) markSeen();
-    } catch (e) { setError(errMsg(e)); } finally { setLoading(false); }
+    } catch (e) { if (!msgCache.has(id)) setError(errMsg(e)); } finally { setLoading(false); }
   }, [id, markSeen]);
-  useEffect(() => { setLoading(true); load(1); }, [load]);
+  // Open the chat: show what we remember at once (if anything), then fetch the real latest messages
+  useEffect(() => { const c = msgCache.get(id); setMsgs(c || []); setLoading(!c); load(1); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (msgs.length) msgCache.set(id, msgs.slice(-60)); }, [id, msgs]);
 
-  // real-time
+  // Fetch the newest messages and merge them in WITHOUT dropping older pages already loaded. Used when the app comes back to the
+  // foreground or the socket reconnects: messages that arrived while the app was closed were never pushed through the socket.
+  const refreshLatest = useCallback(async () => {
+    try {
+      const r = await api.messages(id, 1); const items = r.items || r;
+      setMsgs((cur) => {
+        if (!cur.length || !items.some((i) => cur.some((c) => c.id === i.id))) return [...items]; // nothing in common: the gap is big, start from the latest page
+        const fresh = new Map(items.map((m) => [m.id, m])); const have = new Set(cur.map((m) => m.id));
+        return [...cur.map((m) => (fresh.has(m.id) ? { ...m, ...fresh.get(m.id) } : m)), ...items.filter((m) => !have.has(m.id))];
+      });
+      setError('');
+      if (items.some((m) => m.from === 'them')) markSeen();
+    } catch { /* offline: the next resume tries again */ }
+  }, [id, markSeen]);
+
+  // real-time. The socket may not exist yet when a chat is opened straight from a notification or right after start-up, so we
+  // connect here instead of giving up (that was why new messages only showed after leaving and re-entering the chat).
   useEffect(() => {
-    const s = getSocket(); if (!s) return;
-    joinRoom(id);
+    const s = getSocket() || connectSocket(); if (!s) return undefined;
+    const join = () => joinRoom(id); // rooms are per connection: after every reconnect the server has forgotten this one
+    join(); s.on('connect', join);
     const onNew = (m) => { if (m.conversationId === id || !m.conversationId) { addMsg(m); stick.current = true; if (m.from === 'them') markSeen(); } };
     const onStatus = ({ id: mid, status }) => setMsgs((c) => c.map((m) => (m.id === mid ? { ...m, status } : m)));
     const onTyping = ({ conversationId, on, typing: t }) => conversationId === id && setTyping(!!(t ?? on)); // the server sends { typing }
     const onReact = ({ messageId, emoji: e }) => setMsgs((c) => c.map((m) => (m.id === messageId ? { ...m, reaction: e } : m)));
     const onSnap = (m) => { if (m?.id && (m.conversationId === id || !m.conversationId)) setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, ...m, src: m.src } : x))); };
-    const onCleared = ({ conversationId, by }) => { if (conversationId === id) { setMsgs([]); if (by && by !== useAuth.getState().user?.id) notify('This chat was cleared by the other person'); } };
+    const onEdited = (m) => { if (m?.id && m.conversationId === id) setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, ...m } : x))); };
+    const onDeleted = ({ id: mid, conversationId }) => { if (conversationId === id) setMsgs((c) => c.map((x) => (x.id === mid ? { ...x, deleted: true, text: '', src: undefined } : x))); };
+    const onCleared = ({ conversationId, by }) => { if (conversationId === id) { setMsgs([]); msgCache.delete(id); if (by && by !== useAuth.getState().user?.id) notify('This chat was cleared by the other person'); } };
+    const onResume = () => { join(); refreshLatest(); };
     s.on('conversation:cleared', onCleared);
-    s.on('message:snap', onSnap);
+    s.on('message:snap', onSnap); s.on('message:edited', onEdited); s.on('message:deleted', onDeleted);
     s.on('message:new', onNew); s.on('message:status', onStatus); s.on('typing', onTyping); s.on('message:reaction', onReact);
-    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); s.off('conversation:cleared', onCleared); s.off('message:snap', onSnap); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
-  }, [id]);
+    window.addEventListener('smu:resume', onResume);
+    return () => { leaveRoom(id); window.dispatchEvent(new Event('smu:chats-changed')); window.removeEventListener('smu:resume', onResume); s.off('connect', join); s.off('conversation:cleared', onCleared); s.off('message:snap', onSnap); s.off('message:edited', onEdited); s.off('message:deleted', onDeleted); s.off('message:new', onNew); s.off('message:status', onStatus); s.off('typing', onTyping); s.off('message:reaction', onReact); };
+  }, [id, refreshLatest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [msgs, typing]);
   const onScroll = (e) => {

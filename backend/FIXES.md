@@ -35,3 +35,7 @@
 * **Last seen / online audience.** New setting `lastSeenAudience`: `EVERYONE | FOLLOWERS | CONTACTS | NOBODY` (`PUT /users/me/settings`). `NOBODY` also switches the older `showLastSeen` / `showOnlineStatus` off. Enforced in the chat list (`online`, new `lastSeen`), people lists, `presence:get` and the live `presence:update` broadcast (`presenceVisibleTo` in `lib/presence.ts`). FOLLOWERS = people who follow me; CONTACTS = people I have a direct chat with.
 * **Same number signing up twice.** Numbers were compared exactly as typed. Now every spelling is compared ("98765 43210", "+91 98765 43210", "919876543210", "098765 43210"), for password sign-up and phone-OTP sign-up (`phoneCandidates` in `modules/common.ts`). The error is `409 account_exists`. New `POST /auth/identifier-available` `{ identifier }` → `{ available }` (limited to 10 per hour per IP) so the sign-up form can warn early. New setting `DEFAULT_COUNTRY_CODE` (default `+91`) for numbers typed without a country code.
 * Accounts that already share a number are not merged or removed; only new sign-ups are blocked.
+
+## Speed + live refresh round (this build)
+* **Stories feed was slow.** It ran 4 DB queries and a storage check per story, one after another. Audience rules are now decided in memory from data loaded once, and file checks run in parallel.
+* **Live updates.** New socket event `feed:changed` is sent to followers when a story is posted/removed and to channel followers when a reel is added. No migration needed.

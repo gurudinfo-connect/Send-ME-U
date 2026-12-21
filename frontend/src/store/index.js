@@ -40,26 +40,29 @@ export const useAuth = create((set, get) => ({
   async bootstrap() {
     await restoreSession(); // phone: bring the session back from native storage if the WebView lost its copy
     if (!tokenStore.get()) return set({ user: null, token: null, ready: true });
-    try {
+    // Open at once with the last known profile; the server check happens in the background. (The app used to sit on a blank screen
+    // until /me answered, which on a sleeping server or a weak connection could take minutes.)
+    const cached = tokenStore.getUser();
+    if (cached) { set({ user: cached, token: tokenStore.get(), ready: true }); connectSocket(); }
+    const check = async () => {
       const user = await api.me();
       tokenStore.setUser(user);
       set({ user, token: tokenStore.get(), ready: true }); connectSocket(); pullServerSettings();
-    } catch (e) {
+    };
+    try { await check(); }
+    catch (e) {
       const st = e?.response?.status;
       if (st === 401 || st === 403 || !tokenStore.get()) { // the API layer already tried to refresh; the session is really gone
-        tokenStore.clear(); set({ user: null, token: null, ready: true });
+        tokenStore.clear(); disconnectSocket(); set({ user: null, token: null, ready: true });
         return;
       }
-      const cached = tokenStore.getUser();
       set({ user: cached, token: tokenStore.get(), ready: true });
       if (cached) connectSocket();
       // not reachable right now: try again as soon as the network is back or the app returns to the foreground
       const retry = () => {
         if (document.hidden || !tokenStore.get()) return;
         window.removeEventListener('online', retry); document.removeEventListener('visibilitychange', retry);
-        api.me().then((u) => { tokenStore.setUser(u); set({ user: u }); connectSocket(); }).catch(() => {
-          window.addEventListener('online', retry); document.addEventListener('visibilitychange', retry);
-        });
+        check().catch(() => { window.addEventListener('online', retry); document.addEventListener('visibilitychange', retry); });
       };
       window.addEventListener('online', retry); document.addEventListener('visibilitychange', retry);
     }

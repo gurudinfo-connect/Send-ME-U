@@ -5,7 +5,11 @@ import { Component } from 'react';
 export default class ErrorBoundary extends Component {
   state = { error: null };
   static getDerivedStateFromError(error) { return { error }; }
-  componentDidCatch(error, info) { try { console.error('Screen crashed:', error, info?.componentStack); } catch { /* ignore */ } }
+  componentDidCatch(error, info) {
+    // the app was updated while open, so an old screen file no longer exists: one reload fetches the new version
+    if (/dynamically imported module|Loading chunk|Importing a module script failed|error loading dynamically/i.test(String(error?.message || error))) {
+      try { if (!sessionStorage.getItem('smu_chunk_reload')) { sessionStorage.setItem('smu_chunk_reload', '1'); window.location.reload(); return; } } catch { /* ignore */ }
+    } try { console.error('Screen crashed:', error, info?.componentStack); } catch { /* ignore */ } }
   componentDidUpdate(prev) { if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null }); }
   render() {
     const { error } = this.state;

@@ -87,3 +87,9 @@ The 📸 photo-streak count now uses the brand blue (#2f6bff) instead of sky blu
 
 **Highlights**: the round strip under the bio. Tap **New**, pick stories from your story archive, name it. On other people's profiles the strip shows only when they have highlights (file `profile/ProfileHighlights.jsx`).
 **Not built in this round**: items 6 to 11 of the feedback list.
+
+## Speed + live refresh round (this build)
+* **Faster start.** Each screen is its own download (index bundle ~170 kB instead of everything). The app opens immediately from the saved login and checks the server in the background (it used to wait for the server first). Splash is 0.3 s for signed-in users. Libraries and screens are cached by the service worker.
+* **Messages not showing after closing the app.** The chat only listened if the socket already existed, never rejoined its room after a reconnect, and never refetched. It now connects its own socket, rejoins on every reconnect, and merges missed messages when the app returns to the foreground. Edited/deleted messages also update live. Socket falls back to long-polling when websockets are blocked.
+* **Refresh everywhere.** `smu:resume` (app foreground / network back / socket reconnect) and `smu:data-changed` (server `feed:changed`) make every list refetch quietly, without a loading flash. Reels merge in new clips and preload the next one.
+* **Crash recovery.** After an app update, a missing screen file reloads the app once instead of crashing.

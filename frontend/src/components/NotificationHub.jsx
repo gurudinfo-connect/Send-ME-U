@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
-import { connectSocket } from '../services/socket';
+import { connectSocket, announceDataChanged } from '../services/socket';
 import { initPush } from '../services/push';
 import { clearAsyncCache } from './ui';
 import { useUI } from '../store';
@@ -49,10 +49,11 @@ export default function NotificationHub() {
     };
     const onChange = () => { clearAsyncCache(); refresh(); };
     const onVisible = () => { if (!document.hidden) refresh(0); };
-    s.on('message:new', onMsg); s.on('notification:new', onNotif); s.on('conversation:read', onChange); s.on('conversation:new', onChange); s.on('connect', onChange);
+    const onFeed = (p) => { clearAsyncCache(); announceDataChanged(p?.kind || 'feed'); }; // someone posted / removed a story or reel
+    s.on('message:new', onMsg); s.on('notification:new', onNotif); s.on('conversation:read', onChange); s.on('conversation:new', onChange); s.on('connect', onChange); s.on('feed:changed', onFeed);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      s.off('message:new', onMsg); s.off('notification:new', onNotif); s.off('conversation:read', onChange); s.off('conversation:new', onChange); s.off('connect', onChange);
+      s.off('message:new', onMsg); s.off('notification:new', onNotif); s.off('conversation:read', onChange); s.off('conversation:new', onChange); s.off('connect', onChange); s.off('feed:changed', onFeed);
       document.removeEventListener('visibilitychange', onVisible); clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

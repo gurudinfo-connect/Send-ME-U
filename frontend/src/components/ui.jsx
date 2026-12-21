@@ -231,21 +231,40 @@ export function BottomNav() {
 // Last result per request is remembered, so revisiting a screen shows data instantly (and refreshes quietly in the background)
 const asyncCache = new Map();
 export const clearAsyncCache = () => asyncCache.clear(); // call after a change that other screens' cached lists should not show
-export function useAsync(fn, deps = []) {
+export function useAsync(fn, deps = [], opts = {}) {
   const key = `${fn.toString()}|${JSON.stringify(deps)}`;
   const hit = asyncCache.get(key);
   const [state, set] = useState({ data: hit ?? null, loading: hit === undefined, error: null });
   const [tick, setTick] = useState(0);
+  const lastKey = useRef(key);
+  const lastRun = useRef(0);
   useEffect(() => {
     let live = true;
+    const sameRequest = lastKey.current === key; lastKey.current = key; // a refetch of the SAME request (resume / data changed) never blanks the screen
     const cached = asyncCache.get(key);
     if (cached !== undefined) set({ data: cached, loading: false, error: null });
+    else if (sameRequest) set((s) => (s.data != null ? { ...s, error: null } : { ...s, loading: true, error: null }));
     else set((s) => ({ ...s, loading: true, error: null }));
+    lastRun.current = Date.now();
     fn().then((data) => { asyncCache.set(key, data); live && set({ data, loading: false, error: null }); })
-      .catch((e) => live && set({ data: null, loading: false, error: e?.response?.data?.message || e?.message || 'Failed to load' }));
+      .catch((e) => live && set((s) => (sameRequest && s.data != null
+        ? { ...s, loading: false } // a failed background refresh keeps what is on screen
+        : { data: null, loading: false, error: e?.response?.data?.message || e?.message || 'Failed to load' })));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
+  // Live refresh: when the app comes back / reconnects (`smu:resume`), when the server says something changed (`smu:data-changed`),
+  // and optionally every `opts.every` ms while the screen is visible. Without this a list stayed as it was until the person left and re-entered.
+  useEffect(() => {
+    if (opts.live === false) return undefined;
+    const refetch = (minGap) => { if (document.hidden || Date.now() - lastRun.current < minGap) return; setTick((t) => t + 1); };
+    const onResume = () => refetch(4000);
+    const onChanged = () => { asyncCache.delete(key); refetch(0); };
+    window.addEventListener('smu:resume', onResume); window.addEventListener('smu:data-changed', onChanged);
+    const timer = opts.every ? setInterval(() => refetch(opts.every - 500), opts.every) : null;
+    return () => { window.removeEventListener('smu:resume', onResume); window.removeEventListener('smu:data-changed', onChanged); if (timer) clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, opts.every, opts.live]);
   return { ...state, reload: () => setTick((t) => t + 1), setData: (d) => set((s) => ({ ...s, data: typeof d === 'function' ? d(s.data) : d })) };
 }
 

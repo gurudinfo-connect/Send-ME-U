@@ -4,7 +4,7 @@ import { prisma, Prisma } from '../lib/db';
 import { HttpError, bad, forbidden, notFound } from '../lib/errors';
 import { idParam, uuid, validate, wrap } from '../lib/http';
 import { notify } from '../lib/notify';
-import { emitToUser } from '../lib/realtime';
+import { emitToUser, emitToUsers } from '../lib/realtime';
 import { objectExists, removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
@@ -14,6 +14,14 @@ import { ensureDirectConversation, sendMessage } from './chat';
 import { messageDto } from './chat';
 
 export const storiesRouter = Router();
+
+/** Tell the people who follow `ownerId` (and the owner's other devices) that stories changed, so open apps refetch instead of showing a stale ring. */
+export async function announceFeedChange(ownerId: string, kind = 'stories') {
+  try {
+    const f = await prisma.follow.findMany({ where: { followeeId: ownerId }, select: { followerId: true }, take: 2000 });
+    emitToUsers([ownerId, ...f.map((x) => x.followerId)], 'feed:changed', { kind, by: ownerId });
+  } catch { /* real-time is best effort; apps also refresh when they return to the foreground */ }
+}
 storiesRouter.use(requireAuth);
 
 const TTL_MS = 24 * MS.hour;
@@ -54,22 +62,42 @@ async function feed(me: string) {
     blockedIds(me),
   ]);
   const owners = new Set([me, ...following.map((f) => f.followeeId)]);
-  if (partner) owners.add(partner.inviterId === me ? partner.inviteeId : partner.inviterId);
+  const partnerId = partner ? (partner.inviterId === me ? partner.inviteeId : partner.inviterId) : null;
+  if (partnerId) owners.add(partnerId);
   for (const h of hidden) owners.delete(h);
-  const rows = await prisma.story.findMany({
-    where: { userId: { in: [...owners] }, ...active(), user: { status: 'ACTIVE' } },
-    include: { viewers: { select: { viewerId: true } }, reactions: { select: { userId: true, emoji: true } }, user: { include: { profile: true } } }, orderBy: { createdAt: 'asc' },
-  });
-  const groups = new Map<string, { user: (typeof rows)[number]['user']; items: StoryRow[] }>();
-  for (const r of rows) {
-    // the photo/video file is gone (wiped disk): retire the story instead of showing a black screen
-    if ((r.type === 'PHOTO' || r.type === 'VIDEO') && !(await objectExists(r.mediaKey || r.mediaUrl))) {
-      await prisma.story.updateMany({ where: { id: r.id, deletedAt: null }, data: { deletedAt: new Date() } }).catch(() => {});
-      continue;
+  const followSet = new Set(following.map((f) => f.followeeId));
+  const [rows, prefRows] = await Promise.all([
+    prisma.story.findMany({
+      where: { userId: { in: [...owners] }, ...active(), user: { status: 'ACTIVE' } },
+      include: { viewers: { select: { viewerId: true } }, reactions: { select: { userId: true, emoji: true } }, user: { include: { profile: true } } }, orderBy: { createdAt: 'asc' },
+    }),
+    prisma.storyPrivacySettings.findMany({ where: { userId: { in: [...owners] } }, select: { userId: true, hiddenIds: true } }),
+  ]);
+  // The audience rules, decided in memory from data loaded ONCE above. (This used to run 4 database queries per story, one story at a time,
+  // so a feed of 30 stories took 100+ round trips before the first ring could appear.)
+  const hiddenBy = new Map<string, Set<string>>(prefRows.map((p): [string, Set<string>] => [p.userId, new Set<string>(p.hiddenIds)]));
+  const mayView = (r: (typeof rows)[number]) => {
+    if (r.userId === me) return true;
+    if (r.excludedIds.includes(me) || hiddenBy.get(r.userId)?.has(me)) return false;
+    const follows = followSet.has(r.userId);
+    switch (r.privacy) {
+      case 'EVERYONE': return !r.user.isPrivate || follows;
+      case 'FOLLOWERS': return follows;
+      case 'SELECTED': return r.audienceIds.includes(me);
+      case 'COUPLE': return partnerId === r.userId;
+      default: return false;
     }
-    if (!(await canSee(me, r))) continue;
+  };
+  const visible = rows.filter(mayView);
+  // the photo/video file is gone (wiped disk): retire the story instead of showing a black screen. Checked in PARALLEL (and remembered for 5 min).
+  const alive = await Promise.all(visible.map((r) => ((r.type === 'PHOTO' || r.type === 'VIDEO') ? objectExists(r.mediaKey || r.mediaUrl) : true)));
+  const gone = visible.filter((_, i) => !alive[i]).map((r) => r.id);
+  if (gone.length) void prisma.story.updateMany({ where: { id: { in: gone }, deletedAt: null }, data: { deletedAt: new Date() } }).catch(() => {});
+  const groups = new Map<string, { user: (typeof rows)[number]['user']; items: StoryRow[] }>();
+  visible.forEach((r, i) => {
+    if (!alive[i]) return;
     (groups.get(r.userId) ?? groups.set(r.userId, { user: r.user, items: [] }).get(r.userId)!).items.push(r);
-  }
+  });
   const out = [...groups.values()].map(({ user, items }) => {
     const dto = items.map((i) => itemDto(i, me)); const mine = user.id === me; const last = items[items.length - 1];
     return { id: `s-${user.id}`, userId: user.id, name: mine ? 'My Story' : user.fullName, avatar: toAvatarUrl(user.profile?.avatarThumbUrl || user.profile?.avatarUrl), cover: dto[dto.length - 1]?.thumb || dto[dto.length - 1]?.src, bg: dto[0]?.thumb || dto[0]?.src, mine, seen: dto.every((d) => d.seen), items: dto, updatedAt: last.createdAt };
@@ -187,6 +215,7 @@ storiesRouter.post('/', uploadLimiter, uploadVideo.fields([{ name: 'media', maxC
   if (b.draftId) { const d = await prisma.storyDraft.findFirst({ where: { id: b.draftId, userId: me } }); if (d) { await prisma.storyDraft.delete({ where: { id: d.id } }); await removeObject(d.mediaUrl); } }
   const owner = await prisma.user.findUniqueOrThrow({ where: { id: me } });
   for (const uid of s.mentionIds) if (await canSee(uid, s)) await notify({ userId: uid, actorId: me, type: 'STORY_REPLY', title: 'You were mentioned', body: `${owner.fullName} mentioned you in a story`, data: { storyId: s.id } });
+  void announceFeedChange(me); // followers' story rings update without a manual refresh
   res.status(201).json({ ...(await feed(me)).find((g) => g.mine), created: itemDto(s, me) });
 }));
 
@@ -218,6 +247,7 @@ storiesRouter.delete('/:id', validate({ params: idParam }), wrap(async (req, res
   if (!s) throw notFound('Story not found');
   await prisma.story.update({ where: { id: s.id }, data: { deletedAt: new Date() } });
   await storyMediaCleanup([s.mediaKey, s.thumbUrl, s.audioKey]);
+  void announceFeedChange(req.user.id);
   res.json({ ok: true });
 }));
 

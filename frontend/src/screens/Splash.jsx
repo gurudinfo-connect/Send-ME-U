@@ -11,7 +11,7 @@ export default function Splash() {
     const t = setTimeout(() => {
       if (user) return nav('/home', { replace: true });
       nav(localStorage.getItem('smu_onboarded') ? '/login' : '/onboarding', { replace: true });
-    }, 900);
+    }, user ? 300 : 900); // someone already signed in goes straight to their chats
     return () => clearTimeout(t);
   }, [ready, user, nav]);
 
