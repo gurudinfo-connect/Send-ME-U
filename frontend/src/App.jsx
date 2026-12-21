@@ -4,6 +4,7 @@ import { Fragment } from 'react';
 import { useAuth } from './store';
 import { useLang } from './i18n';
 import { Toast, BottomNav, PageTransition } from './components/ui';
+import ErrorBoundary from './components/ErrorBoundary';
 import Splash from './screens/Splash';
 import Onboarding from './screens/Onboarding';
 import { Login, SignUp, ForgotPassword, ResetPassword, LoginHelp } from './screens/Auth';
@@ -60,6 +61,7 @@ export default function App() {
   const logout = useAuth((s) => s.logout);
   const nav = useNavigate();
   const lang = useLang();
+  const loc = useLocation();
 
   useEffect(() => { bootstrap(); }, [bootstrap]);
   useEffect(() => {
@@ -72,6 +74,7 @@ export default function App() {
     <div className="shell">
       <div className="device">
         <Fragment key={lang}>{/* new language → screens redraw in it */}
+        <ErrorBoundary resetKey={loc.pathname}>
         <Routes>
           <Route element={<Plain />}>
           <Route path="/" element={<Splash />} />
@@ -150,6 +153,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </ErrorBoundary>
         </Fragment>
         <Toast />
       </div>

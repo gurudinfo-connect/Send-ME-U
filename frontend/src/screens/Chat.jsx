@@ -379,7 +379,7 @@ export function Chat() {
     { key: 'media', label: 'Media, links, and docs', onSelect: () => { setMtab('media'); setSheet('media'); } },
     { key: 'starred', label: chatStars.length ? `Starred (${chatStars.length})` : 'Starred', onSelect: () => setSheet('starred') },
     ...(direct ? [saved
-      ? { key: 'contact', label: 'View contact', onSelect: () => nav(`/chats/${id}/info`) }
+      ? { key: 'contact', label: 'View contact', onSelect: () => nav(c?.friendId ? `/people/${c.friendId}` : `/chats/${id}/info`) }
       : { key: 'contact', label: 'Add to contacts', onSelect: openContact }] : []),
     { key: 'search', label: 'Search', onSelect: () => { setSearching(true); setSq(''); } },
     { key: 'report', label: 'Report', onSelect: () => { setReason(REASONS[0]); setAlsoBlock(false); setSheet('report'); } },

@@ -4,7 +4,7 @@
  *  - ONLY with SEED_DEMO=true: a few demo accounts that follow each other and have one chat, for local development.
  * Production should never set SEED_DEMO. There is no fake content in the app itself.
  */
-import { env } from '../src/config/env';
+import { env, DEMO_ADMIN_PASSWORD } from '../src/config/env';
 import { hashPassword } from '../src/lib/crypto';
 import { prisma } from '../src/lib/db';
 
@@ -12,9 +12,10 @@ async function admin() {
   const email = env.ADMIN_EMAIL.toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) { if (existing.role !== 'ADMIN') await prisma.user.update({ where: { id: existing.id }, data: { role: 'ADMIN' } }); console.log(`admin exists: ${email}`); return; }
-  if (env.NODE_ENV === 'production' && env.ADMIN_PASSWORD === 'ChangeMe!12345') throw new Error('Set a real ADMIN_PASSWORD before seeding production');
+  if (env.NODE_ENV === 'production' && (env.ADMIN_PASSWORD === 'ChangeMe!12345' || env.ADMIN_PASSWORD === DEMO_ADMIN_PASSWORD)) throw new Error('Set a real ADMIN_PASSWORD before seeding production');
   await prisma.user.create({ data: { email, username: 'admin', fullName: 'Administrator', role: 'ADMIN', passwordHash: await hashPassword(env.ADMIN_PASSWORD), emailVerifiedAt: new Date(), profile: { create: {} }, settings: { create: {} } } });
   console.log(`admin created: ${email}`);
+  if (env.ADMIN_PASSWORD === DEMO_ADMIN_PASSWORD) console.log('  signed in with the DEMO password: the admin panel will ask for a new one on first sign-in.');
 }
 
 async function demo() {

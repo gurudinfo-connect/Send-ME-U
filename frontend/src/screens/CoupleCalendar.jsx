@@ -58,7 +58,7 @@ export function CoupleCalendar({ partner, iAmHim = true, onSwap }) {
   const planId = sp.get('plan');
   useEffect(() => {
     if (!planId || !partner) return;
-    api.planInvitations().then((list) => { const a = list.find((x) => x.id === planId); if (a) { const k = keyOf(new Date(a.start_time)); setPicked(k); setSheet({ date: k, edit: a }); } else notify('That invitation is no longer open'); }).catch(() => {}).finally(() => { const n = new URLSearchParams(sp); n.delete('plan'); setSp(n, { replace: true }); });
+    api.planInvitations().then((list) => { setSp((q) => { q.delete('plan'); return q; }, { replace: true }); const a = list.find((x) => x.id === planId); if (a) { const k = keyOf(new Date(a.start_time)); setPicked(k); setSheet({ date: k, edit: a }); } else notify('That invitation is no longer open'); }).catch(() => {}).finally(() => { const n = new URLSearchParams(sp); n.delete('plan'); setSp(n, { replace: true }); });
   }, [planId, partner]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => subscribeCouple((name) => { if (name.startsWith('appointment:') || name === 'availability:updated' || name === 'socket:reconnected') load(); }), [load]);
 

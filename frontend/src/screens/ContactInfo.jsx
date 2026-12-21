@@ -37,6 +37,7 @@ export default function ContactInfo() {
   const [cName, setCName] = useState(''); const [cPhone, setCPhone] = useState('');
   const [reason, setReason] = useState(REASONS[0]); const [alsoBlock, setAlsoBlock] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [clearing, setClearing] = useState(false);
   const [groupIcon, setGroupIcon] = useState(false); // full-screen group picture (admins can change it from here)
 
   const c = convo.data;
@@ -72,7 +73,6 @@ export default function ContactInfo() {
   const toggleClearAuth = async () => {
     try { await api.updateChat(id, { allowPartnerClear: !c.allowPartnerClear }); convo.reload(); notify(!c.allowPartnerClear ? `${c.name} can now clear this chat on your phone too` : 'Clear chat authentication off'); } catch (e) { notify(errMsg(e)); }
   };
-  const [clearing, setClearing] = useState(false);
   const doClear = async () => {
     setClearing(true);
     try { const r = await api.clearChat(id); window.dispatchEvent(new Event('smu:chats-changed')); msgs.reload?.(); setSheet(null); notify(r?.both ? 'Chat cleared for both of you' : 'Chat cleared on your phone'); } catch (e) { notify(errMsg(e)); } finally { setClearing(false); }
@@ -107,7 +107,7 @@ export default function ContactInfo() {
             <button onClick={() => notify('Calling…')}><span><Phone size={22} /></span>Audio</button>
             <button onClick={() => notify('Video calling…')}><span><Video size={22} /></span>Video</button>
             <button onClick={() => nav(`/chats/${id}?search=1`)}><span><Search size={22} /></span>Search</button>
-            {person && <button onClick={() => nav(`/people/${person.id}`)}><span><User size={22} /></span>Profile</button>}
+            {(c.friendId || person) && <button onClick={() => nav(`/people/${c.friendId || person.id}`)}><span><User size={22} /></span>Profile</button>}
           </div>
         </section>
 

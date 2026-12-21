@@ -13,7 +13,7 @@ import { errorHandler, notFoundHandler } from './middleware/error';
 import { globalLimiter } from './middleware/rateLimit';
 import { uploadMemoryGuard } from './middleware/upload';
 import { adminRouter } from './modules/admin';
-import { authRouter } from './modules/auth';
+import { authRouter, TERMS_VERSION } from './modules/auth';
 import { callEventsRouter, callsRouter } from './modules/calls';
 import { chatRouter, groupsRouter, messagesRouter } from './modules/chat';
 import { backupRouter } from './modules/backup';
@@ -95,6 +95,8 @@ export function createApp(): Express {
 
   // ── admin dashboard (static SPA). Its data comes from /api/v1/admin, which enforces roles on the server.
   const adminDir = path.resolve(__dirname, '../admin');
+  // the static page needs the current Terms version to sign in (the login API requires consent); served, not hard-coded, so it never drifts
+  app.get('/admin/config.js', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.type('application/javascript').send(`window.ADMIN_CFG=${JSON.stringify({ termsVersion: TERMS_VERSION })};`); });
   app.use('/admin', express.static(adminDir, { index: 'index.html', maxAge: isProd ? '1h' : 0, setHeaders: (r) => { r.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"); } }));
 
   app.use(express.json({ limit: '1mb' }));

@@ -2,6 +2,9 @@ import 'dotenv/config';
 import { z } from 'zod';
 
 const bool = z.union([z.literal('1'), z.literal('0'), z.literal('true'), z.literal('false'), z.literal('')]).transform((v) => v === '1' || v === 'true');
+// First-login password for the seeded administrator. It is a DEMO value: the admin panel forces a change on first sign-in.
+export const DEMO_ADMIN_PASSWORD = 'Admin@Demo#2026';
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().default(5000),
@@ -54,8 +57,8 @@ const schema = z.object({
   SMS_WEBHOOK_URL: z.string().optional().default(''),
   BACKUP_QUOTA_MB: z.coerce.number().int().min(1).default(200), // cloud space for each person's chat backup
   BACKUP_MAX_MESSAGES: z.coerce.number().int().min(100).default(100000),
-  ADMIN_EMAIL: z.string().default('admin@sendmeu.app'),
-  ADMIN_PASSWORD: z.string().default('ChangeMe!12345'),
+  ADMIN_EMAIL: z.string().default('support@aiyyaarglobalsolutions.com'),
+  ADMIN_PASSWORD: z.string().default(DEMO_ADMIN_PASSWORD),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -77,7 +80,7 @@ if (isProd) {
   if (env.OTP_PEPPER === 'dev-otp-pepper' || env.OTP_PEPPER.length < 16) {
     issues.push('Set OTP_PEPPER to a unique, random secret (at least 16 characters).');
   }
-  if (env.ADMIN_PASSWORD === 'ChangeMe!12345' || env.ADMIN_PASSWORD.length < 12) {
+  if (env.ADMIN_PASSWORD === 'ChangeMe!12345' || env.ADMIN_PASSWORD === DEMO_ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 12) {
     issues.push('Set ADMIN_PASSWORD to a strong, unique value (at least 12 characters).');
   }
   if (env.STORAGE_DRIVER === 'local') {

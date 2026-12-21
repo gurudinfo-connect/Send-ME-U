@@ -20,7 +20,7 @@ const clientInfo = (req: any, body: any = {}): ClientInfo => ({ ip: req.ip, user
 const password = z.string().min(8, 'At least 8 characters').max(128).refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letters and at least one number');
 const identifier = z.string().trim().min(3).max(120);
 // Keep this in sync with frontend/src/legal/termsContent.js.
-const TERMS_VERSION = '2026-11-23-draft';
+export const TERMS_VERSION = '2026-11-23-draft';
 const consentFields = { termsAccepted: z.literal(true, { error: 'Please accept the Terms & Conditions' }), termsVersion: z.literal(TERMS_VERSION) };
 async function recordConsent(userId: string, method: string) {
   await prisma.legalAcceptance.create({ data: { userId, method, version: TERMS_VERSION } });

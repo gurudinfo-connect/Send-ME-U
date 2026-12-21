@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Image as Img, BookOpen, Target, Heart, HeartCrack, ChevronRight, Plus, Trash2, Upload, Link2, Check, MapPin, X } from 'lucide-react';
 import { Avatar, AppHeader, Button, TextField, Modal, Empty, ErrorState, ListSkeleton, Skeleton, useAsync, daysUntil, clearAsyncCache } from '../components/ui';
 import { subscribeCouple } from '../services/socket';
@@ -7,6 +7,7 @@ import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { sceneArt } from '../data/art';
 import { CoupleCalendar } from './CoupleCalendar';
+import PlanInvites from '../couple/PlanInvites';
 
 const dayDiff = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso)) / 86400000));
 
@@ -60,6 +61,7 @@ export function Couple() {
   const user = useAuth((s) => s.user);
   const c = useAsync(() => api.couple(), []);
   const notify = useUI((s) => s.notify);
+  const [, setSp] = useSearchParams();
   const [confirmRemove, setConfirmRemove] = useState(false); const [removing, setRemoving] = useState(false);
   const removePartner = async () => {
     setRemoving(true);
@@ -79,6 +81,7 @@ export function Couple() {
         {c.error && <ErrorState message={c.error} onRetry={c.reload} />}
         {c.data && (
           <>
+            {c.data.partner && <PlanInvites partner={c.data.partner} onModify={(a) => setSp({ plan: a.id })} />}
             {c.data.partner && (<>
               <div className="couple-hero">
                 <div className="center"><Avatar src={c.data.partner.avatar} size={92} /><div style={{ fontSize: 13.5, fontWeight: 400, marginTop: 6 }}>{c.data.partner.name}</div></div>
