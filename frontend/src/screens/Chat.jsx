@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Check as Tick } from 'lucide-react';
+import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Share2, Check as Tick } from 'lucide-react';
 import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
 import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
@@ -92,10 +92,10 @@ function SnapCard({ m, mine, onView }) {
     : <div className={`snap-card ${st}`} aria-label={`${label}. ${sub}`}>{body}</div>;
 }
 
-function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onViewSnap }) {
+function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onViewSnap, selecting, selected, onToggle }) {
   const mine = m.from === 'me';
   const timer = useRef();
-  const down = () => { timer.current = setTimeout(() => onLongPress(m), 450); };
+  const down = () => { if (selecting) return; timer.current = setTimeout(() => onLongPress(m), 450); };
   const up = () => clearTimeout(timer.current);
   const snapHidden = !!m.oneTime && !m.src; // a snap nobody can see in the chat (not opened yet, opened, or sent by me)
   const isMedia = !snapHidden && (m.type === 'video' || m.type === 'image');
@@ -104,9 +104,15 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onVie
   const pic = m.type === 'image' || userVideo;
   const cls = `bubble ${mine ? 'out' : 'in'} ${snapHidden ? 'snap-bub' : ''} ${isMedia ? 'media-card' : ''} ${pic ? 'pic' : ''} ${short ? 'inline-time' : ''}`;
   return (
-    <div className={`mrow ${mine ? 'me' : ''} ${mark ? `mk-${mark}` : ''}`} data-mid={m.id} style={m.reaction ? { marginBottom: 10 } : undefined}>
+    <div
+      className={`mrow ${mine ? 'me' : ''} ${mark ? `mk-${mark}` : ''} ${selecting ? 'selecting' : ''} ${selected ? 'selected' : ''}`}
+      data-mid={m.id}
+      style={m.reaction ? { marginBottom: 10 } : undefined}
+      onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); onToggle?.(m); } : undefined}
+    >
+      {selecting && <span className={`msel ${selected ? 'on' : ''}`} aria-hidden>{selected && <Check size={14} strokeWidth={3} />}</span>}
       {!mine && <img className="mav" src={avatar} alt="" />}
-      <div className={cls} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => { e.preventDefault(); onLongPress(m); }} onDoubleClick={() => onDouble?.(m)}>
+      <div className={cls} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => { e.preventDefault(); if (!selecting) onLongPress(m); }} onDoubleClick={() => !selecting && onDouble?.(m)}>
         {m.type === 'text' && <span>{m.text}</span>}
         {snapHidden && <SnapCard m={m} mine={mine} onView={onViewSnap} />}
         {m.type === 'story' && <StoryRef m={m} />}
@@ -161,6 +167,15 @@ export function Chat() {
   const [snapCam, setSnapCam] = useState(false); // chat camera (tap = photo, hold = video, sent as a one-time snap)
   const [viewing, setViewing] = useState(null); // the one-time snap being opened
   const [dd, setDd] = useState(false);
+  // multi-select of messages (share / forward / delete)
+  const [selecting, setSelecting] = useState(false);
+  const [selIds, setSelIds] = useState(() => new Set());
+  const [fwd, setFwd] = useState(false);
+  const [fwdChats, setFwdChats] = useState([]);
+  const [fwdPick, setFwdPick] = useState([]);
+  const [delAsk, setDelAsk] = useState(false);
+  const [busySel, setBusySel] = useState(false);
+  useEffect(() => { setSelecting(false); setSelIds(new Set()); }, [id]);
   const [pv, setPv] = useState(null); // rect of the tapped header avatar while the photo viewer is open
   const rings = useStoryRings();
   const [sub, setSub] = useState('main');
@@ -401,6 +416,7 @@ export function Chat() {
   const starIds = new Set(chatStars.map((x) => x.id));
 
   const mainItems = [
+    { key: 'select', label: 'Select messages', onSelect: () => startSelect() },
     { key: 'media', label: 'Media, links, and docs', onSelect: () => { setMtab('media'); setSheet('media'); } },
     { key: 'starred', label: chatStars.length ? `Starred (${chatStars.length})` : 'Starred', onSelect: () => setSheet('starred') },
     ...(direct ? [saved
@@ -442,12 +458,62 @@ export function Chat() {
     notify(failed ? `${ids.length - failed} starred deleted, ${failed} failed` : `${ids.length} starred ${ids.length === 1 ? 'message' : 'messages'} deleted`);
     window.dispatchEvent(new Event('smu:chats-changed'));
   };
+  // ── message selection ──
+  const selMsgs = msgs.filter((m) => selIds.has(m.id));
+  const allMine = selMsgs.length > 0 && selMsgs.every((m) => m.from === 'me');
+  const startSelect = (m) => { setSelecting(true); setSelIds(new Set(m ? [m.id] : [])); setReact(null); setDd(false); };
+  const exitSelect = () => { setSelecting(false); setSelIds(new Set()); setFwd(false); setDelAsk(false); };
+  const toggleSel = (m) => setSelIds((prev) => { const n = new Set(prev); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; });
+  const openForward = async () => {
+    setFwdPick([]); setFwd(true);
+    try { const list = await api.conversations(); setFwdChats(Array.isArray(list) ? list : []); } catch (e) { notify(errMsg(e)); }
+  };
+  const doForward = async () => {
+    if (!fwdPick.length || !selMsgs.length) return;
+    setBusySel(true);
+    let failed = 0;
+    for (const m of selMsgs) { try { await api.forwardMessage(m.id, fwdPick); } catch { failed += 1; } }
+    setBusySel(false);
+    const n = selMsgs.length;
+    exitSelect();
+    notify(failed ? `${n - failed} forwarded, ${failed} failed` : `${n} ${n === 1 ? 'message' : 'messages'} forwarded`);
+    window.dispatchEvent(new Event('smu:chats-changed'));
+  };
+  const shareSel = async () => {
+    const text = selMsgs.filter((m) => m.type === 'text').map((m) => m.text).join('\n');
+    if (!text) return notify('Only text can be shared outside the app. Use Forward for photos and videos');
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else { await navigator.clipboard.writeText(text); notify('Copied'); }
+    } catch { /* share cancelled */ }
+  };
+  const deleteSel = async (scope) => {
+    setBusySel(true);
+    const done = [];
+    let failed = 0;
+    for (const m of selMsgs) { try { await api.deleteMessage(m.id, scope); done.push(m.id); } catch { failed += 1; } }
+    setMsgs((cur) => cur.filter((m) => !done.includes(m.id)));
+    setBusySel(false);
+    exitSelect();
+    notify(failed ? `${done.length} deleted, ${failed} failed` : `${done.length} ${done.length === 1 ? 'message' : 'messages'} deleted`);
+  };
   const mediaMsgs = msgs.filter((m) => (m.type === 'image' || m.type === 'video') && m.src);
   const linkMsgs = msgs.filter((m) => m.type === 'text' && (m.text.match(URL_RE) || []).length);
   return (
     <div className="screen chat-bg" style={wall ? { background: theme === 'dark' ? wall.dark : wall.light } : undefined}>
       {c && pv && <ProfilePreview contact={{ id, name: c.name, avatar: c.avatar }} from={pv} onClose={() => setPv(null)} />}
-      <header className="chat-head cv-head">
+      {selecting && (
+        <header className="sel-head" role="toolbar" aria-label={`${selIds.size} selected`}>
+          <button type="button" className="cv-circle" aria-label="Exit selection" onClick={exitSelect}><X size={24} /></button>
+          <span className="sel-count">{selIds.size} selected</span>
+          <div className="sel-acts">
+            <button type="button" aria-label="Forward" disabled={!selIds.size || busySel} onClick={openForward}><Forward size={22} /></button>
+            <button type="button" aria-label="Share" disabled={!selIds.size} onClick={shareSel}><Share2 size={22} /></button>
+            <button type="button" aria-label="Delete" disabled={!selIds.size || busySel} onClick={() => setDelAsk(true)}><Trash2 size={22} /></button>
+          </div>
+        </header>
+      )}
+      <header className="chat-head cv-head" style={selecting ? { display: 'none' } : undefined}>
         <button className="cv-circle" aria-label="Back" onClick={() => nav(-1)}><ArrowLeft size={28} /></button>
         <div className="head-open cv-headpill" role="group" aria-label={`${c?.name || 'contact'} header`}>
           {c && <button className="head-av" aria-label={rings[c.friendId] ? `View ${c.name}'s story` : `View ${c.name} profile picture`} onClick={(e) => { const g = rings[c.friendId]; if (g) nav(`/stories?u=${encodeURIComponent(g.id)}`); else setPv(e.currentTarget.querySelector('img').getBoundingClientRect()); }}><span style={{ position: 'relative', display: 'inline-flex' }}><img className={rings[c.friendId] ? `story-ring ${rings[c.friendId].seen ? 'seen' : ''}` : ''} src={c.avatar} alt="" style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover' }} />{c.online && <i className="dot-online" style={{ width: 13, height: 13, right: 0, bottom: 1 }} />}</span></button>}
@@ -495,7 +561,7 @@ export function Chat() {
         {!loading && !error && !starOnly && msgs.length === 0 && <Empty title="No messages yet" text="Say hello 👋" />}
         {needle && matches.length === 0 && <span className="day-chip">No messages found</span>}
         {shownMsgs.length > 0 && <span className="day-chip">{starOnly ? 'Starred' : 'Today'}</span>}
-        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} onViewSnap={setViewing} />)}
+        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} onViewSnap={setViewing} selecting={selecting} selected={selIds.has(m.id)} onToggle={toggleSel} />)}
         {typing && <div className="mrow"><img className="mav" src={c?.avatar} alt="" /><div className="typing" aria-label="Typing" style={{ alignSelf: 'auto' }}><i /><i /><i /></div></div>}
       </div>
 
@@ -535,6 +601,26 @@ export function Chat() {
           }}><Star size={16} fill={isStar ? 'currentColor' : 'none'} style={{ marginRight: 8 }} />{isStar ? 'Unstar message' : 'Star message'}</Button>;
         })()}
         {react?.type === 'text' && <Button variant="outline" style={{ marginTop: 10 }} onClick={() => { navigator.clipboard?.writeText(react.text); setReact(null); notify('Copied'); }}>Copy text</Button>}
+        {react && <Button variant="outline" style={{ marginTop: 10 }} onClick={() => startSelect(react)}>Select messages</Button>}
+      </Modal>
+      <Modal open={fwd} onClose={() => setFwd(false)} title={`Forward ${selMsgs.length} ${selMsgs.length === 1 ? 'message' : 'messages'}`}>
+        <div role="group" aria-label="Choose chats">
+          {fwdChats.length === 0 && <p className="muted">No chats to forward to</p>}
+          {fwdChats.map((cv) => {
+            const on = fwdPick.includes(cv.id);
+            return (
+              <button key={cv.id} type="button" role="checkbox" aria-checked={on} className="yp-chk" onClick={() => setFwdPick((p) => (p.includes(cv.id) ? p.filter((x) => x !== cv.id) : [...p, cv.id]))}>
+                <span className={`box ${on ? 'on' : ''}`}>{on && <Check size={16} strokeWidth={3} />}</span>{cv.name}
+              </button>
+            );
+          })}
+        </div>
+        <Button style={{ marginTop: 12 }} disabled={!fwdPick.length || busySel} onClick={doForward}>{busySel ? 'Forwarding…' : 'Forward'}</Button>
+      </Modal>
+      <Modal open={delAsk} onClose={() => setDelAsk(false)} title={`Delete ${selMsgs.length} ${selMsgs.length === 1 ? 'message' : 'messages'}?`}>
+        <Button variant="outline" disabled={busySel} onClick={() => deleteSel('me')}>Delete for me</Button>
+        {allMine && <Button variant="outline" style={{ marginTop: 10, color: '#ff4d6d' }} disabled={busySel} onClick={() => deleteSel('everyone')}>Delete for everyone</Button>}
+        <p className="muted" style={{ marginTop: 10 }}>Delete for everyone works within 48 hours of sending. Other people keep their copies if you delete for me.</p>
       </Modal>
       <Modal open={sheet === 'contact'} onClose={() => setSheet(null)} title={pref.contact ? 'Edit contact' : 'Add to contacts'}>
         <TextField placeholder="Name" maxLength={40} value={cName} onChange={(e) => setCName(e.target.value)} />

@@ -78,8 +78,23 @@ function Item({ it, ctx, actions }) {
   const [open, setOpen] = useState(false);
   const [ask, setAsk] = useState(false);
   const nav = useNavigate();
+  const user = useAuth((s) => s.user);
+  const setUser = useAuth((s) => s.setUser);
+  const notifyUser = useUI((s) => s.notify);
   const txt = (v) => (typeof v === 'function' ? v(ctx) : v);
-  const cur = it.k ? (settings[it.k] ?? it.def) : undefined;
+  // account privacy lives on the account itself (User.isPrivate), so it is read from and saved to the account
+  const cur = it.account ? (user?.isPrivate ? 'friends' : 'everyone') : it.k ? (settings[it.k] ?? it.def) : undefined;
+  const pick = async (v) => {
+    if (!it.account) return setSetting(it.k, v);
+    setOpen(false);
+    const next = v === 'friends';
+    if (!!user?.isPrivate === next) return;
+    try {
+      const updated = await api.updateMe({ isPrivate: next });
+      setUser({ ...user, ...(updated || {}), isPrivate: next });
+      notifyUser(next ? 'Only friends can see your posts now' : 'Everyone can see your posts now');
+    } catch (e) { notifyUser(errMsg(e)); }
+  };
 
   if (it.t === 'note') return <p className="yp-note">{it.text}</p>;
   if (it.t === 'info') return <Row title={it.label} sub={txt(it.value)} />;
@@ -100,7 +115,7 @@ function Item({ it, ctx, actions }) {
         <Modal open={open} onClose={() => setOpen(false)} title={t(it.label)}>
           {it.desc && <p className="muted" style={{ margin: '-4px 0 12px' }}>{it.desc}</p>}
           <div role="radiogroup" aria-label={it.label}>
-            {it.options.map((x) => <Radio key={x.v} on={x.v === o.v} label={x.label} desc={x.desc} onClick={() => { setSetting(it.k, x.v); setOpen(false); }} />)}
+            {it.options.map((x) => <Radio key={x.v} on={x.v === o.v} label={x.label} desc={x.desc} onClick={() => (it.account ? pick(x.v) : (setSetting(it.k, x.v), setOpen(false)))} />)}
           </div>
           {it.note && <p className="muted" style={{ marginTop: 6 }}>{it.note}</p>}
         </Modal>

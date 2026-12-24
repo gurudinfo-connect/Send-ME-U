@@ -24,6 +24,9 @@ import ProfileHighlights from '../profile/ProfileHighlights';
 import { t } from '../i18n';
 import ImageCropper from '../media/ImageCropper';
 
+// Visually hidden but still clickable, so mobile browsers open the picker (display:none can be ignored)
+const HIDDEN_FILE = { position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', left: 0, top: 0 };
+
 export default function TimelineProfile() {
   const nav = useNavigate();
   const user = useAuth(s => s.user);
@@ -123,10 +126,11 @@ export default function TimelineProfile() {
       setQr(await QR.toDataURL(profileUrl, { width: 640, margin: 2, errorCorrectionLevel: 'M' }));
     } catch { notify('Could not create the QR code'); }
   };
-  const editAvatar = () => { setMenu(false); setTimeout(() => avatarInput.current?.click(), 0); };
+  // The picker must open inside the tap itself: mobile browsers (iOS Safari especially) block a file dialog opened from a timer.
+  const editAvatar = () => { avatarInput.current?.click(); setMenu(false); };
   const changePhoto = () => { setMenu(false); setPhotoSheet(true); };
-  const photoFromCamera = () => { setPhotoSheet(false); setTimeout(() => avatarCam.current?.click(), 0); };
-  const photoFromGallery = () => { setPhotoSheet(false); setTimeout(() => avatarInput.current?.click(), 0); };
+  const photoFromCamera = () => { avatarCam.current?.click(); setPhotoSheet(false); };
+  const photoFromGallery = () => { avatarInput.current?.click(); setPhotoSheet(false); };
   const removePhoto = async () => {
     setPhotoSheet(false);
     setAvatarBusy(true);
@@ -237,8 +241,8 @@ export default function TimelineProfile() {
               {avatarBusy && <span className="tm-busy">…</span>}
             </button>
             <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
-            <input ref={avatarInput} type="file" accept="image/*" hidden onChange={pickAvatar} />
-            <input ref={avatarCam} type="file" accept="image/*" capture="user" hidden onChange={pickAvatar} />
+            <input ref={avatarInput} type="file" accept="image/*" onChange={pickAvatar} style={HIDDEN_FILE} tabIndex={-1} aria-hidden="true" />
+            <input ref={avatarCam} type="file" accept="image/*" capture="user" onChange={pickAvatar} style={HIDDEN_FILE} tabIndex={-1} aria-hidden="true" />
             {avatarCrop && <ImageCropper file={avatarCrop} aspect={1} onCancel={() => setAvatarCrop(null)} onDone={uploadAvatarFile} />}
 
             <div className="tm-col">

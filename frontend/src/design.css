@@ -3064,3 +3064,17 @@ button.pp-stat:active { background: var(--line); }
 /* Gender / pronouns shown right after the display name on profiles */
 .name-pron { margin-left: 8px; font-size: .58em; font-weight: 600; line-height: 1; color: var(--muted, #7b8499); white-space: nowrap; align-self: center; }
 .timeline-me-screen .timeline-me-hero h1 .name-pron { vertical-align: middle; }
+
+/* ===== Message multi-select: toolbar, checkbox and selected rows ===== */
+.screen.chat-bg > .sel-head { display: flex; align-items: center; gap: 10px; padding: calc(10px + var(--safe-top)) 12px 8px; background: var(--card, #fff); border-bottom: 1px solid var(--line, #e8e4f7); color: var(--ink, #171b2b); position: relative; z-index: 30; }
+.sel-head .cv-circle { flex-shrink: 0; }
+.sel-head .sel-count { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; }
+.sel-head .sel-acts { display: flex; align-items: center; gap: 6px; }
+.sel-head .sel-acts button { width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: inherit; cursor: pointer; }
+.sel-head .sel-acts button:disabled { opacity: .4; cursor: default; }
+.msel { flex-shrink: 0; align-self: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #9aa3c0; background: #fff; color: #fff; display: inline-grid; place-items: center; }
+.msel.on { background: #2f6bff; border-color: #2f6bff; }
+.mrow.selecting { cursor: pointer; }
+.mrow.selecting .bubble { pointer-events: none; }
+.mrow.selected .bubble { box-shadow: 0 0 0 3px rgba(47, 107, 255, .45); }
+.mrow.selecting:not(.selected) .bubble { opacity: .85; }

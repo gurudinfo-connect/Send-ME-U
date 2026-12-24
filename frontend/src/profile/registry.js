@@ -72,6 +72,12 @@ export const PAGES = {
   privacy: {
     title: 'Privacy',
     sections: [
+      { h: 'Account', items: [
+        { t: 'choice', k: 'accountVisibility', account: true, label: 'Account privacy', desc: 'Choose who can see your posts, reels, stories and follower list.', def: 'everyone', options: [
+          { v: 'everyone', label: 'Everyone', desc: 'Anyone can see your profile, posts, reels and stories.' },
+          { v: 'friends', label: 'Only friends', desc: 'Only people you approve can see your posts, reels and stories. Others send a follow request. Going back to Everyone accepts pending requests.' },
+        ] },
+      ] },
       { h: 'Who can see my personal info', items: [
         { t: 'choice', k: 'lastSeenWho', label: 'Last seen and online', desc: 'Who can see when you were last online, or that you are online now. My followers = people who follow you; My contacts = people you chat with.', def: 'everyone', options: WHO_SEEN },
         { t: 'choice', k: 'photoWho', label: 'Profile photo', def: 'everyone', options: WHO },

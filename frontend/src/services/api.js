@@ -371,6 +371,8 @@ export const api = {
     return { ok: true };
   }),
   deleteMessage: (id, scope = 'me') => call(() => http.delete(`/messages/${id}`, { params: { scope } }), () => ({ ok: true, scope })),
+  // share a message to one or more chats (server copies the content and marks it as forwarded)
+  forwardMessage: (id, conversationIds) => call(() => http.post(`/messages/${id}/forward`, { conversationIds }), () => ({ ok: true, sent: conversationIds.map((cid) => ({ conversationId: cid })) })),
   // chat backup (the server keeps one backup per person; end-to-end backups are encrypted on the phone before upload)
   backupStatus: () => call(() => http.get('/backups'), () => mockBackup.status()),
   backupNow: (b) => call(() => http.post('/backups', b || {}), () => mockBackup.run()),
