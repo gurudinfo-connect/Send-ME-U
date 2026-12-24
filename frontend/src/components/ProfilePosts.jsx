@@ -410,17 +410,15 @@ export default function ProfilePosts({ onChanged }) {
         ))}
       </div>
 
-      <div className="my-posts-create">
-        <button
-          type="button"
-          className="my-posts-plus"
-          aria-label="Create a post or reel"
-          onClick={() => openCreator('post')}
-        >
-          <Plus size={32} strokeWidth={2.5} />
-        </button>
-        <span>Create Post or Reel</span>
-      </div>
+      <button
+        type="button"
+        className="my-posts-fab"
+        aria-label="Create a post or reel"
+        title="Create Post or Reel"
+        onClick={() => openCreator('post')}
+      >
+        <Plus size={30} strokeWidth={2.5} />
+      </button>
 
       <div className="my-posts-content">
         {loading ? (

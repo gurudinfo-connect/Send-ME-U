@@ -992,6 +992,31 @@ ul { list-style: none; }
   text-align: center;
 }
 
+/* FLOATING CREATE BUTTON (bottom right, above the bottom nav) */
+
+.timeline-me-screen .my-posts-fab {
+  position: absolute;
+  right: 20px;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #1646eb, #178df5);
+  box-shadow: 0 10px 24px rgba(25, 90, 239, 0.4);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+
+.timeline-me-screen .my-posts-fab:active {
+  transform: scale(0.92);
+}
+
 /* RESPONSIVE MOBILE */
 
 @media (max-width: 390px) {
