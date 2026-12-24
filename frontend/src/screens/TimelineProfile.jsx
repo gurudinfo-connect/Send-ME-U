@@ -127,10 +127,12 @@ export default function TimelineProfile() {
     } catch { notify('Could not create the QR code'); }
   };
   // The picker must open inside the tap itself: mobile browsers (iOS Safari especially) block a file dialog opened from a timer.
-  const editAvatar = () => { avatarInput.current?.click(); setMenu(false); };
+  // "Edit avatar" opens the avatar creator (build a 3D-style avatar, or use a photo from the gallery)
+  const editAvatar = () => { setMenu(false); nav('/profile/avatar'); };
   const changePhoto = () => { setMenu(false); setPhotoSheet(true); };
   const photoFromCamera = () => { avatarCam.current?.click(); setPhotoSheet(false); };
   const photoFromGallery = () => { avatarInput.current?.click(); setPhotoSheet(false); };
+  const createAvatar = () => { setPhotoSheet(false); nav('/profile/avatar'); };
   const removePhoto = async () => {
     setPhotoSheet(false);
     setAvatarBusy(true);
@@ -313,6 +315,7 @@ export default function TimelineProfile() {
       <Modal open={photoSheet} onClose={() => setPhotoSheet(false)} title="Change profile photo">
         <button type="button" className="menu-row" onClick={photoFromCamera}><span className="ic" style={{ background: '#e2ecff', color: '#2f6bff' }}><Camera size={20} /></span><span className="grow">Take photo</span></button>
         <button type="button" className="menu-row" onClick={photoFromGallery}><span className="ic" style={{ background: '#e9e2ff', color: '#1236c9' }}><Images size={20} /></span><span className="grow">Choose from gallery</span></button>
+        <button type="button" className="menu-row" onClick={createAvatar}><span className="ic" style={{ background: '#e2f7ec', color: '#0f8a55' }}><UserCircle2 size={20} /></span><span className="grow">Create avatar</span></button>
         {avatar && <button type="button" className="menu-row" onClick={removePhoto}><span className="ic" style={{ background: '#ffe1ec', color: '#ff4d6d' }}><Trash2 size={20} /></span><span className="grow" style={{ color: '#ff4d6d' }}>Remove current photo</span></button>}
       </Modal>
 
