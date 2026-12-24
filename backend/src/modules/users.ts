@@ -322,7 +322,9 @@ usersRouter.get('/:id/posts', validate({ params: idParam, query: z.object({ tab:
   const where: Prisma.PostWhereInput = tab === 'tagged'
     ? { tags: { some: { userId: id } }, userId: { notIn: [...hidden] }, user: { OR: [{ isPrivate: false }, { followers: { some: { followerId: me } } }, { id: me }] } }
     : tab === 'archived' ? { userId: me, archivedAt: { not: null } }
-    : { userId: id, mediaType: tab === 'reels' ? 'video' : 'image' };
+    : tab === 'reels'
+      ? { userId: id, mediaType: 'video', isReel: true }
+      : { userId: id, NOT: { mediaType: 'video', isReel: true } }; // posts: photos + videos posted as a normal post
   res.json({ locked: false, items: await postsFor(me, where) });
 }));
 
@@ -494,7 +496,9 @@ async function makePost(userId: string, f: { buffer: Buffer; originalname: strin
   if (saved.kind === 'video' && posterFile) poster = (await saveUpload(posterFile, { folder: 'posts', accept: ['image'], maxDim: 1080 })).key;
   const caption = String(body.caption || '').slice(0, 2200);
   const tagIds: string[] = [].concat(body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== userId).slice(0, 10);
-  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, tags: { create: tagIds.map((id) => ({ userId: id })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
+  // videos are Reels unless the app says they were posted as a normal post (older apps send no kind, so they stay Reels)
+  const isReel = saved.kind === 'video' ? String(body.kind || 'reel') !== 'post' : false;
+  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', isReel, mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, tags: { create: tagIds.map((id) => ({ userId: id })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
   return postDto(post, userId, {});
 }
 socialRouter.post('/posts', uploadLimiter, uploadVideo.fields([{ name: 'media', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {

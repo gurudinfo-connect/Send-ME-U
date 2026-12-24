@@ -480,6 +480,7 @@ model Post {
   id         String    @id @default(uuid()) @db.Uuid
   userId     String    @db.Uuid
   mediaType  String    // image | video
+  isReel     Boolean   @default(true) // a video posted as a Reel (true) or as a normal post (false); images ignore it
   mediaUrl   String
   posterUrl  String?
   durationS  Int?

@@ -468,7 +468,7 @@ export const api = {
   // follow requests I have received (server only: the demo has no incoming requests)
   followRequests: () => call(() => http.get('/follow-requests'), () => []),
   respondFollowRequest: (id, accept) => call(() => (accept ? http.post(`/follow-requests/${id}/accept`) : http.delete(`/follow-requests/${id}`)), () => ({ ok: true })),
-  createPost: async ({ file, poster = null, caption = '', tags = [], onProgress, onStatus }) => {
+  createPost: async ({ file, poster = null, kind = 'post', caption = '', tags = [], onProgress, onStatus }) => {
   if (!file) throw new Error('Choose an image or video');
   // 1) shrink big phone videos on the device first (30-80 MB -> a few MB): this is what stops "connection dropped"
   let durationS = null;
@@ -486,6 +486,7 @@ export const api = {
     const data = new FormData();
     data.append('media', file);
     if (poster) data.append('poster', poster);
+    data.append('kind', kind); // 'reel' or 'post': decides which tab a video lands in
     data.append('caption', caption);
     if (durationS) data.append('durationS', String(durationS));
     tags.slice(0, 10).forEach((id) => data.append('tags', id));

@@ -115,18 +115,17 @@ export default function ProfilePosts({ onChanged }) {
 
   const selectFile = selected => {
     if (!selected) return;
-    const wantsVideo = createType === 'reel';
-
-    if (wantsVideo && !isVideoFile(selected)) {
+    const isVid = isVideoFile(selected);
+    if (createType === 'reel' && !isVid) {
       notify('Please choose a video for your reel');
       return;
     }
-    if (!wantsVideo && !isImageFile(selected)) {
-      notify('Please choose a photo for your post');
+    if (!isVid && !isImageFile(selected)) {
+      notify('Please choose a photo or video');
       return;
     }
 
-    const entry = { id: 'c' + Date.now().toString(36), file: selected, url: URL.createObjectURL(selected), video: wantsVideo, owned: true };
+    const entry = { id: 'c' + Date.now().toString(36), file: selected, url: URL.createObjectURL(selected), video: isVid, owned: true };
     setPicks(old => [entry, ...old]);
     setFile(selected);
     setSelId(entry.id);
@@ -139,7 +138,7 @@ export default function ProfilePosts({ onChanged }) {
     fileInput.current.value = '';
     fileInput.current.removeAttribute('capture');
     fileInput.current.accept =
-      createType === 'reel' ? 'video/*' : 'image/*';
+      createType === 'reel' ? 'video/*' : 'image/*,video/*';
     fileInput.current.multiple = true;
     fileInput.current.click();
   };
@@ -301,14 +300,14 @@ export default function ProfilePosts({ onChanged }) {
   const switchMode = type => {
     if (type === createType) return;
     setCreateType(type);
-    if (file && isVideoFile(file) !== (type === 'reel')) { setFile(null); setSelId(null); }
+    if (type === 'reel' && file && !isVideoFile(file)) { setFile(null); setSelId(null); }
   };
 
   // add files from the device picker (several at once) and select the first one
   const addFiles = list => {
-    const wantsVideo = createType === 'reel';
-    const ok = Array.from(list || []).filter(f => wantsVideo ? isVideoFile(f) : isImageFile(f));
-    if (!ok.length) { notify(wantsVideo ? 'Please choose a video for your reel' : 'Please choose a photo for your post'); return; }
+    const reel = createType === 'reel';
+    const ok = Array.from(list || []).filter(f => reel ? isVideoFile(f) : (isImageFile(f) || isVideoFile(f)));
+    if (!ok.length) { notify(reel ? 'Please choose a video for your reel' : 'Please choose a photo or video'); return; }
     const added = ok.map(f => ({ id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), file: f, url: URL.createObjectURL(f), video: isVideoFile(f), owned: true }));
     setPicks(old => [...added, ...old]);
     setFile(added[0].file);
@@ -357,8 +356,8 @@ export default function ProfilePosts({ onChanged }) {
     setPosting(true);
     setProgress(0);
     try {
-      const poster = createType === 'reel' ? await makeReelPoster(file) : null;
-      await api.createPost({ file, poster, caption, tags, onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
+      const poster = isVideoFile(file) ? await makeReelPoster(file) : null;
+      await api.createPost({ file, poster, kind: createType === 'reel' ? 'reel' : 'post', caption, tags, onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
       const targetTab = createType === 'reel' ? 'reels' : 'posts';
 
       closeCreator();
@@ -398,18 +397,20 @@ export default function ProfilePosts({ onChanged }) {
           <button
             type="button"
             role="tab"
+            aria-label={t(label)}
+            title={t(label)}
             aria-selected={tab === key}
             className={tab === key ? 'active' : ''}
             key={key}
             onClick={() => setTab(key)}
           >
-            <Icon size={19} />
-            {t(label)}
-            {counts[key] != null && <b className="mp-count">{counts[key]}</b>}
+            <Icon size={22} strokeWidth={1.9} />
+            {(key === 'posts' || key === 'reels') && counts[key] != null && <b className="mp-count">{counts[key]}</b>}
           </button>
         ))}
       </div>
 
+      {(tab === 'posts' || tab === 'reels') && (
       <button
         type="button"
         className="my-posts-fab"
@@ -419,6 +420,7 @@ export default function ProfilePosts({ onChanged }) {
       >
         <Plus size={30} strokeWidth={2.5} />
       </button>
+      )}
 
       <div className="my-posts-content">
         {loading ? (
@@ -457,7 +459,7 @@ export default function ProfilePosts({ onChanged }) {
             type="file"
             hidden
             multiple
-            accept={createType === 'reel' ? 'video/*' : 'image/*'}
+            accept={createType === 'reel' ? 'video/*' : 'image/*,video/*'}
             onChange={e => {
               addFiles(e.target.files);
               e.target.value = '';
@@ -487,7 +489,7 @@ export default function ProfilePosts({ onChanged }) {
                     ? <video key={selId} src={previewUrl} autoPlay muted loop playsInline />
                     : <img src={previewUrl} alt="Selected" />
                 ) : (
-                  <p>{createType === 'reel' ? 'Choose a video for your reel' : 'Choose a photo for your post'}</p>
+                  <p>{createType === 'reel' ? 'Choose a video for your reel' : 'Choose a photo or video for your post'}</p>
                 )}
               </div>
 
@@ -502,7 +504,7 @@ export default function ProfilePosts({ onChanged }) {
                 <button type="button" className="cx-tile cx-cam" onClick={openCamera} aria-label={createType === 'reel' ? 'Record video' : 'Take photo'}>
                   {createType === 'reel' ? <Video size={30} /> : <Camera size={30} />}
                 </button>
-                {picks.filter(x => x.video === (createType === 'reel')).map(x => (
+                {picks.filter(x => (createType === 'reel' ? x.video : true)).map(x => (
                   <button type="button" key={x.id} className={'cx-tile' + (selId === x.id ? ' sel' : '')} onClick={() => choosePick(x)} aria-label="Select media">
                     {x.video
                       ? <video src={x.url + '#t=0.1'} preload="metadata" muted playsInline />
@@ -512,7 +514,7 @@ export default function ProfilePosts({ onChanged }) {
                 ))}
                 <button type="button" className="cx-tile cx-add" onClick={chooseGallery}>
                   <Images size={26} />
-                  <span>{createType === 'reel' ? 'Pick videos' : 'Pick photos'}</span>
+                  <span>{createType === 'reel' ? 'Pick videos' : 'Pick media'}</span>
                 </button>
               </div>
             </>
