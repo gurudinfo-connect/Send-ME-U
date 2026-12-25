@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, EyeOff, X, Camera, Pencil, ArrowRight, Image as Img, Link2, CircleHelp, Search } from 'lucide-react';
 import { BrandBar, DropMenu, PageTitle, ListSkeleton, ErrorState, useAsync } from '../components/ui';
 import { api } from '../services/api';
-import { useUI } from '../store';
+import { useAuth, useUI } from '../store';
 import { getHidden, setHidden, ownerOf } from '../stories/hidden';
 import Channel3DIcon from '../components/Channel3DIcons';
 import { timeAgo } from '../profile/relations';
@@ -22,6 +22,7 @@ const channelTime = (t) => (t && /^\d{4}-\d{2}-\d{2}T/.test(String(t)) && !Numbe
 export default function Daily() {
   const nav = useNavigate();
   const notify = useUI((s) => s.notify);
+  const myPhoto = useAuth((s) => s.user?.avatar); // the same photo as the You tab, always current
   const stories = useAsync(() => api.stories(), []);
   const channels = useAsync(() => api.channels(), []);
   const [menu, setMenu] = useState(false);
@@ -70,7 +71,7 @@ export default function Daily() {
                 : <video className="bg" src={`${latest.src}#t=0.1`} preload="metadata" muted playsInline />)}
             {latest && <span className="shade" />}
             <span className="me">
-              <span className={latest ? 'av ring' : 'av'}>{mine?.avatar && <img src={mine.avatar} alt="" />}</span>
+              <span className={latest ? 'av ring' : 'av'}>{(myPhoto || mine?.avatar) && <img src={myPhoto || mine.avatar} alt="" />}</span>
               <button className="add" aria-label="Add to my story" onClick={(e) => { e.stopPropagation(); nav('/stories/new'); }}><Plus size={17} strokeWidth={3} /></button>
             </span>
             <span className="lb">My Story</span>

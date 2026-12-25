@@ -1,3 +1,4 @@
+import { useAuth } from '../store';
 import { useEffect, useRef, useState } from 'react';
 import { TaggedButton } from '../components/Tagged';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -77,6 +78,7 @@ export function Stories() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const notify = useUI((s) => s.notify);
+  const myPhoto = useAuth((s) => s.user?.avatar);
   const stories = useAsync(() => api.stories(), []);
   const [si, setSi] = useState(0);
   const [ii, setIi] = useState(0);
@@ -292,7 +294,7 @@ export function Stories() {
 
         <div className="story-foot" onPointerDown={(e) => e.stopPropagation()}>
           <div className="story-who">
-            <Avatar src={story.avatar} size={40} ring />
+            <Avatar src={(story.mine && myPhoto) || story.avatar} size={40} ring />
             <div><b style={{ fontSize: 15 }}>{story.name}{story.heart && <span style={{ color: '#ff8a00' }}> ❤</span>}</b><small>{item.ago}</small></div>
           </div>
           {story.mine ? (
