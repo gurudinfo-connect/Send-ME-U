@@ -24,12 +24,37 @@ export function verifyPrivateToken(t: unknown, userId: string, sessionId: string
 export function hasPrivateAccess(req: Request): boolean {
   return verifyPrivateToken(req.headers['x-private-token'], req.user.id, req.user.sessionId);
 }
+const ONE_TO_ONE = ['DIRECT', 'COUPLE'] as const;
+
+/** Every one-to-one thread the user has with the other person(s) of the given one-to-one chats. */
+async function threadsWithSamePeople(userId: string, conversationIds: string[]): Promise<string[]> {
+  const peers = await prisma.conversationMember.findMany({
+    where: { conversationId: { in: conversationIds }, userId: { not: userId }, conversation: { type: { in: [...ONE_TO_ONE] }, members: { some: { userId, leftAt: null } } } },
+    select: { userId: true },
+  });
+  if (!peers.length) return [];
+  const rows = await prisma.conversationMember.findMany({
+    where: { userId: { in: peers.map((p) => p.userId) }, conversation: { type: { in: [...ONE_TO_ONE] }, members: { some: { userId } } } },
+    select: { conversationId: true },
+  });
+  return rows.map((r) => r.conversationId);
+}
+
+/**
+ * A lock covers the person, not only one thread: if a one-to-one chat with someone is in Private Space, any other
+ * one-to-one chat with them is hidden there too, so their messages never show on the Chats page.
+ */
 export async function lockedConversationIds(userId: string): Promise<string[]> {
-  return (await prisma.privateChat.findMany({ where: { userId }, select: { conversationId: true } })).map((r) => r.conversationId);
+  const ids = (await prisma.privateChat.findMany({ where: { userId }, select: { conversationId: true } })).map((r) => r.conversationId);
+  if (!ids.length) return ids;
+  return [...new Set([...ids, ...(await threadsWithSamePeople(userId, ids))])];
+}
+export async function isConversationLocked(userId: string, conversationId: string): Promise<boolean> {
+  return (await lockedConversationIds(userId)).includes(conversationId);
 }
 /** Throws 423 when the conversation is in the caller's Private Space and no valid unlock token was sent. */
 export async function assertConversationAccessible(req: Request, conversationId: string) {
-  const locked = await prisma.privateChat.findUnique({ where: { userId_conversationId: { userId: req.user.id, conversationId } } });
+  const locked = await isConversationLocked(req.user.id, conversationId);
   if (locked && !hasPrivateAccess(req)) throw new HttpError(423, 'This chat is in your Private Space. Unlock it first.', 'locked');
 }
 
@@ -59,7 +84,9 @@ export async function setLocked(req: Request, conversationId: string, locked: bo
     await prisma.privateChat.upsert({ where: { userId_conversationId: { userId: req.user.id, conversationId } }, create: { userId: req.user.id, conversationId }, update: {} });
   } else {
     if (!hasPrivateAccess(req)) throw new HttpError(423, 'Unlock Private Space to remove a chat from it', 'locked');
-    await prisma.privateChat.deleteMany({ where: { userId: req.user.id, conversationId } });
+    // unlock every thread with this person, otherwise the remaining one would keep this one hidden
+    const ids = [conversationId, ...(await threadsWithSamePeople(req.user.id, [conversationId]))];
+    await prisma.privateChat.deleteMany({ where: { userId: req.user.id, conversationId: { in: ids } } });
   }
 }
 

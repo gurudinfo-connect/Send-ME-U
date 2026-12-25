@@ -9,6 +9,7 @@ import { TRACKS, renderTrack, startRecording } from './audio';
 import { Capacitor } from '@capacitor/core';
 import ImageCropper from '../media/ImageCropper';
 import VideoTrimmer from '../media/VideoTrimmer';
+import { drawTall } from '../media/camera';
 
 const COLORS = ['#ffffff', '#000000', '#ff3b5c', '#ff8a00', '#ffd166', '#2ecc71', '#19a8ff', '#7a5af0', '#ff86b8'];
 const EMOJI = {
@@ -67,7 +68,7 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
         }
 
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: mode === 'video'
         });
 
@@ -103,10 +104,7 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
     const video = previewRef.current;
     if (!video?.videoWidth) return;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0);
+    const canvas = drawTall(video);
 
     canvas.toBlob(blob => {
       if (!blob) return;
@@ -173,7 +171,7 @@ function WebStoryCamera({ mode, onCaptured, onClose }) {
       {error ? (
         <p role="alert">{error}</p>
       ) : (
-        <video ref={previewRef} autoPlay playsInline muted style={{ width: '100%', flex: 1, minHeight: 0, objectFit: 'contain', background: '#000', borderRadius: 16 }} />
+        <div className="cam-916-box"><video ref={previewRef} autoPlay playsInline muted className="cam-916" /></div>
       )}
 
       {!error && (

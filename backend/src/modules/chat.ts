@@ -12,7 +12,7 @@ import { requireAuth } from '../middleware/auth';
 import { sendLimiter, uploadLimiter } from '../middleware/rateLimit';
 import { upload, uploadVideo } from '../middleware/upload';
 import { blockedIds, card, directKey, isBlockedBetween } from './common';
-import { assertConversationAccessible, hasPrivateAccess, lockedConversationIds, setLocked } from './private';
+import { assertConversationAccessible, hasPrivateAccess, isConversationLocked, lockedConversationIds, setLocked } from './private';
 import { broadcastStreak, recordActivity } from './streaks';
 
 export const chatRouter = Router();
@@ -183,6 +183,9 @@ async function findOrCreateDirect(me: string, other: string) {
   const u = await prisma.user.findFirst({ where: { id: other, status: 'ACTIVE' }, select: { id: true } });
   if (!u) throw notFound('User not found');
   if (await isBlockedBetween(me, other)) throw new HttpError(403, 'You can’t message this person');
+  // Partners already have a thread (their old direct chat was upgraded into the couple chat). Never open a second one.
+  const couple = await prisma.coupleConnection.findFirst({ where: { status: 'ACTIVE', conversationId: { not: null }, OR: [{ inviterId: me, inviteeId: other }, { inviterId: other, inviteeId: me }] }, select: { conversationId: true } });
+  if (couple?.conversationId) return couple.conversationId;
   const key = directKey(me, other);
   const existing = await prisma.conversation.findUnique({ where: { directKey: key } });
   if (existing) {
@@ -422,7 +425,9 @@ export async function sendMessage(input: SendInput) {
 async function afterSend(r: Awaited<ReturnType<typeof sendMessage>>, senderId: string) {
   if (r.duplicate) return;
   const { message, memberIds } = r;
-  for (const uid of memberIds) emitToUser(uid, 'message:new', messageDto(message, uid, memberIds));
+  // `locked` tells the app not to show a banner for a chat this person keeps in Private Space
+  const lockedFor = new Set((await Promise.all(memberIds.map(async (u) => ((await isConversationLocked(u, message.conversationId)) ? u : null)))).filter(Boolean) as string[]);
+  for (const uid of memberIds) emitToUser(uid, 'message:new', { ...messageDto(message, uid, memberIds), locked: lockedFor.has(uid) });
   const sender = await prisma.user.findUnique({ where: { id: senderId }, select: { fullName: true } });
   const conv = await prisma.conversation.findUnique({ where: { id: message.conversationId }, include: { group: true } });
   const title = conv?.type === 'GROUP' ? `${sender?.fullName} @ ${conv.group?.name}` : sender?.fullName || 'New message';
@@ -436,7 +441,8 @@ async function afterSend(r: Awaited<ReturnType<typeof sendMessage>>, senderId: s
     const s = m.user.settings;
     if ((m.mutedUntil && m.mutedUntil > new Date()) || (s && (!s.pushEnabled || !s.notifyMessages || inQuietHours(s)))) continue;
     if (await isBlockedBetween(m.userId, senderId)) continue;
-    void sendPush(m.userId, title, s?.hideNotificationPreviews ? 'New message' : previewText(message as any), { type: 'MESSAGE', conversationId: message.conversationId, messageId: message.id });
+    const hide = lockedFor.has(m.userId); // no name or text on the lock screen for locked chats
+    void sendPush(m.userId, hide ? 'Send ME/U' : title, hide || s?.hideNotificationPreviews ? 'New message' : previewText(message as any), { type: 'MESSAGE', conversationId: message.conversationId, messageId: message.id });
   }
   if (r.streak) await broadcastStreak(message.conversationId, r.streak);
   // tell the sender which messages are already delivered

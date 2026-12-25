@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, MoreVertical, ArrowRight, Lock, Plus, Trash2, MapPin, LocateFixed, ImagePlus, X, MessagesSquare, CalendarDays, Heart } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BrandLogo, AppHeader, useGoBack, Button, TextField, Modal, Empty, ListSkeleton, ErrorState, useAsync } from '../components/ui';
@@ -73,6 +73,12 @@ export function LockedChats() {
   const [busy, setBusy] = useState(false);
   const convos = useAsync(() => api.conversations({ locked: 'true', archived: archived ? 'true' : 'false' }), [archived]);
   const list = convos.data || [];
+  const openId = useLocation().state?.open; // the chat the person was trying to open before the PIN was asked
+  useEffect(() => {
+    if (!openId || !list.some((c) => c.id === openId)) return;
+    nav('/private/locked', { replace: true, state: null }); // so Back returns to this list instead of reopening it
+    nav(`/chats/${openId}`);
+  }, [openId, list, nav]);
   const toggleSelected = (chat) => setSelectedIds(ids => ids.includes(chat.id) ? ids.filter(id => id !== chat.id) : [...ids, chat.id]);
   const selectedChats = list.filter(c => selectedIds.includes(c.id));
   const act = async (type, chats) => {

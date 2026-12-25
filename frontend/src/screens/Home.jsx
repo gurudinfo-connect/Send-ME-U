@@ -3,7 +3,7 @@ import { useNavigate, useNavigationType } from 'react-router-dom';
 
 let homeScroll = 0; // remembered so Back from Private Space etc. returns to the same spot in the chat list
 import { Search, X, Plus, ChevronRight, MessageSquareLock, BellOff, Camera, Users } from 'lucide-react';
-import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, BrandLogo, ProfilePreview, Button } from '../components/ui';
+import { BrandBar, DropMenu, GlassTabs, ListSkeleton, Empty, ErrorState, useAsync, clearAsyncCache, BrandLogo, ProfilePreview, Button } from '../components/ui';
 import { api, USE_MOCK } from '../services/api';
 import { useUI, usePrivate, useChatPrefs, isMuted } from '../store';
 import { ChatSelectionToolbar, useChatLongPress } from '../chat/ChatActions';
@@ -108,7 +108,7 @@ export default function Home() {
         if (action === 'pin' || action === 'unpin') await api.updateChat(chat.id, { pinned: action === 'pin' });
         if (action === 'mute' || action === 'unmute') await api.updateChat(chat.id, { muted: action === 'mute' });
         if (action === 'delete') await api.deleteChat(chat.id);
-        if (action === 'lock' || action === 'unlock') await api.lockChat(chat.id, action === 'lock');
+        if (action === 'lock' || action === 'unlock') { await api.lockChat(chat.id, action === 'lock'); clearAsyncCache(); }
       }
       setSelectedIds([]);
       await convos.reload();

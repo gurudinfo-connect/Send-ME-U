@@ -11,7 +11,7 @@ import { redis } from '../lib/redis';
 import { authenticate, AuthUser } from '../middleware/auth';
 import { answerCall, closeCall, pendingIncoming, signalPeers } from '../modules/calls';
 import { markDeliveredFor, markRead } from '../modules/chat';
-import { verifyPrivateToken } from '../modules/private';
+import { isConversationLocked, verifyPrivateToken } from '../modules/private';
 
 interface Ctx { user: AuthUser; token: string; buckets: Map<string, { n: number; t: number }> }
 const ctxOf = (s: Socket) => s.data.ctx as Ctx;
@@ -70,7 +70,7 @@ export function initSockets(http: HttpServer) {
         if (!allow(socket, 'join', 60, 60_000)) return fail(a, 'Slow down');
         const m = await prisma.conversationMember.findFirst({ where: { conversationId: p.data.conversationId, userId: user.id, leftAt: null }, select: { userId: true } });
         if (!m) return fail(a, 'Conversation not found');
-        const locked = await prisma.privateChat.findUnique({ where: { userId_conversationId: { userId: user.id, conversationId: p.data.conversationId } } });
+        const locked = await isConversationLocked(user.id, p.data.conversationId);
         if (locked && !verifyPrivateToken(p.data.privateToken, user.id, user.sessionId)) return fail(a, 'locked');
         await socket.join(convRoom(p.data.conversationId));
         a({ ok: true });

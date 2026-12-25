@@ -7,7 +7,7 @@ import { api, errMsg } from '../services/api';
 import { accuratePosition, LOCATION_HELP } from '../services/position';
 import { usable } from '../couple/fix';
 import { getSocket, connectSocket, emitTyping, joinRoom, leaveRoom, subscribeCouple } from '../services/socket';
-import { useUI, useAuth, useMenu, useChatPrefs, isMuted } from '../store';
+import { useUI, useAuth, useMenu, useChatPrefs, usePrivate, isMuted } from '../store';
 import { Capacitor } from '@capacitor/core';
 import { contactsSupported, contactsWereSynced, markContactsSynced, readPhoneContacts } from '../services/contacts';
 import { useStreak, useStreakEvents } from '../streaks/hooks';
@@ -252,8 +252,12 @@ export function Chat() {
       setMsgs((cur) => (p === 1 ? [...items] : [...items, ...cur.filter((x) => !items.some((i) => i.id === x.id))]));
       setHasMore(!!r.hasMore); setPage(p); setError('');
       if (p === 1) markSeen();
-    } catch (e) { if (!msgCache.has(id)) setError(errMsg(e)); } finally { setLoading(false); }
-  }, [id, markSeen]);
+    } catch (e) {
+      // a locked chat opened from a profile or notification: ask for the PIN, then open it from Locked Chats
+      if (e?.response?.status === 423) { msgCache.delete(id); usePrivate.getState().lock(); nav('/private/locked', { replace: true, state: { open: id } }); return; }
+      if (!msgCache.has(id)) setError(errMsg(e));
+    } finally { setLoading(false); }
+  }, [id, markSeen, nav]);
   // Open the chat: show what we remember at once (if anything), then fetch the real latest messages
   useEffect(() => { const c = msgCache.get(id); setMsgs(c || []); setLoading(!c); load(1); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (msgs.length) msgCache.set(id, msgs.slice(-60)); }, [id, msgs]);
@@ -451,8 +455,8 @@ export function Chat() {
     { key: 'mute', label: muted ? 'Unmute notifications' : 'Mute notifications', onSelect: () => (muted ? (setPref(id, { mutedUntil: null }), notify('Notifications on')) : setSheet('mute')) },
     { key: 'theme', label: 'Chat theme', onSelect: () => setSheet('theme') },
     c?.locked
-      ? { key: 'lock', label: 'Unlock chat', onSelect: async () => { try { await api.lockChat(id, false); notify('Chat moved back to Chats'); nav('/private/locked', { replace: true }); } catch (e) { notify(errMsg(e)); } } }
-      : { key: 'lock', label: 'Lock chat', onSelect: async () => { try { await api.lockChat(id, true); notify('Chat moved to Private Space'); nav('/home', { replace: true }); } catch (e) { notify(errMsg(e)); } } },
+      ? { key: 'lock', label: 'Unlock chat', onSelect: async () => { try { await api.lockChat(id, false); clearAsyncCache(); notify('Chat moved back to Chats'); nav('/private/locked', { replace: true }); } catch (e) { notify(errMsg(e)); } } }
+      : { key: 'lock', label: 'Lock chat', onSelect: async () => { try { await api.lockChat(id, true); msgCache.delete(id); clearAsyncCache(); notify('Chat moved to Private Space'); nav('/home', { replace: true }); } catch (e) { notify(errMsg(e)); } } },
     { key: 'more', label: 'More', keepOpen: true, arrow: true, onSelect: () => setSub('more') },
   ];
   const moreItems = [

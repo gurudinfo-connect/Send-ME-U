@@ -43,9 +43,9 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
     stopStream();
     if (!navigator.mediaDevices?.getUserMedia) return native.current?.click(); // no live camera: use the phone's camera app
     let st = null;
-    try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode }, audio: true }); }
+    try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: true }); }
     catch {
-      try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode }, audio: false }); notify('Microphone is off, so videos will have no sound'); }
+      try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); notify('Microphone is off, so videos will have no sound'); }
       catch { notify('Camera not available. Pick a photo instead'); native.current?.click(); return; }
     }
     stream.current = st; setLive(true);

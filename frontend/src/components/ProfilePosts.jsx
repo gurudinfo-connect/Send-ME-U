@@ -6,6 +6,7 @@ import { useAuth, useUI } from '../store';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { PostGrid, PostViewer } from '../profile/ProfileParts';
 import { clearAsyncCache } from './ui';
+import { drawTall } from '../media/camera';
 import { t } from '../i18n';
 import { gallery as snapGallery, asFile } from '../streaks/gallery';
 
@@ -180,7 +181,7 @@ export default function ProfilePosts({ onChanged }) {
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: createType === 'reel'
       });
       streamRef.current = stream;
@@ -198,10 +199,7 @@ export default function ProfilePosts({ onChanged }) {
     const video = videoRef.current;
     if (!video?.videoWidth) return;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0);
+    const canvas = drawTall(video);
 
     canvas.toBlob(blob => {
       if (blob) {
@@ -569,7 +567,7 @@ export default function ProfilePosts({ onChanged }) {
 
           {cameraOpen && (
             <div className="cx-camera">
-              {cameraError ? <p role="alert">{cameraError}</p> : <video ref={videoRef} autoPlay muted playsInline />}
+              {cameraError ? <p role="alert">{cameraError}</p> : <div className="cam-916-box"><video ref={videoRef} autoPlay muted playsInline className="cam-916" /></div>}
               <div className="cx-cam-actions">
                 <button type="button" className="cx-cancel" onClick={() => { stopCamera(); setCameraOpen(false); }}>Cancel</button>
                 {!cameraError && (

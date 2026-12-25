@@ -37,7 +37,7 @@ export default function NotificationHub() {
     const onMsg = (m) => {
       if (m.from !== 'them') return;
       clearAsyncCache();
-      if (!viewing(m.conversationId)) {
+      if (!viewing(m.conversationId) && !m.locked) {
         const who = names.current.get(m.conversationId);
         notify(who ? `${who}: ${preview(m)}` : `New message: ${preview(m)}`);
       }

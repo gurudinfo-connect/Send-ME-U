@@ -3094,8 +3094,15 @@ button.pp-stat:active { background: var(--line); }
 .reply-bar .rb-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
 .reply-bar button { flex: none; width: 30px; height: 30px; border: 0; background: none; color: inherit; display: grid; place-items: center; }
 
-/* ===== Streak snap camera: 16:9 viewfinder and preview ===== */
-.snap-cam .snap-view { flex: none; width: calc(100% - 20px); height: auto; aspect-ratio: 16 / 9; }
+/* ===== Cameras: 16:9 like the phone's camera app (tall when the phone is upright), controls over the picture ===== */
+.snap-cam { position: relative; justify-content: flex-end; container-type: size; }
+.snap-cam .snap-view { position: absolute; top: 0; left: 50%; transform: translateX(-50%); margin: 0; border-radius: 0; flex: none; width: min(100cqw, 56.25cqh); height: auto; aspect-ratio: 9 / 16; }
+.snap-cam > :not(.snap-view) { position: relative; z-index: 1; }
+.snap-cam .snap-filters, .snap-cam .cs-hint { text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+.snap-cam .cs-hint { color: #fff; }
+.cam-916-box { flex: 1; min-height: 0; width: 100%; container-type: size; display: grid; place-items: center; }
+.cam-916-box video.cam-916 { flex: none; width: min(100cqw, 56.25cqh); height: auto; aspect-ratio: 9 / 16; object-fit: cover; background: #000; }
+/* ===== Streak snap preview ===== */
 .snap-pick .snap-prev { height: auto; min-height: 0; aspect-ratio: 16 / 9; }
 
 /* ===== Story text editor: the typing box must take touch and typing (it reuses the sticker class) ===== */
