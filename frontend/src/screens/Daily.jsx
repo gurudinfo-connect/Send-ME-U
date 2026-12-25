@@ -60,8 +60,15 @@ export default function Daily() {
         <PageTitle title="Daily" sub="Stories & Updates from your connections" />
 
         <div className="srow" aria-label="Stories">
-          <div className="scard mine" role="button" tabIndex={0} onClick={openMine} aria-label={latest ? 'View my story' : 'Add to my story'}
+          <div className={latest ? 'scard mine filled' : 'scard mine'} role="button" tabIndex={0} onClick={openMine} aria-label={latest ? 'View my story' : 'Add to my story'}
             onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMine())}>
+            {/* once something is posted, the latest Vision / Clip fills the whole card */}
+            {latest && (latest.type === 'text'
+              ? <span className="bg fill-text" style={{ background: latest.bg || '#1236c9' }}>{latest.text}</span>
+              : latest.thumb || latest.type !== 'video'
+                ? <img className="bg" src={latest.thumb || latest.src} alt="" />
+                : <video className="bg" src={`${latest.src}#t=0.1`} preload="metadata" muted playsInline />)}
+            {latest && <span className="shade" />}
             <span className="me">
               <span className={latest ? 'av ring' : 'av'}>{mine?.avatar && <img src={mine.avatar} alt="" />}</span>
               <button className="add" aria-label="Add to my story" onClick={(e) => { e.stopPropagation(); nav('/stories/new'); }}><Plus size={17} strokeWidth={3} /></button>

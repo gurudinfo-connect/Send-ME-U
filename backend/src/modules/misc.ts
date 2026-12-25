@@ -71,7 +71,7 @@ const memDto = (m: any, me: string) => ({
   id: m.id, type: m.type, album: m.album, caption: m.caption, src: toUrl(m.mediaUrl), poster: toUrl(m.thumbUrl), thumb: toUrl(m.thumbUrl || m.mediaUrl),
   duration: m.durationS != null ? `${Math.floor(m.durationS / 60)}:${String(m.durationS % 60).padStart(2, '0')}` : undefined, date: fmtDate(m.takenAt), takenAt: m.takenAt, shared: !!m.coupleId, mine: m.ownerId === me, ownerId: m.ownerId,
 });
-miscRouter.get('/memories', validate({ query: z.object({ type: z.enum(['photo', 'video']).optional(), album: z.string().max(60).optional(), q: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(200).default(100), before: z.string().datetime().optional() }) }), wrap(async (req, res) => {
+miscRouter.get('/memories', validate({ query: z.object({ type: z.enum(['photo', 'video']).optional(), album: z.string().max(60).optional(), q: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(200).default(100), before: z.string().datetime().optional(), mine: z.enum(['1']).optional() }) }), wrap(async (req, res) => {
   const { type, album, q: term, limit, before } = (req as any).validQuery;
   const c = await myCouple(req.user.id);
   const rows = await prisma.coupleMemory.findMany({
@@ -149,9 +149,9 @@ const clipDto = (clip: any) => ({
 miscRouter.get('/channels/:id/clips', validate({ params: idParam, query: z.object({ limit: z.coerce.number().int().min(1).max(30).default(20), before: z.string().datetime().optional() }) }), wrap(async (req, res) => {
   const ch = await prisma.channel.findUnique({ where: { id: req.params.id }, select: { id: true } });
   if (!ch) throw notFound('Channel not found');
-  const { limit, before } = (req as any).validQuery;
+  const { limit, before, mine } = (req as any).validQuery;
   const rows = await prisma.channelClip.findMany({
-    where: { channelId: ch.id, deletedAt: null, ...(before ? { createdAt: { lt: new Date(before) } } : {}) },
+    where: { channelId: ch.id, deletedAt: null, ...(mine ? { authorId: req.user.id } : {}), ...(before ? { createdAt: { lt: new Date(before) } } : {}) },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1,
     include: {
       author: { select: { id: true, fullName: true, username: true } },

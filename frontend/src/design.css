@@ -3246,3 +3246,10 @@ button.pp-stat:active { background: var(--line); }
 .bubble .time .tick.seen { filter: drop-shadow(0 0 2px rgba(255, 210, 31, .55)); }
 .chat-row .ls .tick { display: inline-block; vertical-align: -3px; margin-right: 4px; }
 .chat-row .ls .tick.sent, .chat-row .ls .tick.delivered { color: var(--muted, #8990a1); }
+
+.scard.mine.filled { border: 0; color: #fff; }
+.scard.mine.filled .shade { background: linear-gradient(180deg, rgba(0,0,0,.5), transparent 35%, transparent 65%, rgba(0,0,0,.45)); }
+.scard .fill-text { display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 26px 8px 62px; font-size: 13px; line-height: 1.3; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
+.scard.mine.filled .me { top: auto; left: auto; right: 10px; bottom: 10px; transform: none; }
+.scard.mine.filled .add { right: -6px; }
+.scard.mine.filled .lb { top: 9px; bottom: auto; }

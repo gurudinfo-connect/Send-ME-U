@@ -52,6 +52,7 @@ const Discover = screen(() => import('./screens/Discover'));
 const Daily = screen(() => import('./screens/Daily'));
 const ParentalControls = screen(() => import('./profile/ParentalControls'));
 const ChannelClips = screen(() => import('./screens/ChannelClips'));
+const ChannelUploads = screen(() => import('./screens/ChannelUploads'));
 const Timeline = screen(() => import('./screens/Timeline'));
 const PersonProfile = screen(() => import('./screens/PersonProfile'));
 const TimelineProfile = screen(() => import('./screens/TimelineProfile'));
@@ -173,6 +174,7 @@ export default function App() {
             </Route>
             <Route path="/channels/new" element={<CreateChannel />} />
             <Route path="/channels/:id" element={<ChannelClips />} />
+            <Route path="/channels/:id/uploads" element={<ChannelUploads />} />
             <Route path="/calls/scheduled" element={<Navigate to="/calls/events" replace />} />
             <Route path="/calls/events" element={<EventsList />} />
             <Route path="/calls/events/new" element={<EventForm />} />

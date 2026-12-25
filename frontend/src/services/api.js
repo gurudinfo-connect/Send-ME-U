@@ -660,8 +660,8 @@ export const api = {
   deleteMedia: (id) => call(() => http.delete(`/memories/${id}`), () => { db.media = db.media.filter((m) => m.id !== id); return { ok: true }; }),
   // daily / timeline / calls / private space
   channels: () => call(() => http.get('/channels'), () => db.channels),
-  channelClips: (id, before) => call(
-    () => http.get(`/channels/${encodeURIComponent(id)}/clips`, { params: { limit: 20, ...(before ? { before } : {}) } }),
+  channelClips: (id, before, mine) => call(
+    () => http.get(`/channels/${encodeURIComponent(id)}/clips`, { params: { limit: 20, ...(before ? { before } : {}), ...(mine ? { mine: 1 } : {}) } }),
     () => ({ items: [], nextBefore: null })
   ),
   deleteChannelClip: (id, clipId) => call(() => http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`), () => ({ ok: true })),

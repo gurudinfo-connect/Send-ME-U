@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Video, UploadCloud, Camera, Type, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Send, WifiOff, RefreshCw, MoreHorizontal, Link2 } from 'lucide-react';
+import { ArrowLeft, Plus, Video, UploadCloud, Camera, Type, FolderOpen, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Send, WifiOff, RefreshCw, MoreHorizontal, Link2 } from 'lucide-react';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { clearAsyncCache } from '../components/ui';
@@ -343,6 +343,7 @@ export default function ChannelClips() {
     window.addEventListener('smu:resume', check); window.addEventListener('smu:data-changed', check);
     return () => { window.removeEventListener('smu:resume', check); window.removeEventListener('smu:data-changed', check); };
   }, [id, notify]);
+  const isHiring = channel?.name === 'Hiring'; // only Hiring gets the Add menu (Clips, Vision, Text)
   const nextId = clips[clips.findIndex(c => c.id === active) + 1]?.id; // the next reel is fetched ahead so a swipe starts instantly
 
   const share = async clip => {
@@ -359,6 +360,8 @@ export default function ChannelClips() {
         <button type="button" onClick={() => nav('/daily')} aria-label="Back to Daily"><ArrowLeft size={23} /></button>
         <div className="chclips-heading"><strong>{channel?.name || 'Channel'}</strong><small>Swipe to view clips</small></div>
         <button type="button" className="chclips-refresh" aria-label="Refresh feed" disabled={refreshing} onClick={refresh}><RefreshCw size={19} className={refreshing ? 'spin' : ''} /></button>
+        <button type="button" className="chclips-folder" aria-label="My Uploads" onClick={() => nav(`/channels/${encodeURIComponent(id)}/uploads`)}><FolderOpen size={21} /></button>
+        {isHiring ? (
         <div className="chclips-addwrap">
           <button type="button" className="chclips-add" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(v => !v)}><Plus size={18} /> Add</button>
           {addOpen && <>
@@ -370,6 +373,9 @@ export default function ChannelClips() {
             </div>
           </>}
         </div>
+        ) : (
+          <button type="button" className="chclips-add" onClick={() => setMenu(true)}><Plus size={18} /> Add Clip</button>
+        )}
       </header>
       <input ref={inputRef} type="file" accept="video/*" hidden onChange={onFile} />
       <input ref={visionRef} type="file" accept="image/*" capture="environment" hidden onChange={onVision} />
@@ -377,7 +383,7 @@ export default function ChannelClips() {
         {(pull > 0 || refreshing) && <div className="chreels-pull" style={{ transform: `translate(-50%, ${refreshing ? 18 : pull - 28}px)` }} role="status"><RefreshCw size={20} className={refreshing || pull >= 60 ? 'spin' : ''} /></div>}
         {loading && <div className="chclips-empty">Loading clips...</div>}
         {!loading && loadError && <div className="chclips-empty" role="alert"><h3>Unable to load channel</h3><p>{loadError}</p><button type="button" onClick={load}>Retry</button></div>}
-        {!loading && !loadError && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap Add to share the first clip.</p></div>}
+        {!loading && !loadError && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap {isHiring ? 'Add' : 'Add Clip'} to share the first clip.</p></div>}
         {!loadError && clips.map(clip => (
           <article className="chreels-item" data-clip-id={clip.id} key={clip.id} aria-label={`Clip by ${clip.author?.name || 'Member'}`}>
             {clip.kind === 'text' ? (
