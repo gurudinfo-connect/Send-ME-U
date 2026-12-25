@@ -9,7 +9,7 @@ import { TRACKS, renderTrack, startRecording } from './audio';
 import { Capacitor } from '@capacitor/core';
 import ImageCropper from '../media/ImageCropper';
 import VideoTrimmer from '../media/VideoTrimmer';
-import { drawTall } from '../media/camera';
+import StatusCreate from './StatusCreate';
 
 const COLORS = ['#ffffff', '#000000', '#ff3b5c', '#ff8a00', '#ffd166', '#2ecc71', '#19a8ff', '#7a5af0', '#ff86b8'];
 const EMOJI = {
@@ -40,163 +40,9 @@ const videoSeconds = (file) => new Promise((done) => {
   // browser recordings (webm) report Infinity until the player has jumped to the end once
   v.onloadedmetadata = () => { if (v.duration === Infinity) { v.ondurationchange = () => { if (v.duration !== Infinity) finish(v.duration); }; v.currentTime = 1e101; } else finish(v.duration); }; v.onerror = () => finish(null); v.src = u;
 });
-function WebStoryCamera({ mode, onCaptured, onClose }) {
-  const previewRef = useRef(null);
-  const streamRef = useRef(null);
-  const recorderRef = useRef(null);
-  const chunksRef = useRef([]);
-  const stopTimer = useRef(null);
-  const [recording, setRecording] = useState(false);
-  const [secs, setSecs] = useState(0);
-  const [error, setError] = useState('');
-
-  // count up while recording and stop by itself at the 1-minute story limit
-  useEffect(() => {
-    if (!recording) return;
-    setSecs(0); const t0 = Date.now();
-    const id = setInterval(() => setSecs(Math.min(MAX_STORY_VIDEO_SEC, Math.floor((Date.now() - t0) / 1000))), 250);
-    return () => clearInterval(id);
-  }, [recording]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function openCamera() {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Camera requires HTTPS or localhost in a supported browser.');
-        }
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: mode === 'video'
-        });
-
-        if (cancelled) {
-          stream.getTracks().forEach(track => track.stop());
-          return;
-        }
-
-        streamRef.current = stream;
-        if (previewRef.current) {
-          previewRef.current.srcObject = stream;
-          await previewRef.current.play();
-        }
-      } catch (err) {
-        if (!cancelled) setError(err.message || 'Camera unavailable');
-      }
-    }
-
-    openCamera();
-
-    return () => {
-      cancelled = true; clearTimeout(stopTimer.current);
-      if (recorderRef.current?.state === 'recording') {
-        recorderRef.current.onstop = null;
-        recorderRef.current.stop();
-      }
-      streamRef.current?.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    };
-  }, [mode]);
-
-  const takePhoto = () => {
-    const video = previewRef.current;
-    if (!video?.videoWidth) return;
-
-    const canvas = drawTall(video);
-
-    canvas.toBlob(blob => {
-      if (!blob) return;
-      onCaptured(new File([blob], `story-${Date.now()}.jpg`, {
-        type: 'image/jpeg'
-      }));
-    }, 'image/jpeg', 0.9);
-  };
-
-  const startVideo = () => {
-    if (!streamRef.current || typeof MediaRecorder === 'undefined') {
-      setError('Video recording is not supported in this browser.');
-      return;
-    }
-
-    try {
-      const formats = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
-      const mimeType = formats.find(type => MediaRecorder.isTypeSupported(type));
-      const recorder = new MediaRecorder(
-        streamRef.current,
-        mimeType ? { mimeType } : undefined
-      );
-
-      chunksRef.current = [];
-      recorder.ondataavailable = e => {
-        if (e.data.size) chunksRef.current.push(e.data);
-      };
-      recorder.onstop = () => {
-        const type = recorder.mimeType || 'video/webm';
-        const blob = new Blob(chunksRef.current, { type });
-        if (!blob.size) return;
-        const extension = type.includes('mp4') ? 'mp4' : 'webm';
-        onCaptured(new File([blob], `story-${Date.now()}.${extension}`, {
-          type
-        }));
-      };
-
-      recorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
-      clearTimeout(stopTimer.current);
-      stopTimer.current = setTimeout(() => stopVideo(), MAX_STORY_VIDEO_SEC * 1000);
-    } catch (err) {
-      setError(err.message || 'Unable to start recording.');
-    }
-  };
-
-  const stopVideo = () => {
-    clearTimeout(stopTimer.current);
-    if (recorderRef.current?.state === 'recording') {
-      recorderRef.current.stop();
-    }
-    setRecording(false);
-  };
-
-  return (
-    <div className="story-web-camera" role="dialog" aria-modal="true"
-      style={{ position: 'fixed', inset: 0, zIndex: 10000, background: '#080b14', color: '#fff', display: 'flex', flexDirection: 'column', gap: 16, padding: 'max(24px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom))' }}>
-      <div className="story-web-camera-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <strong>{mode === 'photo' ? 'Take Photo' : 'Record Video'}</strong>
-        <button type="button" onClick={onClose} aria-label="Close camera" style={{ border: 0, borderRadius: 12, background: '#242937', color: 'white', padding: '10px 14px' }}>✕</button>
-      </div>
-
-      {error ? (
-        <p role="alert">{error}</p>
-      ) : (
-        <div className="cam-916-box"><video ref={previewRef} autoPlay playsInline muted className="cam-916" /></div>
-      )}
-
-      {!error && (
-        <button
-          type="button"
-          className="se-send wide"
-          style={{ flexShrink: 0 }}
-          onClick={
-            mode === 'photo'
-              ? takePhoto
-              : recording ? stopVideo : startVideo
-          }
-        >
-          {mode === 'photo'
-            ? '📷 Capture Photo'
-            : recording ? `⏹ Stop Recording (${fmt(secs)} / ${fmt(MAX_STORY_VIDEO_SEC)})` : '🎥 Start Recording (up to 1 min)'}
-        </button>
-      )}
-    </div>
-  );
-}
 export function StoryCreate() {
   const nav = useNavigate();
-  const incoming = useLocation().state?.file; // photo / video already picked from the gallery on the profile screen
-  const [webCameraMode, setWebCameraMode] = useState(null);
+  const { file: incoming, mode: startPage } = useLocation().state || {}; // file picked on the profile screen, or the page to open first
   const notify = useUI((s) => s.notify);
   const people = useAsync(() => api.people({ connected: true, limit: 100 }), []);
   const pick = useRef(null), audioPick = useRef(null), stage = useRef(null);
@@ -223,14 +69,14 @@ export function StoryCreate() {
   // ---- media ----
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
   const selectStoryFile = async (selectedFile) => {
-    if (!selectedFile) return;
+    if (!selectedFile) return false;
     if (!/^(image|video)\//.test(selectedFile.type)) {
       notify('Please choose a photo or video');
-      return;
+      return false;
     }
     let nextClip = null;
     if (selectedFile.type.startsWith('video/')) {
-      if (selectedFile.size > MAX_VIDEO_MB * 1024 * 1024) { notify(`This video is too large. Choose one under ${MAX_VIDEO_MB} MB.`); return; }
+      if (selectedFile.size > MAX_VIDEO_MB * 1024 * 1024) { notify(`This video is too large. Choose one under ${MAX_VIDEO_MB} MB.`); return false; }
       const secs = await videoSeconds(selectedFile);
       if (secs) nextClip = { duration: secs, start: 0, end: secs > MAX_STORY_VIDEO_SEC ? MAX_TRIM_SEC : secs };
     }
@@ -241,6 +87,22 @@ export function StoryCreate() {
     setUrl(URL.createObjectURL(selectedFile));
     setFilter('none');
     setTr({ rot: 0, flip: false, zoom: 1, x: 0, y: 0, fit: 'contain' });
+    return true;
+  };
+  // something made on the Add story screens (photo, video, layout, text or voice)
+  const useMade = async (made, extra = {}) => {
+    if (!(await selectStoryFile(made))) return;
+    if (extra.filter) setFilter(extra.filter);
+    if (extra.flip) setTr((t) => ({ ...t, flip: true }));
+    if (extra.audio) {
+      setAudio(extra.audio);
+      setItems([{ id: uid(), kind: 'text', voice: true, text: `🎙 Voice note · ${fmt(extra.audio.duration)}`, x: .5, y: .5, rot: 0, color: '#ffffff', style: 'bg', font: 'sans', size: 5.5 }]);
+    }
+  };
+  // closing the editor goes back to Add story with a clean slate
+  const discard = () => {
+    stopPreview(); setFile(null); setUrl(''); setOriginal(null); setClip(null); setAudio(null);
+    setItems([]); setStrokes([]); setCaption(''); setMentions([]); setFilter('none');
   };
   const usedIncoming = useRef(false);
   useEffect(() => {
@@ -253,26 +115,6 @@ export function StoryCreate() {
     const selectedFile = e.target.files?.[0];
     e.target.value = '';
     selectStoryFile(selectedFile);
-  };
-  const openStoryCamera = (mode) => {
-    if (Capacitor.isNativePlatform()) {
-      // Native Android/iOS: request the system camera using the existing file input.
-      if (!pick.current) return;
-      pick.current.value = '';
-      pick.current.accept = mode === 'photo' ? 'image/*' : 'video/*';
-      pick.current.setAttribute('capture', 'environment');
-      pick.current.click();
-    } else {
-      // Browser: a file input cannot reliably open a webcam. Show live preview.
-      setWebCameraMode(mode);
-    }
-  };
-  const openStoryGallery = () => {
-    if (!pick.current) return;
-    pick.current.value = '';
-    pick.current.accept = 'image/*,video/*';
-    pick.current.removeAttribute('capture');
-    pick.current.click();
   };
   const item = useMemo(() => ({ src: url, type: file?.type.startsWith('video') ? 'video' : 'image', filter, transform: tr }), [url, file, filter, tr]);
 
@@ -397,43 +239,13 @@ export function StoryCreate() {
       nav(storyId ? `/stories?u=${encodeURIComponent(storyId)}&new=1` : '/stories', { replace: true });
     } catch (e) { notify(errMsg(e)); } finally { setBusy(false); }
   };
-  const close = () => { stopPreview(); if (tool) { setTool(null); setDraft(null); return; } nav(-1); };
+  const close = () => { stopPreview(); if (tool) { setTool(null); setDraft(null); return; } if (incoming) nav(-1); else discard(); };
 
-  // ---------------- empty state: choose media ----------------
+  // ---------------- nothing chosen yet: Add story ----------------
   if (!file) {
     return (
-      <div className="screen se-pick">
-        <input ref={pick} type="file" accept="image/*,video/*" hidden onChange={choose} />
-        <button className="se-x" aria-label="Close" onClick={() => nav(-1)}><X size={22} /></button>
-        <div className="se-pick-card">
-          <span className="se-pick-ic"><ImagePlus size={40} /></span>
-          <h2>Create a story</h2>
-          <p>Add a photo or video, then decorate it with music, text, stickers and drawings.</p>
-          {/* Native apps request camera capture; browsers use the live camera preview. */}
-          <div className="story-capture-options">
-            <button type="button" className="se-send wide" onClick={() => openStoryCamera('photo')}>
-              📷 Take Photo
-            </button>
-            <button type="button" className="se-send wide" onClick={() => openStoryCamera('video')}>
-              🎥 Record Video
-            </button>
-            <button type="button" className="se-send wide" onClick={openStoryGallery}>
-              🖼️ Choose from Gallery
-            </button>
-          </div>
-          {webCameraMode && (
-            <WebStoryCamera
-              mode={webCameraMode}
-              onClose={() => setWebCameraMode(null)}
-              onCaptured={(capturedFile) => {
-                selectStoryFile(capturedFile);
-                setWebCameraMode(null);
-              }}
-            />
-          )}
-
-          <small>Stories disappear after 24 hours</small>
-        </div>
+      <div className="screen">
+        <StatusCreate start={startPage} audio={audio} onAudio={setAudio} onMedia={useMade} onClose={() => nav(-1)} />
       </div>
     );
   }

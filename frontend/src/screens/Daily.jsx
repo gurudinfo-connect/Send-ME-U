@@ -109,8 +109,8 @@ export default function Daily() {
         })}
       </div>
       <div className="fab-stack">
-        <button className="fab-mini glass" aria-label="Write a post" onClick={() => nav('/stories/new')}><Pencil size={22} /></button>
-        <button className="fab-main" aria-label="New story" onClick={() => nav('/stories/new')}><Camera size={28} /><i>+</i></button>
+        <button className="fab-mini glass" aria-label="Write a post" onClick={() => nav('/stories/new', { state: { mode: 'text' } })}><Pencil size={22} /></button>
+        <button className="fab-main" aria-label="New story" onClick={() => nav('/stories/new', { state: { mode: 'photo' } })}><Camera size={28} /><i>+</i></button>
       </div>
     </div>
   );
