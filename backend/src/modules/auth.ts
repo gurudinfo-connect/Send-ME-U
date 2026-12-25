@@ -12,7 +12,7 @@ import { logger } from '../lib/logger';
 import { sendOtp } from '../lib/mail';
 import { requireAuth } from '../middleware/auth';
 import { authLimiter, otpLimiter } from '../middleware/rateLimit';
-import { USERNAME_RE, RESERVED, audit, isEmail, meDto, normEmail, normPhone, normUsername, phoneCandidates, userInclude, toDate } from './common';
+import { USERNAME_RE, isReservedUsername, audit, isEmail, meDto, normEmail, normPhone, normUsername, phoneCandidates, userInclude, toDate } from './common';
 
 export const authRouter = Router();
 
@@ -74,7 +74,7 @@ function suggestUsername(base: string) { return base.toLowerCase().replace(/[^a-
 authRouter.get('/username-available', wrap(async (req, res) => {
   const u = normUsername(String(req.query.username || ''));
   if (!USERNAME_RE.test(u)) return res.json({ available: false, reason: 'Use 3–30 letters, numbers, . or _' });
-  if (RESERVED.has(u)) return res.json({ available: false, reason: 'That username is reserved' });
+  if (isReservedUsername(u)) return res.json({ available: false, reason: 'That username is reserved' });
   const taken = await prisma.user.findUnique({ where: { username: u }, select: { id: true } });
   res.json({ available: !taken, reason: taken ? 'Already taken' : undefined });
 }));
@@ -122,7 +122,7 @@ authRouter.post('/register', authLimiter, validate({ body: registerBody }), wrap
   let username = b.username ? normUsername(b.username) : '';
   if (username) {
     if (!USERNAME_RE.test(username)) throw bad('Username must be 3–30 letters, numbers, . or _');
-    if (RESERVED.has(username)) throw bad('That username is reserved');
+    if (isReservedUsername(username)) throw bad('That username is reserved');
   } else {
     const base = suggestUsername(email ? email.split('@')[0] : fullName);
     username = base.length >= 3 ? base : `${base}user`;

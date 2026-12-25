@@ -89,6 +89,7 @@ const Payments = screen(() => import('./screens/MenuPages'), 'Payments');
 const Profile = screen(() => import('./screens/Profile'), 'Profile');
 const EditProfile = screen(() => import('./screens/Profile'), 'EditProfile');
 const AvatarCreator = screen(() => import('./avatar/AvatarCreator'), 'default');
+const QrScan = screen(() => import('./screens/QrScan'), 'default');
 const SettingsPage = screen(() => import('./screens/Profile'), 'SettingsPage');
 const YouPage = screen(() => import('./profile/YouPages'));
 
@@ -205,6 +206,7 @@ export default function App() {
             <Route path="/calendar" element={<Calendar />} />
             <Route path="/profile/edit" element={<EditProfile />} />
             <Route path="/profile/avatar" element={<AvatarCreator />} />
+            <Route path="/scan" element={<QrScan />} />
             <Route path="/settings/:section" element={<SettingsPage />} />
             </Route>
           </Route>

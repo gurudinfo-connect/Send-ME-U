@@ -284,7 +284,7 @@ export default function ProfilePosts({ onChanged }) {
   const openCreator = type => {
     resetCreator();
     setCreateType(type);
-    api.people().then(r => setPeople(Array.isArray(r) ? r : [])).catch(() => setPeople([]));
+    api.people({ connected: true, limit: 100 }).then(r => setPeople(Array.isArray(r) ? r : [])).catch(() => setPeople([]));
     // photos saved from the in-app camera show up in the grid too
     snapGallery.list().then(rows => {
       const snaps = rows.slice(0, 60).map(r => ({ id: r.id, file: asFile(r), url: URL.createObjectURL(r.blob), video: false, owned: true }));

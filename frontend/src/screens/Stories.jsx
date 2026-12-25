@@ -94,6 +94,7 @@ export function Stories() {
   const [manageBusy, setManageBusy] = useState(false);
   const swipe = useRef(null);
   const audioEl = useRef(null);
+  const voiceEl = useRef(null); // voice note the viewer tapped to hear
   const initial = useRef(false);
 
   const list = stories.data || [];
@@ -157,11 +158,19 @@ export function Stories() {
   useEffect(() => () => { if (watched.current) clearAsyncCache(); }, []); // eslint-disable-line
   // music attached to the story plays while it is on screen
   useEffect(() => {
-    const au = item?.audio; if (!au) return;
+    const au = item?.audio; if (!au || au.kind === 'voice') return; // voice notes play only when tapped
     const a = new Audio(au.src); a.loop = true; a.currentTime = au.start || 0; a.muted = muted;
     a.play().catch(() => {}); audioEl.current = a;
     return () => { a.pause(); audioEl.current = null; };
   }, [item?.id]); // eslint-disable-line
+  // tap a voice note sticker: play it, tap again to stop (one at a time, stopped when the story changes)
+  useEffect(() => () => { voiceEl.current?.pause(); voiceEl.current = null; }, [item?.id]);
+  const voicePlay = (it) => {
+    const cur = voiceEl.current; const same = cur && cur.dataset.src === it.audio.src;
+    if (cur) { cur.pause(); voiceEl.current = null; if (same) return; }
+    const a = new Audio(it.audio.src); a.dataset.src = it.audio.src; a.onended = () => { if (voiceEl.current === a) voiceEl.current = null; };
+    a.play().catch(() => {}); voiceEl.current = a;
+  };
   useEffect(() => { const a = audioEl.current; if (!a) return; a.muted = muted; if (paused || replying || viewersOpen) a.pause(); else a.play().catch(() => {}); }, [muted, paused, replying, viewersOpen]);
   // a story whose file can no longer be loaded is removed from the list (the server retires it too) instead of showing a black screen
   const dropBroken = (id) => {
@@ -224,8 +233,8 @@ export function Stories() {
       </div>
 
       <div className="story-card" onPointerDown={onDown} onPointerUp={onUp} onPointerLeave={() => { setPaused(false); swipe.current = null; }}>
-        <StoryMedia key={item.id} item={item} muted={!!item.audio || muted} alt={`${story.name}'s story`} onError={() => dropBroken(item.id)} />
-        <StoryOverlay overlay={item.overlay} />
+        <StoryMedia key={item.id} item={item} muted={(!!item.audio && item.audio.kind !== 'voice') || muted} alt={`${story.name}'s story`} onError={() => dropBroken(item.id)} />
+        <StoryOverlay overlay={item.overlay} onVoice={() => item.audio?.kind === 'voice' && voicePlay(item)} />
         <div className="shade" />
         <div className="story-bars" aria-hidden>
           {story.items.map((m, k) => (
@@ -256,7 +265,7 @@ export function Stories() {
           )}
         {liked[item.id] && <span className="story-love" aria-hidden><Heart size={24} color="#fff" fill="#fff" /></span>}
         <HeartBurst bursts={bursts} onDone={doneBurst} />
-        {item.audio && (
+        {item.audio && item.audio.kind !== 'voice' && (
           <button className="story-music" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute music' : 'Mute music'}>
             <Music size={13} /> <span>{item.audio.name}</span> {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>

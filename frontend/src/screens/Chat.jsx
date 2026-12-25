@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Share2, Check as Tick } from 'lucide-react';
+import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Share2, CornerUpLeft, Check as Tick } from 'lucide-react';
 import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
 import { callEngine } from '../calls/callEngine';
 import { api, errMsg } from '../services/api';
@@ -92,11 +92,29 @@ function SnapCard({ m, mine, onView }) {
     : <div className={`snap-card ${st}`} aria-label={`${label}. ${sub}`}>{body}</div>;
 }
 
-function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onViewSnap, selecting, selected, onToggle }) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const replyLabel = (m) => (m.type === 'text' ? m.text : m.type === 'image' ? 'Photo' : m.type === 'video' ? 'Video' : m.type === 'voice' ? 'Voice message' : m.type === 'story' ? 'Story' : 'Message');
+
+function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onViewSnap, selecting, selected, onToggle, onReply, peer }) {
   const mine = m.from === 'me';
   const timer = useRef();
+  const drag = useRef(null); // swipe-to-reply state
+  const [slide, setSlide] = useState(0);
   const down = () => { if (selecting) return; timer.current = setTimeout(() => onLongPress(m), 450); };
   const up = () => clearTimeout(timer.current);
+  // swipe right on a message to reply to it (WhatsApp-style); a swipe past 56px opens the reply
+  const press = (e) => { down(); if (!selecting) drag.current = { x: e.clientX, dx: 0 }; };
+  const moveDrag = (e) => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.x;
+    if (Math.abs(dx) > 8) clearTimeout(timer.current);
+    if (dx > 0) { d.dx = Math.min(dx, 84); setSlide(d.dx); }
+  };
+  const release = () => {
+    up();
+    const d = drag.current; drag.current = null; setSlide(0);
+    if (d && d.dx >= 56 && !selecting) onReply?.(m);
+  };
   const snapHidden = !!m.oneTime && !m.src; // a snap nobody can see in the chat (not opened yet, opened, or sent by me)
   const isMedia = !snapHidden && (m.type === 'video' || m.type === 'image');
   const short = m.type === 'text' && m.text.length < 34;
@@ -111,8 +129,10 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onVie
       onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); onToggle?.(m); } : undefined}
     >
       {selecting && <span className={`msel ${selected ? 'on' : ''}`} aria-hidden>{selected && <Check size={14} strokeWidth={3} />}</span>}
+      {slide > 8 && <span className="swipe-reply" style={{ opacity: Math.min(1, slide / 56) }} aria-hidden><CornerUpLeft size={18} /></span>}
       {!mine && <img className="mav" src={avatar} alt="" />}
-      <div className={cls} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => { e.preventDefault(); if (!selecting) onLongPress(m); }} onDoubleClick={() => !selecting && onDouble?.(m)}>
+      <div className={cls} style={slide ? { transform: `translateX(${slide}px)`, transition: 'none' } : { transition: 'transform .2s' }} onPointerDown={press} onPointerMove={moveDrag} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onContextMenu={(e) => { e.preventDefault(); if (!selecting) onLongPress(m); }} onDoubleClick={() => !selecting && onDouble?.(m)}>
+        {m.replyTo && <div className="quote"><b>{m.replyTo.from === 'me' ? 'You' : peer || 'Them'}</b><span>{m.replyTo.text}</span></div>}
         {m.type === 'text' && <span>{m.text}</span>}
         {snapHidden && <SnapCard m={m} mine={mine} onView={onViewSnap} />}
         {m.type === 'story' && <StoryRef m={m} />}
@@ -158,6 +178,7 @@ export function Chat() {
   const [loading, setLoading] = useState(() => !msgCache.has(id));
   const [error, setError] = useState('');
   const [text, setText] = useState('');
+  const [reply, setReply] = useState(null); // message being replied to
   const [menu, setMenu] = useState(false);
   const [emoji, setEmoji] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -283,9 +304,11 @@ export function Chat() {
 
   const send = async () => {
     const t = text.trim(); if (!t) return;
-    setText(''); setEmoji(false); emitTyping(id, false); stick.current = true;
-    try { const m = await api.sendMessage(id, { type: 'text', text: t }); addMsg(m); simulateReply(); }
-    catch (e) { setText(t); notify(errMsg(e)); }
+    const replyTo = reply;
+    setText(''); setReply(null); setEmoji(false); emitTyping(id, false); stick.current = true;
+    const body = { type: 'text', text: t, ...(replyTo && UUID_RE.test(replyTo.id) ? { replyToId: replyTo.id } : {}) };
+    try { const m = await api.sendMessage(id, body); addMsg(m); simulateReply(); }
+    catch (e) { setText(t); setReply(replyTo); notify(errMsg(e)); }
   };
   // demo-mode nicety so typing/real-time UI is visible without a backend
   const simulateReply = () => {
@@ -561,7 +584,7 @@ export function Chat() {
         {!loading && !error && !starOnly && msgs.length === 0 && <Empty title="No messages yet" text="Say hello 👋" />}
         {needle && matches.length === 0 && <span className="day-chip">No messages found</span>}
         {shownMsgs.length > 0 && <span className="day-chip">{starOnly ? 'Starred' : 'Today'}</span>}
-        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} onViewSnap={setViewing} selecting={selecting} selected={selIds.has(m.id)} onToggle={toggleSel} />)}
+        {shownMsgs.map((m) => <Bubble key={m.id} m={m} avatar={c?.avatar} starred={starred.some((x) => x.id === m.id)} mark={matches.includes(m.id) ? (m.id === matches[hit] ? 'cur' : 'hit') : undefined} onLongPress={setReact} onOpen={setPreview} onDouble={(x) => reactTo(x, defaultReaction)} onViewSnap={setViewing} selecting={selecting} selected={selIds.has(m.id)} onToggle={toggleSel} onReply={setReply} peer={c?.name} />)}
         {typing && <div className="mrow"><img className="mav" src={c?.avatar} alt="" /><div className="typing" aria-label="Typing" style={{ alignSelf: 'auto' }}><i /><i /><i /></div></div>}
       </div>
 
@@ -580,6 +603,13 @@ export function Chat() {
         </div>
       ) : (
         <div className={`composer cv ${emoji ? 'with-panel' : ''}`}>
+          {reply && (
+            <div className="reply-bar" role="status">
+              <CornerUpLeft size={18} />
+              <div className="rb-text"><b>Replying to {reply.from === 'me' ? 'yourself' : c?.name || 'them'}</b><span>{replyLabel(reply)}</span></div>
+              <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={18} /></button>
+            </div>
+          )}
           <div className="cv-pill">
             <button type="button" aria-label={emoji ? 'Show keyboard' : 'Emoji'} onClick={toggleEmoji}>{emoji ? <Keyboard size={30} strokeWidth={1.8} /> : <Smile size={30} strokeWidth={1.8} />}</button>
             <input ref={inputRef} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enterSend && send()} />

@@ -48,7 +48,7 @@ export default function SnapSheet({ open, onClose, chats, streaks, onSent }) {
     stop();
     if (!navigator.mediaDevices?.getUserMedia) return native.current?.click(); // no live camera: use the phone's camera app
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode }, audio: false });
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode, aspectRatio: { ideal: 16 / 9 } }, audio: false });
       stream.current = st; setLive(true);
       requestAnimationFrame(() => { if (video.current) { video.current.srcObject = st; video.current.play?.().catch(() => {}); } });
     } catch { notify('Camera not available. Pick a photo instead'); native.current?.click(); }
@@ -138,7 +138,7 @@ export default function SnapSheet({ open, onClose, chats, streaks, onSent }) {
       <input ref={native} type="file" accept="image/*" capture="environment" hidden onChange={chosen} />
       <header className="snap-top">
         <button className="icon-btn" aria-label="Close" onClick={close}><X size={24} /></button>
-        <b>{step === 'capture' ? 'Streak snap' : 'Send to'}</b>
+        <b>{step === 'capture' ? 'Vision streak' : 'Send to'}</b>
         {step === 'capture' ? <button className="icon-btn" aria-label="Flip camera" onClick={flip} disabled={!live}><SwitchCamera size={22} /></button> : <button className="icon-btn" aria-label="Retake" onClick={retake}><RotateCcw size={21} /></button>}
       </header>
 

@@ -2,10 +2,16 @@
 import { prisma } from '../src/lib/db';
 
 const DEFAULTS = [
-  ['Daily Smiles', 'Positive moments and uplifting clips'],
-  ['Hiring', 'Jobs, internships and career opportunities'],
-  ['Classical Dance', 'Traditional and classical dance performances'],
+  ['Kids Only', 'Fun, safe and educational videos for kids'],
+  ['Dance', 'Classical and modern dance performances'],
   ['Singing', 'Music, vocal performances and covers'],
+  ['Movies', 'Film reviews, trailers and cinema talk'],
+  ['Cooking', 'Recipes, kitchen tips and food stories'],
+  ['Science', 'Experiments, discoveries and science explained'],
+  ['Life Skills', 'Everyday skills for independent living'],
+  ['International Politics', 'World affairs, diplomacy and global news'],
+  ['Hiring', 'Jobs, internships and career opportunities'],
+  ['Explore', 'Discover new channels, ideas and interests'],
 ] as const;
 
 async function main() {
@@ -19,6 +25,11 @@ async function main() {
   const hiring = await prisma.channel.findFirst({ where: { ownerId: owner.id, name: 'Hiring', category: 'Featured' } });
   const legacy = await prisma.channel.findFirst({ where: { ownerId: owner.id, name: 'Campus Hiring Alerts', category: 'Featured' } });
   if (legacy && !hiring) await prisma.channel.update({ where: { id: legacy.id }, data: { name: 'Hiring', about: DEFAULTS[1][1] } });
+  // Classical Dance is now Dance: rename in place (keeps clips and followers), and retire Daily Smiles without deleting it.
+  const oldDance = await prisma.channel.findFirst({ where: { ownerId: owner.id, name: 'Classical Dance', category: 'Featured' } });
+  const newDance = await prisma.channel.findFirst({ where: { ownerId: owner.id, name: 'Dance', category: 'Featured' } });
+  if (oldDance && !newDance) await prisma.channel.update({ where: { id: oldDance.id }, data: { name: 'Dance', about: DEFAULTS[1][1] } });
+  await prisma.channel.updateMany({ where: { ownerId: owner.id, name: 'Daily Smiles', category: 'Featured' }, data: { category: 'Archived' } });
   for (const [name, about] of DEFAULTS) {
     const exists = await prisma.channel.findFirst({ where: { ownerId: owner.id, name, category: 'Featured' }, select: { id: true } });
     if (!exists) {

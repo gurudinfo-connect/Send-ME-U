@@ -16,7 +16,7 @@ import { removeObject, saveUpload, toUrl, toAvatarUrl } from '../lib/storage';
 import { requireAuth } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimit';
 import { upload, uploadVideo } from '../middleware/upload';
-import { RESERVED, USERNAME_RE, audit, blockedIds, card, isBlockedBetween, isEmail, meDto, normEmail, normPhone, normUsername, phoneCandidates, userInclude } from './common';
+import { isReservedUsername, USERNAME_RE, audit, blockedIds, card, isBlockedBetween, isEmail, meDto, normEmail, normPhone, normUsername, phoneCandidates, userInclude } from './common';
 import { setStreakBlocked } from './streaks';
 
 export const usersRouter = Router();
@@ -66,7 +66,8 @@ const updateMe = wrap(async (req, res) => {
   const handle = b.username ?? b.handle;
   if (handle !== undefined) {
     const u = normUsername(handle);
-    if (!USERNAME_RE.test(u) || RESERVED.has(u)) throw bad('Username: 3–30 letters, numbers, . or _');
+    if (!USERNAME_RE.test(u)) throw bad('Username: 3–30 letters, numbers, . or _');
+    if (isReservedUsername(u)) throw bad('That username is reserved');
     const taken = await prisma.user.findFirst({ where: { username: u, id: { not: req.user.id } }, select: { id: true } });
     if (taken) throw new HttpError(409, 'That username is taken', 'conflict');
     userData.username = u;
@@ -204,7 +205,7 @@ async function personRows(me: string, users: any[]) {
     isPrivate: u.isPrivate, interests: u.profile?.interests ?? [], location: u.profile?.location ?? null, distance: null as string | null,
   }));
 }
-const searchQuery = z.object({ q: z.string().trim().max(60).optional(), interest: z.string().max(30).optional(), suggestions: z.coerce.boolean().optional() }).merge(page);
+const searchQuery = z.object({ q: z.string().trim().max(60).optional(), interest: z.string().max(30).optional(), suggestions: z.coerce.boolean().optional(), connected: z.coerce.boolean().optional() }).merge(page);
 
 usersRouter.get('/search', validate({ query: searchQuery }), wrap(async (req, res) => {
   const { q: term, limit, offset } = q(req);
@@ -220,13 +221,15 @@ usersRouter.get('/search', validate({ query: searchQuery }), wrap(async (req, re
 export const discoverRouter = Router();
 discoverRouter.use(requireAuth);
 discoverRouter.get('/people', validate({ query: searchQuery }), wrap(async (req, res) => {
-  const { q: term, interest, suggestions, limit, offset } = q(req);
+  const { q: term, interest, suggestions, limit, offset, connected } = q(req);
   const hidden = await blockedIds(req.user.id);
   const dismissed = suggestions ? (await prisma.suggestionDismissal.findMany({ where: { userId: req.user.id }, select: { dismissedId: true } })).map((d) => d.dismissedId) : [];
   const users = await prisma.user.findMany({
     where: {
       status: 'ACTIVE', id: { notIn: [req.user.id, ...hidden, ...dismissed] },
       ...(interest ? { profile: { interests: { has: interest } } } : {}),
+      // connected=1: people I follow, or who follow me (used for tagging)
+      ...(connected ? { AND: [{ OR: [{ followers: { some: { followerId: req.user.id } } }, { following: { some: { followeeId: req.user.id } } }] }] } : {}),
       ...(term ? { OR: [{ username: { contains: normUsername(term), mode: 'insensitive' } }, { fullName: { contains: term, mode: 'insensitive' } }] } : {}),
     },
     include: { profile: true, settings: { select: { showOnlineStatus: true, showLastSeen: true, lastSeenAudience: true } } },
@@ -291,7 +294,7 @@ const profileOf = wrap(async (req, res) => {
     friendsCount(id), profileLikeCount(id),
     prisma.profileLike.findUnique({ where: { likerId_likedId: { likerId: me, likedId: id } } }),
   ]);
-  res.json({ ...row, friends, profileLikes, profileLiked: !!mine, posts, gender: p?.gender ?? '', title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
+  res.json({ ...row, isPremium: !!target.isPremium, friends, profileLikes, profileLiked: !!mine, posts, gender: p?.gender ?? '', title: p?.title ?? null, location: p?.location ?? null, website: p?.website ?? null, skills: p?.skills ?? [], followersCount: undefined, canView: await canViewContent(me, target) });
 });
 usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 

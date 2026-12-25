@@ -11,9 +11,9 @@ import { timeAgo } from '../profile/relations';
 const PV = { image: Img, link: Link2, poll: CircleHelp };
 
 // Only the four official default channels appear first. User-created channels remain accessible.
-const FEATURED_CHANNELS = ['Daily Smiles', 'Hiring', 'Classical Dance', 'Singing'];
-const REMOVED_DEFAULTS = new Set(['Action', 'Drama', 'Direction']);
-const shownChannelName = (name) => name === 'Campus Hiring Alerts' ? 'Hiring' : name;
+const FEATURED_CHANNELS = ['Kids Only', 'Dance', 'Singing', 'Movies', 'Cooking', 'Science', 'Life Skills', 'International Politics', 'Hiring', 'Explore'];
+const REMOVED_DEFAULTS = new Set(['Action', 'Drama', 'Direction', 'Daily Smiles']);
+const shownChannelName = (name) => ({ 'Campus Hiring Alerts': 'Hiring', 'Classical Dance': 'Dance' })[name] || name;
 // The API sends an ISO timestamp (lastPostAt); show it as "2d ago". Non-ISO demo strings are shown as they are.
 const channelTime = (t) => (t && /^\d{4}-\d{2}-\d{2}T/.test(String(t)) && !Number.isNaN(new Date(t).getTime())) ? timeAgo(t) : (t || '');
 

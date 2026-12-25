@@ -80,7 +80,7 @@ export default function Calls({ initialTab = 'calls' }) {
           {!calls.loading && !calls.error && list.length === 0 && <Empty icon={Phone} title="No recent calls" text="Calls you make or receive will show up here." />}
           {list.map((c) => (
             <div key={c.id} className={`call-row ${c.dir === 'missed' ? 'missed' : ''}`}>
-              <span className="avr"><img src={c.avatar} alt="" /></span>
+              <span className="avr noring"><img src={c.avatar} alt="" /></span>
               <span className="meta">
                 <span className="nm" style={{ display: 'block' }}>{c.name}</span>
                 <span className="sub"><Dir d={c.dir} />{callWhen(c.when)}</span>
@@ -109,7 +109,7 @@ export default function Calls({ initialTab = 'calls' }) {
         {unique.length === 0 && <p className="muted">No contacts yet.</p>}
         {unique.map((c) => (
           <div key={c.id} className="call-row" style={{ padding: '8px 0' }}>
-            <span className="avr"><img src={c.avatar} alt="" /></span>
+            <span className="avr noring"><img src={c.avatar} alt="" /></span>
             <span className="meta"><span className="nm" style={{ display: 'block' }}>{c.name}</span></span>
             <span className="acts">
               <button aria-label={`Call ${c.name}`} onClick={() => place(c, false)}><Phone size={24} /></button>

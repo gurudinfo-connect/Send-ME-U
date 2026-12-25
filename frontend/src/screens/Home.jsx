@@ -126,7 +126,7 @@ export default function Home() {
     { key: 'community', label: 'New community', onSelect: () => nav('/communities/new') },
     { key: 'broadcast', label: 'Broadcast lists', onSelect: () => nav('/broadcasts') },
     { key: 'devices', label: 'Linked devices', onSelect: () => nav('/devices') },
-    { key: 'streaks', label: 'Streaks', onSelect: () => nav('/streaks') },
+    { key: 'streaks', label: 'Vision streaks', onSelect: () => nav('/streaks') },
     { key: 'starred', label: 'Starred', onSelect: () => nav('/starred') },
     { key: 'payments', label: 'Payments', onSelect: () => nav('/payments') },
     { key: 'readall', label: 'Read all', onSelect: readAll },

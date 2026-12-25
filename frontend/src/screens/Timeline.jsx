@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import PremiumRibbon from '../premium/PremiumRibbon';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { MoreVertical, ChevronRight, SlidersHorizontal, UserPlus, Check, Users, User, EyeOff, Ban, } from 'lucide-react';
@@ -73,7 +74,10 @@ function PersonCard({ p, story, onOpen, onMenu, onToggle }) {
     <article className="pcard glass" role="link" tabIndex={0} aria-label={`Open ${p.name}'s profile`}
       onClick={() => onOpen(p)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(p); } }}>
       <div className="top">
-        <Ring src={p.avatar} online={p.online} story={story} />
+        <div className="pc-dp">
+          <Ring src={p.avatar} online={p.online} story={story} />
+          <PremiumRibbon user={p} />
+        </div>
         <div style={{ minWidth: 0, paddingRight: 14 }}>
           <div className="nm">{p.name}</div>
           <div className="hd">{p.handle}</div>

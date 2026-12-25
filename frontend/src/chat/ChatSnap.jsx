@@ -189,7 +189,7 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
       <input ref={native} type="file" accept="image/*,video/*" capture="environment" hidden onChange={chosen} />
       <header className="snap-top">
         <button className="icon-btn" aria-label="Close" onClick={close}><X size={24} /></button>
-        <b>{step === 'capture' ? (recMs ? `● ${secs}s` : people ? 'Streak snap' : 'Snap') : step === 'people' ? 'Send to' : `Snap to ${name || 'chat'}`}</b>
+        <b>{step === 'capture' ? (recMs ? `● ${secs}s` : people ? 'Vision streak' : 'Snap') : step === 'people' ? 'Send to' : `Snap to ${name || 'chat'}`}</b>
         {step === 'capture' ? <button className="icon-btn" aria-label="Flip camera" onClick={flip} disabled={!live || !!recMs}><SwitchCamera size={22} /></button> : <button className="icon-btn" aria-label="Retake" onClick={retake} disabled={sending}><RotateCcw size={21} /></button>}
       </header>
 

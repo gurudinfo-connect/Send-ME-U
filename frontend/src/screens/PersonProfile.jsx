@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import PremiumRibbon from '../premium/PremiumRibbon';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Check, UserPlus, MessageCircle, MoreHorizontal, MapPin, Link2, Briefcase, Sparkles, Lock, Ban, Share2, Images, Clapperboard, Tag, Users, Heart } from 'lucide-react';
 import { AppHeader, Button, Empty, ErrorState, Modal, Skeleton, useAsync, clearAsyncCache } from '../components/ui';
@@ -112,6 +113,7 @@ export default function PersonProfile() {
                 </div>
                 <span className="pp-av">
                   <StoryRing story={rings[id]} name={p.name}><span className="avr pf-avatar pp-avatar"><img src={p.avatar} alt={p.name} />{p.online && <i className="on" style={{ width: 16, height: 16 }} />}</span></StoryRing>
+                  <PremiumRibbon user={p} className="under-dp" />
                 </span>
                 <div className="pp-col">
                   <button className="pp-stat" onClick={() => openList('following')} aria-label={`${cnt(p.following)} following`}><b>{cnt(p.following)}</b><span>Following</span></button>

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Search, Share2, Pencil, Plus, ChevronDown, ArrowLeft, X, Camera, Image as ImageIcon, CircleDot, Eye, LogOut, Copy, User, AtSign, Phone, Link2, Info, Users } from 'lucide-react';
-import { Button, Modal } from '../components/ui';
+import { Button, Modal, useAsync } from '../components/ui';
+import { isReservedUsername } from '../profileCode';
 import { useAuth, useUI, useProfile, moodActive } from '../store';
 import { api, errMsg } from '../services/api';
 import { MENU, buildIndex } from '../profile/registry';
@@ -207,6 +208,7 @@ export function EditProfile() {
   const [photo, setPhoto] = useState(false);
   const [field, setField] = useState(null); // key of the row being edited
   const [val, setVal] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const connections = useAsync(() => api.people({ connected: true, limit: 100 }), []); // people I follow or who follow me, for tagging in About
 
   const handle = (user?.handle || '').replace(/^@/, '');
   const FIELDS = {
@@ -214,10 +216,12 @@ export function EditProfile() {
     about: { icon: Info, label: 'About', value: user?.about, empty: 'Set About', hint: 'Tell people a little about you.', max: 160, area: true },
     gender: { icon: Users, label: 'Gender', value: user?.gender, empty: 'Add gender', hint: 'Pick one. It shows on your profile, and Our Space uses it for your colour (He/Him blue, She/Her orange, They teal). Tap it again to hide it.', max: 30, options: ['He/Him', 'She/Her', 'They'] },
     phone: { icon: Phone, label: 'Phone', value: user?.phone, empty: 'Add phone number', hint: 'Include your country code, e.g. +91 98765 43210', max: 20, mode: 'tel' },
-    handle: { icon: AtSign, label: 'Reserved username', value: handle, hint: '3–20 letters, numbers, . or _', max: 20, check: (v) => (/^[a-z0-9._]{3,20}$/i.test(v.replace(/^@/, '')) ? '' : 'Username: 3–20 letters, numbers, . or _') },
+    handle: { icon: AtSign, label: 'Username', value: handle, hint: '3–30 letters, numbers, . or _. Names like admin or support are reserved.', max: 30, check: (v) => { const u = v.replace(/^@/, ''); if (!/^[a-z0-9._]{3,30}$/i.test(u)) return 'Username: 3–30 letters, numbers, . or _'; if (isReservedUsername(u)) return 'That username is reserved'; return ''; } },
     links: { icon: Link2, label: 'Links', value: user?.links, empty: 'Add links', hint: 'Your Instagram, website or any link.', max: 80 },
   };
   const f = field ? FIELDS[field] : null;
+  // tagging in About: inserts @username into the text
+  const tagInto = (p) => setVal((v) => `${v}${v && !v.endsWith(' ') ? ' ' : ''}@${p.username} `.slice(0, f?.max || 160));
   const open = (k) => {
     let v = k === 'handle' ? handle : (user?.[k] || '');
     if (k === 'gender') { const kk = kindOf(v); v = { him: 'He/Him', her: 'She/Her', they: 'They' }[kk] || ''; } // map old typed text onto the 3 options
@@ -278,6 +282,17 @@ export function EditProfile() {
                 {f.options.map((c) => (
                   <button key={c} type="button" role="radio" aria-checked={val === c} className={`gender-chip ${val === c ? 'on' : ''}`} onClick={() => setVal(val === c ? '' : c)}>{c}</button>
                 ))}
+              </div>
+            )}
+            {field === 'about' && (
+              <div className="tag-row">
+                <small className="muted">Tag people (adds their @username)</small>
+                <div className="tag-chips">
+                  {(connections.data || []).filter((p) => p.friend || p.isFollowing).map((p) => (
+                    <button key={p.id} type="button" onClick={() => tagInto(p)}>@{p.username}</button>
+                  ))}
+                  {!(connections.data || []).some((p) => p.friend || p.isFollowing) && <span className="muted">Follow people to tag them here</span>}
+                </div>
               </div>
             )}
             {err && <div className="error-box" role="alert">{err}</div>}

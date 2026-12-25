@@ -54,10 +54,16 @@ async function demo() {
 
 // Official featured channels. Preserve IDs and clips when changing the default list.
 const DEFAULT_CHANNELS = [
-  ['Daily Smiles', 'Positive moments and uplifting clips'],
-  ['Hiring', 'Jobs, internships and career opportunities'],
-  ['Classical Dance', 'Traditional and classical dance performances'],
+  ['Kids Only', 'Fun, safe and educational videos for kids'],
+  ['Dance', 'Classical and modern dance performances'],
   ['Singing', 'Music, vocal performances and covers'],
+  ['Movies', 'Film reviews, trailers and cinema talk'],
+  ['Cooking', 'Recipes, kitchen tips and food stories'],
+  ['Science', 'Experiments, discoveries and science explained'],
+  ['Life Skills', 'Everyday skills for independent living'],
+  ['International Politics', 'World affairs, diplomacy and global news'],
+  ['Hiring', 'Jobs, internships and career opportunities'],
+  ['Explore', 'Discover new channels, ideas and interests'],
 ] as const;
 
 async function seedChannels(ownerId: string) {
@@ -81,6 +87,11 @@ async function seedChannels(ownerId: string) {
     await prisma.channel.update({ where: { id: legacy.id }, data: { category: 'Archived' } });
   }
 
+  // Classical Dance is now simply Dance: rename it in place, keeping its clips and followers.
+  const oldDance = await prisma.channel.findFirst({ where: { ownerId: owner.id, category: 'Featured', name: 'Classical Dance' }, orderBy: { createdAt: 'asc' } });
+  const newDance = await prisma.channel.findFirst({ where: { ownerId: owner.id, category: 'Featured', name: 'Dance' } });
+  if (oldDance && !newDance) await prisma.channel.update({ where: { id: oldDance.id }, data: { name: 'Dance', about: DEFAULT_CHANNELS[1][1] } });
+
   for (const [name, about] of DEFAULT_CHANNELS) {
     const exists = await prisma.channel.findFirst({ where: { ownerId: owner.id, name, category: 'Featured' }, select: { id: true } });
     if (!exists) await prisma.channel.create({ data: { ownerId: owner.id, name, about, category: 'Featured' } });
@@ -88,10 +99,10 @@ async function seedChannels(ownerId: string) {
 
   // Hide retired defaults without deleting their clips, followers or channel IDs.
   await prisma.channel.updateMany({
-    where: { ownerId: owner.id, category: 'Featured', name: { in: ['Action', 'Drama', 'Direction', 'Campus Hiring Alerts'] } },
+    where: { ownerId: owner.id, category: 'Featured', name: { in: ['Action', 'Drama', 'Direction', 'Campus Hiring Alerts', 'Daily Smiles'] } },
     data: { category: 'Archived' },
   });
-  console.log('Featured channels ready: Daily Smiles, Hiring, Classical Dance, Singing');
+  console.log('Featured channels ready: ' + DEFAULT_CHANNELS.map(([n]) => n).join(', '));
 }
 
 (async () => {

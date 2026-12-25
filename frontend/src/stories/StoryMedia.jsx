@@ -68,12 +68,17 @@ export const itemStyle = (it) => {
 };
 
 // read-only drawing + text + stickers layer (the editor draws the same thing with interactive items)
-export function StoryOverlay({ overlay }) {
+export function StoryOverlay({ overlay, onVoice }) {
   if (!overlay || (!overlay.strokes?.length && !overlay.items?.length)) return null;
   return (
     <div className="so-wrap" aria-hidden>
       <StrokeCanvas strokes={overlay.strokes || []} />
-      {(overlay.items || []).map((it) => <div key={it.id} className={itemClass(it)} style={itemStyle(it)}>{it.text}</div>)}
+      {(overlay.items || []).map((it) => (it.voice && onVoice ? (
+        <div key={it.id} role="button" tabIndex={0} aria-label="Play voice note" className={`${itemClass(it)} voice`} style={itemStyle(it)}
+          onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onVoice(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onVoice(); } }}>{it.text}</div>
+      ) : <div key={it.id} className={itemClass(it)} style={itemStyle(it)}>{it.text}</div>))}
     </div>
   );
 }

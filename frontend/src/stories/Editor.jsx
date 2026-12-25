@@ -200,7 +200,7 @@ export function StoryCreate() {
   const incoming = useLocation().state?.file; // photo / video already picked from the gallery on the profile screen
   const [webCameraMode, setWebCameraMode] = useState(null);
   const notify = useUI((s) => s.notify);
-  const people = useAsync(() => api.people(), []);
+  const people = useAsync(() => api.people({ connected: true, limit: 100 }), []);
   const pick = useRef(null), audioPick = useRef(null), stage = useRef(null);
 
   const [file, setFile] = useState(null); const [url, setUrl] = useState('');
@@ -320,8 +320,8 @@ export function StoryCreate() {
     if (ptrs.current.size) { d.pin = null; d.size0 = items.find((x) => x.id === d.id)?.size; d.rot0 = items.find((x) => x.id === d.id)?.rot || 0; return; }
     drag.current = null; setDragging(null);
     const cur = items.find((x) => x.id === d.id);
-    if (hot && cur) setItems((l) => l.filter((x) => x.id !== d.id));
-    else if (!d.moved && it.kind === 'text') openText(it);
+    if (hot && cur) { if (cur.voice) setAudio((a) => (a?.kind === 'voice' ? null : a)); setItems((l) => l.filter((x) => x.id !== d.id)); }
+    else if (!d.moved && it.kind === 'text' && !it.voice) openText(it);
     setHot(false);
   };
 
@@ -362,6 +362,21 @@ export function StoryCreate() {
     if (rec) { const blob = await rec.stop(); setRec(null); const src = URL.createObjectURL(blob); stopPreview(); setAudio({ src, name: 'Voice note', artist: 'Recorded now', start: 0, blob }); setTool(null); return; }
     try { stopPreview(); setRecSecs(0); setRec(await startRecording()); } catch { notify('Microphone permission is needed to record'); }
   };
+
+  // ---- voice note: a recording that shows on the story as a tap-to-play sticker (kept as the story's audio, marked as a voice note) ----
+  const vnToggle = async () => {
+    if (rec) {
+      const secs = recSecs;
+      const blob = await rec.stop(); setRec(null);
+      const src = URL.createObjectURL(blob); stopPreview();
+      setAudio({ src, name: 'Voice note', artist: 'Voice note', start: 0, blob, kind: 'voice', duration: secs });
+      setItems((l) => [...l.filter((x) => !x.voice), { id: uid(), kind: 'text', voice: true, text: `🎙 Voice note · ${fmt(secs)}`, x: .5, y: .72, rot: 0, color: '#ffffff', style: 'bg', font: 'sans', size: 8 }]);
+      return;
+    }
+    if (audio && audio.kind !== 'voice') return notify('Remove the background music first to add a voice note');
+    try { stopPreview(); setRecSecs(0); setRec(await startRecording()); } catch { notify('Microphone permission is needed to record'); }
+  };
+  const closeVoice = () => { if (rec) { rec.stop().catch(() => {}); setRec(null); } setTool(null); };
 
   // ---- people / audience / mentions ----
   const ppl = people.data || [];
@@ -433,7 +448,7 @@ export function StoryCreate() {
 
       {/* ============ stage ============ */}
       <div className="se-stage" ref={stage}>
-        <StoryMedia item={item} muted={!!audio} videoRef={videoRef} />
+        <StoryMedia item={item} muted={!!audio && audio.kind !== 'voice'} videoRef={videoRef} />
         <div className="se-shade" />
         <div className="so-wrap">
           <StrokeCanvas strokes={strokes} />
@@ -445,7 +460,7 @@ export function StoryCreate() {
         {dragging && <div className={`se-trash ${hot ? 'hot' : ''}`}><Trash2 size={22} /></div>}
         {tool === 'draw' && <div className="se-draw-layer" onPointerDown={drawDown} onPointerMove={drawMove} onPointerUp={drawUp} onPointerCancel={drawUp} />}
         {tool === 'crop' && <div className="se-draw-layer pan" onPointerDown={panDown} onPointerMove={panMove} onPointerUp={() => { pan.current = null; }} />}
-        {audio && !tool && <button className="se-music-chip" onClick={() => setTool('music')}><Music size={14} /> {audio.name}<i role="button" aria-label="Remove music" onClick={(e) => { e.stopPropagation(); setAudio(null); }}><X size={13} /></i></button>}
+        {audio && audio.kind !== 'voice' && !tool && <button className="se-music-chip" onClick={() => setTool('music')}><Music size={14} /> {audio.name}<i role="button" aria-label="Remove music" onClick={(e) => { e.stopPropagation(); setAudio(null); }}><X size={13} /></i></button>}
       </div>
 
       {/* ============ top bar ============ */}
@@ -457,6 +472,7 @@ export function StoryCreate() {
             <button className={`se-ib ${tr.rot || tr.flip || tr.zoom > 1 || tr.fit === 'cover' ? 'on' : ''}`} aria-label="Crop and rotate" onClick={() => setTool('crop')}><Crop size={21} /></button>
             <button className="se-ib" aria-label="Add sticker" onClick={() => setTool('sticker')}><Smile size={21} /></button>
             <button className="se-ib" aria-label="Add text" onClick={() => openText()}><Type size={21} /></button>
+            <button className={`se-ib ${audio?.kind === 'voice' ? 'on' : ''}`} aria-label="Add voice note" onClick={() => setTool('voice')}><Mic size={21} /></button>
             <button className={`se-ib ${strokes.length ? 'on' : ''}`} aria-label="Draw" onClick={() => setTool('draw')}><Pencil size={21} /></button>
           </div>
         </div>
@@ -512,6 +528,21 @@ export function StoryCreate() {
           </div>
           <input className="se-range" type="range" min="4" max="16" step=".5" value={draft.size} aria-label="Text size" onChange={(e) => setDraft({ ...draft, size: +e.target.value })} />
           <div className="se-colors">{COLORS.map((c) => <button key={c} aria-label={`Colour ${c}`} className={draft.color === c ? 'on' : ''} style={{ background: c }} onClick={() => setDraft({ ...draft, color: c })} />)}</div>
+        </div>
+      )}
+
+      {/* ============ voice note ============ */}
+      {tool === 'voice' && (
+        <div className="se-text se-voice">
+          <div className="se-text-top">
+            <button className="se-ib" aria-label="Close" onClick={closeVoice}><X size={22} /></button>
+            <span className="se-hint">{rec ? 'Recording voice note' : 'Voice note'}</span>
+            <button className="se-done" onClick={closeVoice} disabled={!!rec}>Done</button>
+          </div>
+          <div className="se-voice-mid">
+            <button className={`se-rec ${rec ? 'on' : ''}`} aria-label={rec ? 'Stop recording' : 'Start recording'} onClick={vnToggle}>{rec ? <Square size={26} fill="#fff" /> : <Mic size={30} />}</button>
+            <p>{rec ? `Recording… ${fmt(recSecs)} — tap to stop and add it to your story` : audio?.kind === 'voice' ? `Voice note added (${fmt(audio.duration || 0)}). Tap to record it again` : 'Tap to record a voice note. Viewers tap its sticker to listen'}</p>
+          </div>
         </div>
       )}
 

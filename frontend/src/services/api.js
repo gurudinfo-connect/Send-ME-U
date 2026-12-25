@@ -155,7 +155,7 @@ const flattenStoryItem = (i) => {
   const m = i.meta && typeof i.meta === 'object' ? i.meta : {};
   const am = i.audioMeta || m.audioMeta || {};
   return { ...i, filter: i.filter ?? m.filter, transform: i.transform ?? m.transform, overlay: i.overlay ?? m.overlay, mentions: i.mentions ?? m.mentions,
-    audio: typeof i.audio === 'string' && i.audio ? { src: i.audio, name: am.name || am.title || 'Music', artist: am.artist, start: am.start || 0 } : (i.audio || null) };
+    audio: typeof i.audio === 'string' && i.audio ? { src: i.audio, name: am.name || am.title || 'Music', artist: am.artist, start: am.start || 0, kind: am.kind } : (i.audio || null) };
 };
 const db = {
   conversations: clone(mock.conversations), events: clone(mock.events), media: clone(mock.media),
@@ -566,7 +566,7 @@ export const api = {
       : audience.id === 'public' ? { privacy: 'everyone' }
       : audience.id === 'except' ? { privacy: 'followers', excludedIds: JSON.stringify(audience.ids || []) }
       : { privacy: 'followers' };
-    const f = form({ ...opts, trimStart: p.trim?.start, trimEnd: p.trim?.end, media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start } }) });
+    const f = form({ ...opts, trimStart: p.trim?.start, trimEnd: p.trim?.end, media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start, kind: p.audio.kind } }) });
     return http.post('/stories', f, multipart);
   }, () => {
     const mine = db.stories[0];

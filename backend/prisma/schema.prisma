@@ -155,6 +155,7 @@ model User {
   status          AccountStatus @default(ACTIVE)
   suspendedReason String?
   isPrivate       Boolean       @default(false)
+  isPremium       Boolean       @default(false) // premium account: shows the profile ribbon (set by billing later)
   verified        Boolean       @default(false)
   emailVerifiedAt DateTime?
   phoneVerifiedAt DateTime?

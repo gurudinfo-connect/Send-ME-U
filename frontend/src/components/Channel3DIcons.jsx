@@ -2,10 +2,30 @@ import React from 'react';
 
 // Self-contained, vector 3D-style channel artwork. No image hosting, font or extra package required.
 const PALETTES = {
+  'Kids Only': ['#fff3c4', '#ffb36b', '#ff6d8a'],
+  Dance: ['#ffe0f0', '#ff8cc6', '#d64aa0'],
+  Movies: ['#3a3f66', '#5c6bc0', '#283593'],
+  Cooking: ['#ffe9c7', '#ffa94d', '#f06a1d'],
+  Science: ['#d6fff0', '#4fd1a5', '#1b9e77'],
+  'Life Skills': ['#fff6cc', '#ffd54a', '#f29b11'],
+  'International Politics': ['#d9f0ff', '#4aa8e8', '#1d5fb0'],
+  Explore: ['#e3ffe8', '#6fdc8c', '#1f9d55'],
   'Daily Smiles': ['#fff2b8', '#ffb64b', '#e67831'],
   Hiring: ['#b4efff', '#5ba8fb', '#3458d3'],
   'Classical Dance': ['#ffd8e8', '#fb84b0', '#bc429d'],
   Singing: ['#e1d1ff', '#9c81fa', '#6445cd'],
+};
+
+// Simple flat glyphs for the newer channels (64 x 64 artwork, drawn on top of the coloured tile)
+const GLYPHS = {
+  'Kids Only': '<ellipse cx="22" cy="24" rx="9" ry="11" fill="#ff5d7a"/><ellipse cx="42" cy="22" rx="9" ry="11" fill="#ffd23f"/><ellipse cx="32" cy="34" rx="9" ry="11" fill="#4fc3f7"/><path d="M22 35q-2 8 2 16M42 33q2 8-2 16M32 45v8" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>',
+  Dance: '<circle cx="32" cy="14" r="5" fill="#fff"/><path d="M32 21L30 36L24 50M30 36L40 50M32 24L20 18M32 24L44 17" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
+  Movies: '<rect x="12" y="26" width="40" height="26" rx="3" fill="#fff"/><path d="M12 19H52V26H12Z" fill="#fff"/><path d="M18 19L24 26M28 19L34 26M38 19L44 26" stroke="#283593" stroke-width="3"/>',
+  Cooking: '<path d="M14 30H50V44Q50 52 42 52H22Q14 52 14 44Z" fill="#fff"/><rect x="10" y="26" width="44" height="5" rx="2.5" fill="#fff"/><path d="M24 20q-3-4 0-8M32 20q-3-4 0-8M40 20q-3-4 0-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M50 36h7" stroke="#fff" stroke-width="4" stroke-linecap="round"/>',
+  Science: '<path d="M26 10H38M28 10V26L16 48Q14 54 22 54H42Q50 54 48 48L36 26V10" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M20 42H44L48 48Q49 52 44 52H20Q15 52 16 48Z" fill="#7cf2c2"/><circle cx="30" cy="46" r="2.5" fill="#fff"/><circle cx="38" cy="40" r="1.8" fill="#fff"/>',
+  'Life Skills': '<path d="M32 10C22 10 17 18 19 26C20 31 24 33 25 38H39C40 33 44 31 45 26C47 18 42 10 32 10Z" fill="#fff"/><rect x="25" y="40" width="14" height="4" rx="2" fill="#fff"/><rect x="27" y="46" width="10" height="4" rx="2" fill="#fff"/><path d="M28 24L32 30L36 24" stroke="#f5a524" stroke-width="2.5" fill="none" stroke-linejoin="round"/>',
+  'International Politics': '<circle cx="32" cy="32" r="20" fill="#fff"/><ellipse cx="32" cy="32" rx="9" ry="20" fill="none" stroke="#3b5bdb" stroke-width="2"/><path d="M12 32H52M16 22H48M16 42H48" stroke="#3b5bdb" stroke-width="2" fill="none"/>',
+  Explore: '<circle cx="32" cy="32" r="21" fill="#fff"/><circle cx="32" cy="32" r="16" fill="none" stroke="#1f9d55" stroke-width="2"/><path d="M32 16L37 32L32 48L27 32Z" fill="#ff5d7a"/><path d="M32 16L27 32H37Z" fill="#fff"/>',
 };
 
 export default function Channel3DIcon({ name }) {
@@ -113,7 +133,8 @@ export default function Channel3DIcon({ name }) {
             <ellipse cx="53.5" cy="23.5" rx="3.6" ry="2.5" transform="rotate(-25 53.5 23.5)" fill="#FFF8BB" />
           </>
         )}
-      </svg>
+      {GLYPHS[name] && <g dangerouslySetInnerHTML={{ __html: GLYPHS[name] }} />}
+        </svg>
     </span>
   );
 }

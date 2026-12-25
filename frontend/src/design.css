@@ -3078,3 +3078,46 @@ button.pp-stat:active { background: var(--line); }
 .mrow.selecting .bubble { pointer-events: none; }
 .mrow.selected .bubble { box-shadow: 0 0 0 3px rgba(47, 107, 255, .45); }
 .mrow.selecting:not(.selected) .bubble { opacity: .85; }
+
+/* ===== Swipe to reply in chat ===== */
+.mrow { position: relative; }
+.bubble { touch-action: pan-y; }
+.swipe-reply { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: rgba(47, 107, 255, .16); color: #2f6bff; pointer-events: none; z-index: 1; }
+.quote { border-left: 3px solid #2f6bff; background: rgba(47, 107, 255, .09); border-radius: 8px; padding: 6px 9px; margin-bottom: 6px; font-size: 13px; max-width: 100%; }
+.quote b { display: block; font-size: 12px; color: #2f6bff; margin-bottom: 1px; }
+.quote span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.composer.cv { position: relative; }
+.reply-bar { position: absolute; left: 12px; right: 12px; bottom: 100%; margin-bottom: 6px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--cv-surface, #fff); border-left: 3px solid #2f6bff; box-shadow: var(--cv-shadow); z-index: 3; }
+.reply-bar > svg { color: #2f6bff; flex: none; }
+.reply-bar .rb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.reply-bar .rb-text b { color: #2f6bff; font-size: 12.5px; }
+.reply-bar .rb-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+.reply-bar button { flex: none; width: 30px; height: 30px; border: 0; background: none; color: inherit; display: grid; place-items: center; }
+
+/* ===== Streak snap camera: 16:9 viewfinder and preview ===== */
+.snap-cam .snap-view { flex: none; width: calc(100% - 20px); height: auto; aspect-ratio: 16 / 9; }
+.snap-pick .snap-prev { height: auto; min-height: 0; aspect-ratio: 16 / 9; }
+
+/* ===== Story text editor: the typing box must take touch and typing (it reuses the sticker class) ===== */
+.se-text-mid textarea.so-item { user-select: text; -webkit-user-select: text; touch-action: manipulation; pointer-events: auto; }
+
+/* ===== Voice notes on stories ===== */
+.se-voice-mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 0 24px; text-align: center; color: #fff; }
+.se-voice-mid p { margin: 0; font-size: 15px; opacity: .9; max-width: 300px; }
+.story-card .so-wrap .so-item.voice { pointer-events: auto; cursor: pointer; }
+
+/* ===== Profile share sheet (QR) and QR scanner ===== */
+.tm-share-acts { display: flex; gap: 10px; margin-top: 12px; width: 100%; }
+.tm-share-acts button { flex: 1; border: 0; border-radius: 999px; padding: 10px 12px; background: #1236c9; color: #fff; font-weight: 600; cursor: pointer; }
+.tm-share-acts button + button { background: #e7ebfb; color: #1236c9; }
+.tag-row { margin: 4px 0 12px; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.tag-chips button { border: 0; border-radius: 999px; padding: 6px 12px; background: #e7ebfb; color: #1236c9; font-weight: 600; cursor: pointer; }
+.qrs { position: fixed; inset: 0; z-index: 90; background: #0d0f14; color: #fff; display: flex; flex-direction: column; }
+.qrs-top { display: flex; align-items: center; justify-content: space-between; padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px; }
+.qrs-top button { width: 42px; height: 42px; border-radius: 50%; border: 0; background: #1d2029; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.qrs-view { position: relative; flex: 1; margin: 0 14px; border-radius: 24px; overflow: hidden; background: #000; }
+.qrs-view video { width: 100%; height: 100%; object-fit: cover; }
+.qrs-frame { position: absolute; inset: 18% 14%; border: 3px solid rgba(255, 255, 255, .85); border-radius: 22px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .35); }
+.qrs-hint { text-align: center; color: #cdd6ff; padding: 16px 24px calc(24px + env(safe-area-inset-bottom, 0px)); margin: 0; }
+.qrs-retry { margin: 0 auto calc(24px + env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 999px; padding: 10px 22px; background: #1236c9; color: #fff; font-weight: 600; }

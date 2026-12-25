@@ -42,7 +42,7 @@ export default function Streaks() {
 
   return (
     <div className="screen st-page">
-      <AppHeader back title="Streaks" fallback="/home" />
+      <AppHeader back title="Vision streaks" fallback="/home" />
       <div className="scroll">
         {st.loading && <ListSkeleton n={3} />}
         {st.error && <ErrorState message={st.error} onRetry={st.reload} />}

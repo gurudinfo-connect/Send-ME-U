@@ -30,6 +30,10 @@ export const normUsername = (s: string) => s.trim().replace(/^@/, '').toLowerCas
 export const isEmail = (s: string) => /^\S+@\S+\.\S+$/.test(s);
 export const USERNAME_RE = /^[a-z0-9._]{3,30}$/;
 export const RESERVED = new Set(['admin', 'administrator', 'support', 'help', 'sendmeu', 'send.me.u', 'root', 'system', 'moderator', 'official']);
+const reservedKey = (u: string) => u.replace(/[._]/g, '');
+const RESERVED_KEYS = new Set([...RESERVED].map(reservedKey));
+// Only the USERNAME is checked (never the display name). Separators are ignored, so "a.d.m.i.n" and "send_me_u" count as reserved too.
+export const isReservedUsername = (u: string) => RESERVED.has(u) || RESERVED_KEYS.has(reservedKey(u));
 
 export const userInclude = { profile: true } as const;
 
@@ -37,13 +41,14 @@ type UserWithProfile = { id: string; fullName: string; username: string; verifie
 /** Minimal public card used in lists, chat headers, viewers, etc. */
 export const card = (u: UserWithProfile) => ({
   id: u.id, name: u.fullName, handle: `@${u.username}`, username: u.username, avatar: toAvatarUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), verified: !!u.verified,
+  gender: u.profile?.gender ?? '', isPremium: !!u.isPremium,
 });
 
 export const meDto = (u: any, extra: Record<string, unknown> = {}) => ({
   id: u.id, name: u.fullName, fullName: u.fullName, handle: u.username, username: u.username, email: u.email, phone: u.phone ?? '',
   about: u.profile?.about ?? '', gender: u.profile?.gender ?? '', bio: u.profile?.bio ?? '', links: u.profile?.links ?? '', title: u.profile?.title ?? '', location: u.profile?.location ?? '',
   website: u.profile?.website ?? '', skills: u.profile?.skills ?? [], interests: u.profile?.interests ?? [],
-  avatar: toAvatarUrl(u.profile?.avatarUrl), isPrivate: u.isPrivate, verified: u.verified, role: u.role,
+  avatar: toAvatarUrl(u.profile?.avatarUrl), isPrivate: u.isPrivate, isPremium: !!u.isPremium, verified: u.verified, role: u.role,
   dateOfBirth: u.dateOfBirth ? u.dateOfBirth.toISOString().slice(0, 10) : null,
   emailVerified: !!u.emailVerifiedAt, phoneVerified: !!u.phoneVerifiedAt, createdAt: u.createdAt, ...extra,
 });

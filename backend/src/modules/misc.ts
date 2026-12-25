@@ -136,7 +136,7 @@ miscRouter.post('/channels/:id/follow', validate({ params: idParam }), wrap(asyn
 miscRouter.delete('/channels/:id/follow', validate({ params: idParam }), wrap(async (req, res) => { await prisma.channelFollower.deleteMany({ where: { channelId: req.params.id, userId: req.user.id } }); res.json({ following: false }); }));
 
 // Featured channels accept clips from logged-in members. Other channels are owner-only.
-const featuredNames = new Set(['Daily Smiles', 'Hiring', 'Classical Dance', 'Singing']);
+const featuredNames = new Set(['Kids Only', 'Dance', 'Singing', 'Movies', 'Cooking', 'Science', 'Life Skills', 'International Politics', 'Hiring', 'Explore']);
 const clipDto = (clip: any) => ({
   id: clip.id, channelId: clip.channelId, title: clip.title, caption: clip.caption,
   mediaUrl: toUrl(clip.mediaKey), thumbnailUrl: toUrl(clip.thumbKey),

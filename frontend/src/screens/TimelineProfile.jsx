@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import PremiumRibbon from '../premium/PremiumRibbon';
 import { useNavigate } from 'react-router-dom';
 import {
   Settings,
@@ -8,6 +9,7 @@ import {
   UserRound,
   Link2,
   QrCode,
+  ScanLine,
   UserCircle2,
   CircleDot,
   Camera,
@@ -44,6 +46,8 @@ export default function TimelineProfile() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [menu, setMenu] = useState(false);  // long-press menu (big photo + actions)
   const [qr, setQr] = useState(null);       // data-URL of the profile QR code
+  const [shareQr, setShareQr] = useState(null); // QR shown in the Share sheet
+  const [shareOpen, setShareOpen] = useState(false);
 
   // Does this account have an active story right now? Only then does the coloured ring show around the photo.
   const stories = useAsync(() => api.stories(), []);
@@ -126,6 +130,14 @@ export default function TimelineProfile() {
       setQr(await QR.toDataURL(profileUrl, { width: 640, margin: 2, errorCorrectionLevel: 'M' }));
     } catch { notify('Could not create the QR code'); }
   };
+  // Share: the sheet shows a QR code of the profile link, plus the usual share / copy actions
+  const openShare = async () => {
+    try {
+      const QR = (await import('qrcode')).default;
+      setShareQr(await QR.toDataURL(profileUrl, { width: 640, margin: 2, errorCorrectionLevel: 'M' }));
+      setShareOpen(true);
+    } catch { notify('Could not create the QR code'); }
+  };
   // The picker must open inside the tap itself: mobile browsers (iOS Safari especially) block a file dialog opened from a timer.
   // "Edit avatar" opens the avatar creator (build a 3D-style avatar, or use a photo from the gallery)
   const editAvatar = () => { setMenu(false); nav('/profile/avatar'); };
@@ -186,17 +198,17 @@ export default function TimelineProfile() {
         <button
           type="button"
           aria-label="Share profile"
-          onClick={shareProfile}
+          onClick={openShare}
         >
           <Share2 size={22} />
         </button>
 
         <button
           type="button"
-          aria-label={t('Edit profile')}
-          onClick={() => nav('/profile/edit')}
+          aria-label="Scan QR code"
+          onClick={() => nav('/scan')}
         >
-          <Pencil size={22} />
+          <ScanLine size={22} />
         </button>
 
         <button
@@ -210,7 +222,7 @@ export default function TimelineProfile() {
 
       <main className="scroll timeline-me-scroll">
         <section className="timeline-me-hero">
-          <div className="timeline-me-top">
+          <div className={`timeline-me-top ${user.isPremium ? 'has-ribbon' : ''}`}>
             {/* Followers sits left of the photo, Following right of it (Posts moved to the tabs below) */}
             <div className="tm-col">
               <div className="timeline-me-stat left" role="button" tabIndex={0} onClick={() => setSheet('followers')} onKeyDown={x => x.key === 'Enter' && setSheet('followers')}>
@@ -241,6 +253,7 @@ export default function TimelineProfile() {
               )}
               <span className="tm-cam"><Plus size={18} strokeWidth={3} /></span>
               {avatarBusy && <span className="tm-busy">…</span>}
+              <PremiumRibbon user={user} className="under-dp" />
             </button>
             <input ref={storyInput} type="file" accept="image/*,video/*" hidden onChange={pickStory} />
             <input ref={avatarInput} type="file" accept="image/*" onChange={pickAvatar} style={HIDDEN_FILE} tabIndex={-1} aria-hidden="true" />
@@ -318,6 +331,20 @@ export default function TimelineProfile() {
         <button type="button" className="menu-row" onClick={createAvatar}><span className="ic" style={{ background: '#e2f7ec', color: '#0f8a55' }}><UserCircle2 size={20} /></span><span className="grow">Create avatar</span></button>
         {avatar && <button type="button" className="menu-row" onClick={removePhoto}><span className="ic" style={{ background: '#ffe1ec', color: '#ff4d6d' }}><Trash2 size={20} /></span><span className="grow" style={{ color: '#ff4d6d' }}>Remove current photo</span></button>}
       </Modal>
+
+      {shareOpen && (
+        <div className="tm-pop qr" role="dialog" aria-modal="true" aria-label="Share profile" onClick={() => setShareOpen(false)}>
+          <div className="tm-qr share" onClick={x => x.stopPropagation()}>
+            <img src={shareQr} alt={`QR code for @${handle}`} />
+            <b>@{handle}</b>
+            <small>Scan this with Send ME/U to follow</small>
+            <div className="tm-share-acts">
+              <button type="button" onClick={() => { setShareOpen(false); shareProfile(); }}>Share link</button>
+              <button type="button" onClick={() => { setShareOpen(false); copyLink(); }}>Copy link</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {qr && (
         <div className="tm-pop qr" role="dialog" aria-modal="true" aria-label="Profile QR code" onClick={() => setQr(null)}>

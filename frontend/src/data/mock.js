@@ -72,11 +72,17 @@ export const stories = [
 ];
 
 export const channels = [
-  { id: 'ch1', name: 'Daily Smiles', logo: A('ch-nooneCares'), icon: 'image', last: 'Positive moments and good-news updates', time: '9:07 AM', unread: 0, about: 'Small good things, every morning.', category: 'Featured' },
-  { id: 'ch2', name: 'Hiring', logo: A('ch-freshers'), icon: 'link', last: 'Jobs, internships and career updates', time: '9:12 AM', unread: 0, about: 'Job opportunities and hiring updates.', category: 'Featured' },
-  { id: 'ch4', name: 'Classical Dance', logo: A('ch-dance', 'svg'), icon: 'image', last: 'Bharatanatyam and other classical dance performances', time: '8:30 AM', unread: 0, about: 'Classical dance forms, performances and practice.', category: 'Featured' },
-  { id: 'ch3', name: 'Singing', logo: A('ch-singing', 'svg'), icon: 'image', last: 'Vocal performances and covers', time: '8:35 AM', unread: 0, about: 'Vocals, covers and singing tips.', category: 'Featured' },
-];
+  ['Kids Only', 'Fun, safe and educational videos for kids'],
+  ['Dance', 'Classical and modern dance performances'],
+  ['Singing', 'Music, vocal performances and covers'],
+  ['Movies', 'Film reviews, trailers and cinema talk'],
+  ['Cooking', 'Recipes, kitchen tips and food stories'],
+  ['Science', 'Experiments, discoveries and science explained'],
+  ['Life Skills', 'Everyday skills for independent living'],
+  ['International Politics', 'World affairs, diplomacy and global news'],
+  ['Hiring', 'Jobs, internships and career opportunities'],
+  ['Explore', 'Discover new channels, ideas and interests'],
+].map(([name, about], i) => ({ id: `ch${i + 1}`, name, logo: null, icon: 'image', last: about, time: `9:${String(i * 3).padStart(2, '0')} AM`, unread: 0, about, category: 'Featured' }));
 
 export const activity = [
   { id: 'a1', userId: 'u1', name: 'Priya Sharma', avatar: A('tl-priya'), ago: '32 mins ago', text: 'Shared 4 photos from her weekend trip to Coorg 🌿', thumb: A('act-coorg', 'jpg'), more: '+3' },
