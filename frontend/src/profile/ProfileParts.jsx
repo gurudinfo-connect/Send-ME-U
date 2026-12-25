@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { TaggedButton } from '../components/Tagged';
+import { TagLayer } from '../components/Mention';
 import { VoicePlay } from '../components/PostVoice';
 import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, Bookmark, Check, Flag, Heart, ImageOff, Lock, MessageCircle, MoreVertical, Play, Pause, Send, Trash2, Unlock, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 import { Empty, ErrorState, ListSkeleton, Modal, Watermark, clearAsyncCache, useAsync } from '../components/ui';
@@ -65,9 +66,10 @@ export function PostGrid({ items, onOpen }) {
             p.poster ? <img src={p.poster} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; const v = e.currentTarget.nextElementSibling; if (v?.tagName === 'VIDEO') v.style.display = 'block'; }} /> : null
           ) : <img src={p.src} alt="" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement?.classList.add('broken'); }} />}
           {p.type === 'video' && <video className="pf-reel-thumb-video" src={p.video || p.src || undefined} muted playsInline preload="metadata" aria-hidden="true" style={p.poster ? { display: 'none' } : undefined} />}
+          {p.publishAt && <span className="pf-sched">Scheduled</span>}
           {p.locked && <span className="pf-lock" aria-label="Locked: only you can see this"><Lock size={13} /></span>}
           {p.type === 'video' && <span className="pf-badge"><Play size={13} fill="currentColor" />{p.duration}</span>}
-          <span className="pf-hover"><i><Heart size={15} fill="currentColor" />{fmtCount(p.likes)}</i><i><MessageCircle size={15} fill="currentColor" />{fmtCount(p.comments)}</i></span>
+          <span className="pf-hover">{!p.hideLikes && <i><Heart size={15} fill="currentColor" />{fmtCount(p.likes)}</i>}<i><MessageCircle size={15} fill="currentColor" />{fmtCount(p.comments)}</i></span>
         </button>
       ))}
     </div>
@@ -102,6 +104,7 @@ export function PostMenu({ post, canManage, onClose, onChanged, onRemoved }) {
     onChanged?.({ id: post.id, locked: !post.locked });
     onClose();
   });
+  const flip = (key, done) => run(() => api.updatePost(post.id, { [key]: !post[key] }), () => { notify(done); onChanged?.({ id: post.id, [key]: !post[key] }); onClose(); });
   const remove = () => run(() => api.deletePost(post.id), () => { notify(`${what === 'reel' ? 'Reel' : 'Post'} deleted`); onRemoved?.(post); });
   const report = reason => run(() => api.reportPost(post.id, reason), () => { notify('Thanks. We will review this and take action if it breaks the rules.'); onClose(); });
 
@@ -118,6 +121,14 @@ export function PostMenu({ post, canManage, onClose, onChanged, onRemoved }) {
             <button className="pm-row" disabled={busy} onClick={lock}>
               {post.locked ? <Unlock size={22} /> : <Lock size={22} />}
               <span><b>{post.locked ? 'Unlock' : 'Lock'}</b><small>{post.locked ? `Let people see this ${what} again` : `Stays on your profile, but only you can see it`}</small></span>
+            </button>
+            <button className="pm-row" disabled={busy} onClick={() => flip('commentsOff', post.commentsOff ? 'Commenting is on' : 'Commenting is off')}>
+              <MessageCircle size={22} />
+              <span><b>{post.commentsOff ? 'Turn on commenting' : 'Turn off commenting'}</b></span>
+            </button>
+            <button className="pm-row" disabled={busy} onClick={() => flip('hideLikes', post.hideLikes ? 'Like count is visible' : 'Like count is hidden')}>
+              <Heart size={22} />
+              <span><b>{post.hideLikes ? 'Show like count' : 'Hide like count'}</b></span>
             </button>
             <button className="pm-row danger" disabled={busy} onClick={() => setView('delete')}>
               <Trash2 size={22} />
@@ -287,11 +298,12 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove, 
           wheelAt.current = Date.now(); step(e.deltaY > 0 ? 1 : -1);
         }}
       >
+        {src && !mediaError && <TagLayer key={`l-${post.id}`} people={post.tagged} />}
         <div className="pv-reel">{post.voice && <VoicePlay key={post.id} src={post.voice} />}<TaggedButton key={`t-${post.id}`} people={post.tagged} /></div>
         {src && (
           <video key={post.id} ref={videoRef} className="smu-reels-video" src={src}
             poster={post.poster || undefined} autoPlay muted={muted} loop playsInline preload="auto"
-            onError={() => setMediaError(true)} onClick={togglePlay} aria-label="Tap to pause or play reel" />
+            onError={() => setMediaError(true)} onClick={togglePlay} aria-label={post.altText || 'Tap to pause or play reel'} />
         )}
         {(!src || mediaError) && <div className="smu-reels-error" role="alert"><ImageOff size={34} /><b>This reel is no longer available</b><span>{lostHint(me?.id === post.userId, 'reel')}</span></div>}
         {paused && !mediaError && <button className="smu-reels-centerplay" aria-label="Play reel" onClick={togglePlay}><Play size={36} fill="currentColor"/></button>}
@@ -301,8 +313,8 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove, 
           <small>Swipe up for next reel</small>
         </div>
         <div className="smu-reels-actions">
-          <button aria-label={post.liked ? 'Unlike reel' : 'Like reel'} onClick={like}><Heart size={29} fill={post.liked ? '#ff486a' : 'none'} color={post.liked ? '#ff486a' : 'white'}/><small>{post.likes || 0}</small></button>
-          <button aria-label="Comments" onClick={() => setCommentOpen(true)}><MessageCircle size={29}/><small>{post.comments || 0}</small></button>
+          <button aria-label={post.liked ? 'Unlike reel' : 'Like reel'} onClick={like}><Heart size={29} fill={post.liked ? '#ff486a' : 'none'} color={post.liked ? '#ff486a' : 'white'}/><small>{post.hideLikes && me?.id !== post.userId ? '' : post.likes || 0}</small></button>
+          {!post.commentsOff && <button aria-label="Comments" onClick={() => setCommentOpen(true)}><MessageCircle size={29}/><small>{post.comments || 0}</small></button>}
           <button aria-label="Share reel" onClick={share}><Send size={29}/></button>
           <button aria-label={post.saved ? 'Unsave reel' : 'Save reel'} onClick={save}><Bookmark size={29} fill={post.saved ? 'white' : 'none'}/></button>
           <button aria-label={muted ? 'Unmute reel' : 'Mute reel'} onClick={() => { setMuted(m => !m); if (videoRef.current) videoRef.current.muted = !muted; }}>{muted ? <VolumeX size={27}/> : <Volume2 size={27}/>}</button>
@@ -395,24 +407,27 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove, canMan
         <div className="pv-media">
         {post.voice && <VoicePlay src={post.voice} />}
         <TaggedButton people={post.tagged} />
+          {!broken && <TagLayer people={post.tagged} />}
           {video && post.src
             ? <video src={post.src} poster={post.poster} controls playsInline preload="metadata" />
             : broken
               ? <div className="pv-broken" role="alert"><ImageOff size={34} /><b>This {video ? 'video' : 'photo'} is no longer available</b><span>{lostHint(me?.id === post.userId, video ? 'video' : 'post')}</span></div>
-              : <img src={video ? post.poster : post.src} alt={post.caption || `Post by ${post.owner.name}`} onError={() => setBroken(true)} />}
+              : <img src={video ? post.poster : post.src} alt={post.altText || post.caption || `Post by ${post.owner.name}`} onError={() => setBroken(true)} />}
           {!broken && (video ? post.src || post.poster : post.src) && <Watermark />}
           {video && !post.src && <span className="pv-play" aria-hidden><Play size={34} fill="currentColor" /></span>}
           {video && post.duration && <span className="pf-badge"><Play size={13} fill="currentColor" />{post.duration}</span>}
         </div>
         <div className="pv-actions">
           <button className={`like ${post.liked ? 'on' : ''}`} aria-pressed={post.liked} aria-label={post.liked ? 'Unlike' : 'Like'} onClick={like}><Heart size={26} fill={post.liked ? 'currentColor' : 'none'} /></button>
-          <button aria-label="Comment" onClick={() => inputRef.current?.focus()}><MessageCircle size={26} /></button>
+          {!post.commentsOff && <button aria-label="Comment" onClick={() => inputRef.current?.focus()}><MessageCircle size={26} /></button>}
           <button aria-label="Share" onClick={share}><Send size={25} /></button>
           <button className={`end ${post.saved ? 'on' : ''}`} aria-pressed={post.saved} aria-label={post.saved ? 'Remove from saved' : 'Save'} onClick={save}><Bookmark size={25} fill={post.saved ? 'currentColor' : 'none'} /></button>
         </div>
-        <div className="pv-likes">{post.likes === 1 ? '1 like' : `${post.likes.toLocaleString()} likes`}</div>
+        {post.publishAt && <p className="pv-none">Scheduled for {new Date(post.publishAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}. Only you can see it until then.</p>}
+        {(!post.hideLikes || me?.id === post.userId) && <div className="pv-likes">{post.likes === 1 ? '1 like' : `${post.likes.toLocaleString()} likes`}</div>}
         {post.caption && <p className="pv-cap"><b>{post.owner.name}</b> {post.caption}</p>}
         <div className="pv-date">{new Date(post.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</div>
+        {post.commentsOff ? <p className="pv-none">Comments are turned off.</p> : <>
         <h4 className="pv-ch">Comments{post.comments > 0 ? ` (${post.comments})` : ''}</h4>
         {comments.loading && !comments.data && <ListSkeleton n={2} />}
         {comments.error && <ErrorState message={comments.error} onRetry={comments.reload} />}
@@ -423,12 +438,13 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove, canMan
             <p><b>{c.name}</b> {c.text}<small>{timeAgo(c.at)}</small></p>
           </div>
         ))}
+        </>}
       </div>
       {menuOpen && <PostMenu post={post} canManage={canManage} onClose={() => setMenuOpen(false)} onChanged={update} onRemoved={p => { setMenuOpen(false); onRemove?.(p); onClose(); }} />}
-      <form className="pv-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      {!post.commentsOff && <form className="pv-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={inputRef} value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" aria-label="Add a comment" />
         <button type="submit" disabled={!text.trim() || sending}>Post</button>
-      </form>
+      </form>}
     </div>
   );
 }

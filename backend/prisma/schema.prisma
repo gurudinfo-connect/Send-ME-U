@@ -497,11 +497,17 @@ model Post {
   createdAt  DateTime  @default(now())
 
   user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  commentsOff Boolean   @default(false)
+  hideLikes   Boolean   @default(false)
+  altText     String?
+  // set only while a scheduled post is waiting; the job clears it when the post goes live
+  publishAt   DateTime?
   likes    PostLike[]
   saves    PostSave[]
   comments PostComment[]
   tags     PostTag[]
 
+  @@index([publishAt])
   @@index([userId, mediaType, createdAt(sort: Desc)])
   @@map("posts")
 }
@@ -549,6 +555,9 @@ model PostComment {
 model PostTag {
   postId String @db.Uuid
   userId String @db.Uuid
+  // where the @username label sits on the photo/video (0..1 of the media)
+  x      Float?
+  y      Float?
 
   post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

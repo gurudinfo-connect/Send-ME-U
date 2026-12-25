@@ -19,6 +19,7 @@ export default function QrScan() {
   const busy = useRef(false);
   const [hint, setHint] = useState('Starting the camera…');
   const [failed, setFailed] = useState(false);
+  const [caught, setCaught] = useState(false); // a profile code was read: the scan line stops
 
   useEffect(() => {
     let alive = true; let stream = null; let timer = 0; let detector = null;
@@ -29,17 +30,23 @@ export default function QrScan() {
       const username = parseProfileCode(text);
       if (!username) { setHint('That is not a Send ME/U profile code. Try another'); busy.current = false; return; }
       if (username === myName) { notify('That is your own profile'); nav('/profile', { replace: true }); return; }
-      setHint(`Found @${username}. Following…`);
+      setCaught(true);
+      setHint(`Found @${username}. Opening profile…`);
       try {
         const rows = await api.people({ q: username, limit: 30 });
         const p = (Array.isArray(rows) ? rows : []).find((r) => String(r.username || '').toLowerCase() === username);
         if (!p) throw new Error('That profile could not be found');
-        const out = await api.follow(p.id);
-        clearAsyncCache();
-        notify(out?.requested ? `Follow request sent to ${p.name}` : `Following ${p.name}`);
+        // the profile opens even if following fails
+        try {
+          const out = await api.follow(p.id);
+          clearAsyncCache();
+          notify(out?.requested ? `Follow request sent to ${p.name}` : `Following ${p.name}`);
+        } catch (e) { notify(errMsg(e)); }
+        if (!alive) return;
         nav(`/people/${p.id}`, { replace: true });
       } catch (e) {
         notify(errMsg(e));
+        setCaught(false);
         setHint(IDLE_HINT);
         busy.current = false;
       }
@@ -96,7 +103,11 @@ export default function QrScan() {
       </header>
       <div className="qrs-view">
         <video ref={video} playsInline muted />
-        <div className="qrs-frame" aria-hidden="true" />
+        {!failed && (
+          <div className={'qrs-frame' + (caught ? ' caught' : '')} aria-hidden="true">
+            <i className="qrs-line" />
+          </div>
+        )}
       </div>
       <canvas ref={canvas} style={{ display: 'none' }} />
       <p className="qrs-hint" role="status">{hint}</p>

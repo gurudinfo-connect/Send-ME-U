@@ -93,3 +93,9 @@ The 📸 photo-streak count now uses the brand blue (#2f6bff) instead of sky blu
 * **Messages not showing after closing the app.** The chat only listened if the socket already existed, never rejoined its room after a reconnect, and never refetched. It now connects its own socket, rejoins on every reconnect, and merges missed messages when the app returns to the foreground. Edited/deleted messages also update live. Socket falls back to long-polling when websockets are blocked.
 * **Refresh everywhere.** `smu:resume` (app foreground / network back / socket reconnect) and `smu:data-changed` (server `feed:changed`) make every list refetch quietly, without a loading flash. Reels merge in new clips and preload the next one.
 * **Crash recovery.** After an app update, a missing screen file reloads the app once instead of crashing.
+
+## QR scanner, @mentions, More options (this build)
+* Scan area is a square like the QR code, with a scan line that moves up and down and turns green when a code is read. The profile opens even if following fails.
+* Post, reel and story: type letters to get matching people (photo + username). Typing @ in a caption works too. Names can be dragged onto the photo/video; tapping one opens the profile.
+* More options: schedule, turn off commenting, hide like count (both also in the post's 3-dot menu), add to your story, alt text.
+* Needs the backend from the same build (migration `20261226000000_post_options`). Scheduled posts are published by the background jobs (`RUN_JOBS=true`).

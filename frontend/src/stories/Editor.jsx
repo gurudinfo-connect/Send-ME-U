@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { MentionPicker, userName } from '../components/Mention';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Maximize2, Minimize2, AtSign, Check, ChevronUp, Crop, FlipHorizontal, ImagePlus, Mic, Music, Pause, Pencil, Play, RotateCw, Send, Smile, Sparkles, Square, Trash2, Type, Undo2, Upload, Users, X, Globe2 } from 'lucide-react';
 import { Avatar, useAsync, clearAsyncCache } from '../components/ui';
@@ -49,7 +50,7 @@ export function StoryCreate() {
 
   const [file, setFile] = useState(null); const [url, setUrl] = useState('');
   const [tool, setTool] = useState(null); // text | sticker | draw | crop | music | filters | mention | audience
-  const [caption, setCaption] = useState(''); const [mentions, setMentions] = useState([]);
+  const [caption, setCaption] = useState('');
   const [filter, setFilter] = useState('none');
   const [tr, setTr] = useState({ rot: 0, flip: false, zoom: 1, x: 0, y: 0, fit: 'contain' });
   const [items, setItems] = useState([]); const [strokes, setStrokes] = useState([]);
@@ -220,7 +221,13 @@ export function StoryCreate() {
 
   // ---- people / audience / mentions ----
   const ppl = people.data || [];
-  const addMention = (p) => { const tag = `@${p.name.split(' ')[0]}`; setCaption((c) => `${c}${c && !c.endsWith(' ') ? ' ' : ''}${tag} `); setMentions((m) => (m.includes(p.id) ? m : [...m, p.id])); setTool(null); };
+  // a mention is a draggable @name sticker; dragging it to the bin removes the mention too
+  const mentioned = items.filter((x) => x.mention).map((x) => ({ id: x.mention, username: x.text.slice(1) }));
+  const toggleMention = (p) => {
+    if (mentioned.some((m) => m.id === p.id)) { setItems((l) => l.filter((x) => x.mention !== p.id)); return; }
+    setItems((l) => [...l, { id: uid(), kind: 'text', mention: p.id, text: `@${userName(p)}`, x: .5, y: Math.min(.9, .4 + mentioned.length * .09), size: 7, rot: 0, color: '#ffffff', style: 'bg', font: 'sans' }]);
+    setTool(null);
+  };
   const audLabel = audience.id === 'except' ? `Story (${audience.ids.length} selected)` : { contacts: 'Story (Contacts)', close: 'Story (Close friends)', public: 'Story (Public)' }[audience.id];
 
   // ---- post ----
@@ -232,7 +239,7 @@ export function StoryCreate() {
         return;
       }
       const trim = clip && (clip.start > 0.05 || clip.end < clip.duration - 0.05) ? { start: +clip.start.toFixed(2), end: +clip.end.toFixed(2) } : null;
-      const result = await api.createStory({ trim, file, caption, mentions, filter, transform: tr, overlay: { strokes, items }, audio, audience, closeFriendsIds });
+      const result = await api.createStory({ trim, file, caption, mentions: mentioned.map((m) => m.id), filter, transform: tr, overlay: { strokes, items }, audio, audience, closeFriendsIds });
       clearAsyncCache();
       const storyId = result?.id || result?.userId && `s-${result.userId}`;
       notify('Story posted');
@@ -446,7 +453,7 @@ export function StoryCreate() {
             {tool === 'mention' && (
               <>
                 <div className="se-sheet-h"><b>Mention someone</b><button className="icon-btn" aria-label="Close" onClick={() => setTool(null)}><X size={20} /></button></div>
-                <div className="se-people">{ppl.map((p) => <button key={p.id} onClick={() => addMention(p)}><Avatar src={p.avatar} size={42} /><span><b>{p.name}</b><small>{p.handle}</small></span></button>)}</div>
+                <MentionPicker chosen={mentioned} onToggle={toggleMention} max={20} autoFocus />
               </>
             )}
             {tool === 'audience' && (

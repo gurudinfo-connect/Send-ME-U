@@ -73,6 +73,20 @@ export async function expireStories(now = new Date()) {
   return { stories: rows.length };
 }
 
+/** Scheduled posts go live: they are dated from the chosen time and tagged people are told now. */
+export async function publishScheduledPosts(now = new Date()) {
+  const due = await prisma.post.findMany({ where: { publishAt: { lte: now }, deletedAt: null }, include: { user: { select: { fullName: true, status: true } }, tags: { select: { userId: true } } }, take: 100 });
+  let published = 0;
+  for (const p of due) {
+    const claimed = await prisma.post.updateMany({ where: { id: p.id, publishAt: p.publishAt }, data: { publishAt: null, createdAt: p.publishAt! } });
+    if (!claimed.count) continue;
+    published += 1;
+    if (p.user.status !== 'ACTIVE' || p.archivedAt || p.lockedAt) continue;
+    for (const t of p.tags) await notify({ userId: t.userId, actorId: p.userId, type: 'SYSTEM', title: p.user.fullName, body: 'Tagged you in a post', data: { postId: p.id } });
+  }
+  return { published };
+}
+
 /** Old drafts nobody finished (30 days) go away with their files. */
 export async function purgeStoryDrafts(now = new Date()) {
   const old = await prisma.storyDraft.findMany({ where: { updatedAt: { lt: new Date(now.getTime() - 30 * MS.day) } }, select: { id: true, mediaUrl: true }, take: 200 });
@@ -195,6 +209,7 @@ const every = (name: string, ms: number, fn: () => Promise<unknown>, lockMs = ms
 };
 
 export function startJobs() {
+  every('posts.publish', 30_000, () => publishScheduledPosts());
   every('calls.expire', 15_000, () => expireCalls());
   every('messages.expire', 30_000, () => expireMessages());
   every('snaps.expire', 60_000, () => expireSnaps());

@@ -288,7 +288,7 @@ const profileOf = wrap(async (req, res) => {
   const iBlocked = await prisma.blockedUser.findUnique({ where: { blockerId_blockedId: { blockerId: me, blockedId: id } } });
   if (iBlocked) return res.json({ id: target.id, name: target.fullName, handle: `@${target.username}`, avatar: toAvatarUrl(target.profile?.avatarUrl), blocked: true });
   const [row] = await personRows(me, [target]);
-  const posts = await prisma.post.count({ where: { userId: id, deletedAt: null, archivedAt: null, lockedAt: null } });
+  const posts = await prisma.post.count({ where: { userId: id, deletedAt: null, archivedAt: null, lockedAt: null, publishAt: null } });
   const p = target.profile;
   const [friends, profileLikes, mine] = await Promise.all([
     friendsCount(id), profileLikeCount(id),
@@ -302,13 +302,15 @@ usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 export const postDto = (p: any, me: string, extra: { liked?: boolean; saved?: boolean }) => ({
   id: p.id, userId: p.userId, type: p.mediaType, src: toUrl(p.mediaUrl), voice: toUrl(p.voiceKey), poster: toUrl(p.posterUrl || (p.mediaType === 'image' ? p.mediaUrl : null)),
   video: p.mediaType === 'video' ? toUrl(p.mediaUrl) : undefined, duration: mmss(p.durationS), caption: p.caption, createdAt: p.createdAt, archived: !!p.archivedAt, locked: !!p.lockedAt,
-  likes: p._count?.likes ?? 0, liked: !!extra.liked, saved: !!extra.saved, comments: p._count?.comments ?? 0,
+  commentsOff: !!p.commentsOff, hideLikes: !!p.hideLikes, altText: p.altText ?? '', publishAt: p.publishAt ?? null,
+  // a hidden like count is only sent to the owner
+  likes: p.hideLikes && p.userId !== me ? 0 : p._count?.likes ?? 0, liked: !!extra.liked, saved: !!extra.saved, comments: p._count?.comments ?? 0,
   owner: card(p.user),
-  tagged: (p.tags ?? []).map((t: any) => ({ id: t.userId, name: t.user.fullName, avatar: toAvatarUrl(t.user.profile?.avatarThumbUrl || t.user.profile?.avatarUrl) })),
+  tagged: (p.tags ?? []).map((t: any) => ({ id: t.userId, username: t.user.username, x: t.x ?? null, y: t.y ?? null, name: t.user.fullName, avatar: toAvatarUrl(t.user.profile?.avatarThumbUrl || t.user.profile?.avatarUrl) })),
 });
 async function postsFor(me: string, where: Prisma.PostWhereInput, take = 60) {
   // what other people may see: not archived, not locked (the owner still sees their own locked posts)
-  const posts = await prisma.post.findMany({ where: { deletedAt: null, archivedAt: null, OR: [{ lockedAt: null }, { userId: me }], ...where }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } }, orderBy: { createdAt: 'desc' }, take });
+  const posts = await prisma.post.findMany({ where: { deletedAt: null, archivedAt: null, AND: [{ OR: [{ lockedAt: null }, { userId: me }] }, { OR: [{ publishAt: null }, { userId: me }] }], ...where }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } }, orderBy: { createdAt: 'desc' }, take });
   const ids = posts.map((p) => p.id);
   const [likes, saves] = await Promise.all([
     prisma.postLike.findMany({ where: { userId: me, postId: { in: ids } }, select: { postId: true } }),
@@ -324,7 +326,7 @@ usersRouter.get('/:id/posts', validate({ params: idParam, query: z.object({ tab:
   if (!(await canViewContent(me, target))) return res.json({ locked: true, items: [] });
   const hidden = await blockedIds(me);
   const where: Prisma.PostWhereInput = tab === 'tagged'
-    ? { tags: { some: { userId: id } }, userId: { notIn: [...hidden] }, user: { OR: [{ isPrivate: false }, { followers: { some: { followerId: me } } }, { id: me }] } }
+    ? { tags: { some: { userId: id } }, publishAt: null, userId: { notIn: [...hidden] }, user: { OR: [{ isPrivate: false }, { followers: { some: { followerId: me } } }, { id: me }] } }
     : tab === 'archived' ? { userId: me, archivedAt: { not: null } }
     : tab === 'reels'
       ? { userId: id, mediaType: 'video', isReel: true }
@@ -487,7 +489,7 @@ const postVisible = async (me: string, postId: string) => {
   const p = await prisma.post.findFirst({ where: { id: postId, deletedAt: null }, include: { user: true } });
   if (!p || p.user.status !== 'ACTIVE') throw notFound('This post is no longer available');
   if (p.userId !== me) {
-    if (p.archivedAt || p.lockedAt) throw notFound('This post is no longer available');
+    if (p.archivedAt || p.lockedAt || p.publishAt) throw notFound('This post is no longer available');
     if (await isBlockedBetween(me, p.userId)) throw notFound('This post isn’t available');
     if (!(await canViewContent(me, p.user))) throw new HttpError(403, 'This account is private');
   }
@@ -495,16 +497,42 @@ const postVisible = async (me: string, postId: string) => {
 };
 // Shared by the one-shot upload and the resumable (chunked) upload below.
 async function makePost(userId: string, f: { buffer: Buffer; originalname: string; mimetype: string; size: number }, posterFile: { buffer: Buffer; originalname: string; mimetype: string; size: number } | undefined, body: any) {
+  const publishAt = scheduleTime(body.publishAt);
   const saved = await saveUpload(f, { folder: 'posts', accept: ['image', 'video'], thumb: 480 });
   let poster = saved.thumbKey;
   if (saved.kind === 'video' && posterFile) poster = (await saveUpload(posterFile, { folder: 'posts', accept: ['image'], maxDim: 1080 })).key;
   const caption = String(body.caption || '').slice(0, 2200);
-  const tagIds: string[] = [].concat(body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== userId).slice(0, 10);
+  const asked: string[] = [].concat(body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== userId).slice(0, 10);
+  // only real, active people who have not blocked me (and whom I have not blocked) can be tagged
+  const hidden = new Set(await blockedIds(userId));
+  const real = asked.length ? await prisma.user.findMany({ where: { id: { in: asked }, status: 'ACTIVE' }, select: { id: true } }) : [];
+  const tagIds = real.map((u) => u.id).filter((id) => !hidden.has(id));
+  const pos = tagPositions(body.tagPos);
+  const flag = (v: unknown) => v === '1' || v === 'true' || v === true;
+  const altText = String(body.altText || '').trim().slice(0, 500) || null;
   // videos are Reels unless the app says they were posted as a normal post (older apps send no kind, so they stay Reels)
   const isReel = saved.kind === 'video' ? String(body.kind || 'reel') !== 'post' : false;
-  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', isReel, mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, tags: { create: tagIds.map((id) => ({ userId: id })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } } });
-  for (const uid of tagIds) await notify({ userId: uid, actorId: userId, type: 'SYSTEM', title: post.user.fullName, body: 'Tagged you in a post', data: { postId: post.id } });
+  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', isReel, mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, altText, publishAt, commentsOff: flag(body.commentsOff), hideLikes: flag(body.hideLikes), tags: { create: tagIds.map((id) => ({ userId: id, ...pos.get(id) })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } } });
+  // a scheduled post tells the tagged people when it goes live (see publishScheduledPosts)
+  if (!publishAt) for (const uid of tagIds) await notify({ userId: uid, actorId: userId, type: 'SYSTEM', title: post.user.fullName, body: 'Tagged you in a post', data: { postId: post.id } });
   return postDto(post, userId, {});
+}
+// '{"<userId>":[x,y]}' from the app; anything malformed is ignored
+function tagPositions(raw: unknown) {
+  const out = new Map<string, { x: number; y: number }>();
+  try {
+    for (const [id, v] of Object.entries(JSON.parse(String(raw || '{}')) as Record<string, unknown>)) {
+      if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && n >= 0 && n <= 1)) out.set(id, { x: v[0] as number, y: v[1] as number });
+    }
+  } catch { /* no positions */ }
+  return out;
+}
+// Empty = post now. Otherwise a time between 1 minute and 75 days from now.
+function scheduleTime(raw: unknown) {
+  if (!raw) return null;
+  const at = new Date(String(raw)); const wait = at.getTime() - Date.now();
+  if (!(wait >= 60_000 && wait <= 75 * 86_400_000)) throw bad('Pick a time between 1 minute and 75 days from now');
+  return at;
 }
 socialRouter.post('/posts', uploadLimiter, uploadVideo.fields([{ name: 'media', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {
   const files = req.files as Record<string, Express.Multer.File[]>;
@@ -577,7 +605,7 @@ socialRouter.post('/posts/:id/voice', uploadLimiter, validate({ params: idParam 
   const p = await prisma.post.findFirst({ where: { id: req.params.id as string, userId: req.user.id, deletedAt: null }, select: { id: true, voiceKey: true } });
   if (!p || !req.file) throw bad('Voice could not be added');
   const saved = await saveUpload(req.file, { folder: 'posts', accept: ['voice'] }); // same rule as chat voice notes
-  const post = await prisma.post.update({ where: { id: p.id }, data: { voiceKey: saved.key } });
+  const post = await prisma.post.update({ where: { id: p.id }, data: { voiceKey: saved.key }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } } });
   await removeObject(p.voiceKey);
   res.json(postDto(post, req.user.id, {}));
 }));
@@ -600,16 +628,23 @@ socialRouter.delete('/posts/:id/archive', validate({ params: idParam }), flagPos
 socialRouter.post('/posts/:id/lock', validate({ params: idParam }), flagPost('lockedAt', true));
 socialRouter.delete('/posts/:id/lock', validate({ params: idParam }), flagPost('lockedAt', false));
 const likeCount = (postId: string) => prisma.postLike.count({ where: { postId } });
+const shownLikes = async (p: { id: string; userId: string; hideLikes: boolean }, me: string) => (p.hideLikes && p.userId !== me ? 0 : likeCount(p.id));
+// the owner can change these after posting (the post's 3-dot menu)
+socialRouter.patch('/posts/:id', validate({ params: idParam, body: z.object({ commentsOff: z.boolean().optional(), hideLikes: z.boolean().optional() }) }), wrap(async (req, res) => {
+  const r = await prisma.post.updateMany({ where: { id: req.params.id, userId: req.user.id, deletedAt: null }, data: req.body });
+  if (!r.count) throw notFound('Post not found');
+  res.json({ ok: true, ...req.body });
+}));
 socialRouter.post('/posts/:id/like', validate({ params: idParam }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);
   const had = await prisma.postLike.findUnique({ where: { postId_userId: { postId: p.id, userId: req.user.id } } });
   if (!had) await prisma.postLike.create({ data: { postId: p.id, userId: req.user.id } });
-  res.json({ liked: true, likes: await likeCount(p.id) });
+  res.json({ liked: true, likes: await shownLikes(p, req.user.id) });
 }));
 socialRouter.delete('/posts/:id/like', validate({ params: idParam }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);
   await prisma.postLike.deleteMany({ where: { postId: p.id, userId: req.user.id } });
-  res.json({ liked: false, likes: await likeCount(p.id) });
+  res.json({ liked: false, likes: await shownLikes(p, req.user.id) });
 }));
 socialRouter.post('/posts/:id/save', validate({ params: idParam }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);
@@ -622,12 +657,14 @@ socialRouter.delete('/posts/:id/save', validate({ params: idParam }), wrap(async
 }));
 socialRouter.get('/posts/:id/comments', validate({ params: idParam }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);
+  if (p.commentsOff) return res.json([]);
   const hidden = await blockedIds(req.user.id);
   const rows = await prisma.postComment.findMany({ where: { postId: p.id, userId: { notIn: hidden } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'asc' }, take: 200 });
   res.json(rows.map((c) => ({ id: c.id, userId: c.userId, name: c.user.fullName, avatar: toAvatarUrl(c.user.profile?.avatarThumbUrl || c.user.profile?.avatarUrl), text: c.body, at: c.createdAt })));
 }));
 socialRouter.post('/posts/:id/comments', validate({ params: idParam, body: z.object({ text: z.string().trim().min(1, 'Write a comment first').max(500, 'Comments can be up to 500 characters') }) }), wrap(async (req, res) => {
   const p = await postVisible(req.user.id, req.params.id);
+  if (p.commentsOff) throw new HttpError(403, 'Comments are turned off for this post');
   const c = await prisma.postComment.create({ data: { postId: p.id, userId: req.user.id, body: req.body.text }, include: { user: { include: { profile: true } } } });
   if (p.userId !== req.user.id) await notify({ userId: p.userId, actorId: req.user.id, type: 'SYSTEM', title: 'New comment', body: `${c.user.fullName}: ${c.body.slice(0, 80)}`, data: { postId: p.id }, push: false });
   res.status(201).json({ id: c.id, userId: c.userId, name: c.user.fullName, avatar: toAvatarUrl(c.user.profile?.avatarThumbUrl || c.user.profile?.avatarUrl), text: c.body, at: c.createdAt });

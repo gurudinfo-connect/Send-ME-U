@@ -471,7 +471,7 @@ export const api = {
   // follow requests I have received (server only: the demo has no incoming requests)
   followRequests: () => call(() => http.get('/follow-requests'), () => []),
   respondFollowRequest: (id, accept) => call(() => (accept ? http.post(`/follow-requests/${id}/accept`) : http.delete(`/follow-requests/${id}`)), () => ({ ok: true })),
-  createPost: async ({ file, poster = null, kind = 'post', caption = '', tags = [], onProgress, onStatus }) => {
+  createPost: async ({ file, poster = null, kind = 'post', caption = '', tags = [], tagPos = {}, commentsOff = false, hideLikes = false, altText = '', publishAt = '', onProgress, onStatus }) => {
   if (!file) throw new Error('Choose an image or video');
   // 1) shrink big phone videos on the device first (30-80 MB -> a few MB): this is what stops "connection dropped"
   let durationS = null;
@@ -493,6 +493,11 @@ export const api = {
     data.append('caption', caption);
     if (durationS) data.append('durationS', String(durationS));
     tags.slice(0, 10).forEach((id) => data.append('tags', id));
+    if (tags.length) data.append('tagPos', JSON.stringify(tagPos));
+    if (commentsOff) data.append('commentsOff', '1');
+    if (hideLikes) data.append('hideLikes', '1');
+    if (altText.trim()) data.append('altText', altText.trim());
+    if (publishAt) data.append('publishAt', publishAt);
     return data;
   };
   // 3) upload; if the connection drops BEFORE the file finished sending (so nothing was saved), retry automatically
@@ -516,6 +521,7 @@ export const api = {
   throw lastErr;
 },
   // post interactions
+  updatePost: (id, b) => call(() => http.patch(`/posts/${id}`, b), () => ({ ok: true, ...b })),
   likePost: (id) => call(() => http.post(`/posts/${id}/like`), () => { const p = findPost(id); postState.liked[id] = true; keepPosts(); return { liked: true, likes: postView(p).likes }; }),
   unlikePost: (id) => call(() => http.delete(`/posts/${id}/like`), () => { const p = findPost(id); postState.liked[id] = false; keepPosts(); return { liked: false, likes: postView(p).likes }; }),
   savePost: (id) => call(() => http.post(`/posts/${id}/save`), () => { findPost(id); postState.saved[id] = true; keepPosts(); return { saved: true }; }),

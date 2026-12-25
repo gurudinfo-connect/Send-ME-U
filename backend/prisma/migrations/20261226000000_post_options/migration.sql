@@ -1,0 +1,7 @@
+ALTER TABLE "posts" ADD COLUMN "commentsOff" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "posts" ADD COLUMN "hideLikes" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "posts" ADD COLUMN "altText" TEXT;
+ALTER TABLE "posts" ADD COLUMN "publishAt" TIMESTAMP(3);
+ALTER TABLE "post_tags" ADD COLUMN "x" DOUBLE PRECISION;
+ALTER TABLE "post_tags" ADD COLUMN "y" DOUBLE PRECISION;
+CREATE INDEX "posts_publishAt_idx" ON "posts"("publishAt");

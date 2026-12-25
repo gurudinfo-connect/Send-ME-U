@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { VoiceRecorder } from './PostVoice';
 import { createPortal } from 'react-dom';
-import { Plus, Camera, Video, Images, Clapperboard, Tag, X, Archive, ChevronDown, ChevronLeft, Check, FolderOpen } from 'lucide-react';
+import { Plus, SlidersHorizontal, ChevronRight, Camera, Video, Images, Clapperboard, Tag, X, Archive, ChevronDown, ChevronLeft, Check, FolderOpen } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { useAuth, useUI } from '../store';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { PostGrid, PostViewer } from '../profile/ProfileParts';
 import { clearAsyncCache } from './ui';
+import { MentionPicker, MentionStrip, TagLayer, tagSpot, userName } from './Mention';
+import { MoreOptions, NO_OPTIONS, scheduleProblem } from './PostOptions';
 import { drawTall } from '../media/camera';
 import { t } from '../i18n';
 import { gallery as snapGallery, asFile } from '../streaks/gallery';
@@ -43,8 +45,8 @@ export default function ProfilePosts({ onChanged }) {
   const [caption, setCaption] = useState('');
   const [voice, setVoice] = useState(null);
   const [tags, setTags] = useState([]);
-  const [tagSearch, setTagSearch] = useState('');
-  const [people, setPeople] = useState([]);
+  const [opts, setOpts] = useState(NO_OPTIONS);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
@@ -279,7 +281,8 @@ export default function ProfilePosts({ onChanged }) {
     setCaption('');
     setVoice(null);
     setTags([]);
-    setTagSearch('');
+    setOpts(NO_OPTIONS);
+    setMoreOpen(false);
     setStep('pick');
     setPicks(old => { revokePicks(old); return []; });
   };
@@ -287,7 +290,6 @@ export default function ProfilePosts({ onChanged }) {
   const openCreator = type => {
     resetCreator();
     setCreateType(type);
-    api.people({ connected: true, limit: 100 }).then(r => setPeople(Array.isArray(r) ? r : [])).catch(() => setPeople([]));
     // photos saved from the in-app camera show up in the grid too
     snapGallery.list().then(rows => {
       const snaps = rows.slice(0, 60).map(r => ({ id: r.id, file: asFile(r), url: URL.createObjectURL(r.blob), video: false, owned: true }));
@@ -318,6 +320,15 @@ export default function ProfilePosts({ onChanged }) {
   };
 
   const choosePick = pick => { setFile(pick.file); setSelId(pick.id); };
+
+  // tags: picked from the search row, or by typing @name in the caption
+  const toggleTag = p => setTags(old => old.some(x => x.id === p.id) ? old.filter(x => x.id !== p.id) : old.length >= 10 ? old : [...old, p]);
+  const moveTag = (id, x, y) => setTags(old => old.map(p => p.id === id ? { ...p, x, y } : p));
+  const typing = /(?:^|\s)@([\p{L}\p{N}._]*)$/u.exec(caption)?.[1];
+  const mentionInCaption = p => {
+    setCaption(c => c.replace(/@[\p{L}\p{N}._]*$/u, `@${userName(p)} `));
+    if (!tags.some(x => x.id === p.id)) toggleTag(p);
+  };
 
   // A video can have no server-generated poster if ffmpeg is absent.
   // Capture one client-side frame so new reels still show in the profile grid.
@@ -355,13 +366,21 @@ export default function ProfilePosts({ onChanged }) {
 
   const publish = async () => {
     if (!file || posting) return;
+    const late = scheduleProblem(opts);
+    if (late) { notify(late); return; }
 
     setPosting(true);
     setProgress(0);
     try {
       const poster = isVideoFile(file) ? await makeReelPoster(file) : null;
-      const created = await api.createPost({ file, poster, kind: createType === 'reel' ? 'reel' : 'post', caption, tags, onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
+      const created = await api.createPost({ file, poster, kind: createType === 'reel' ? 'reel' : 'post', caption, tags: tags.map(p => p.id), tagPos: Object.fromEntries(tags.map((p, i) => { const at = tagSpot(p, i); return [p.id, [at.x, at.y]]; })), commentsOff: opts.commentsOff, hideLikes: opts.hideLikes, altText: opts.altText, publishAt: opts.schedule ? new Date(opts.when).toISOString() : '', onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
       if (voice && created?.id) await api.addPostVoice(created.id, voice).catch(() => notify('Posted, but your voice could not be added'));
+      if (opts.toStory && !opts.schedule) {
+        setStatus('Adding to your story…');
+        await api.createStory({ file, caption, mentions: tags.map(p => p.id), filter: 'none', transform: { rot: 0, flip: false, zoom: 1, x: 0, y: 0, fit: 'contain' }, overlay: { strokes: [], items: [] }, audience: { id: 'contacts', ids: [] } })
+          .catch(e => notify(`Posted, but not added to your story: ${errMsg(e)}`));
+      }
+      const scheduled = opts.schedule;
       const targetTab = createType === 'reel' ? 'reels' : 'posts';
 
       closeCreator();
@@ -371,7 +390,7 @@ export default function ProfilePosts({ onChanged }) {
       const result = await api.userPosts(user.id, targetTab);
       setItems(result.items || []);
       onChanged?.();
-      notify('Published successfully');
+      notify(scheduled ? 'Scheduled. Only you can see it until then.' : 'Published successfully');
     } catch (error) {
       notify(uploadErrMsg(error));
     } finally {
@@ -528,37 +547,26 @@ export default function ProfilePosts({ onChanged }) {
                 {file && (isVideoFile(file)
                   ? <video src={previewUrl} controls playsInline />
                   : <img src={previewUrl} alt="Selected post" />)}
+                <TagLayer people={tags} onMove={moveTag} />
               </div>
+              {tags.length > 0 && <p className="cx-muted tl-hint">Drag a name to place it on the {createType}</p>}
 
               <VoiceRecorder value={voice} onChange={setVoice} notify={notify} />
 
               <textarea
-                placeholder="Write a caption..."
+                placeholder="Write a caption... type @ to mention"
                 value={caption}
                 maxLength={2200}
                 onChange={e => setCaption(e.target.value)}
               />
+              {typing != null && <MentionStrip term={typing} selected={tags.map(p => p.id)} onPick={mentionInCaption} />}
 
-              <div className="tg-head">
-                <h3>Tag friends</h3>
-                <input type="search" aria-label="Search friends" placeholder="Search" value={tagSearch} onChange={e => setTagSearch(e.target.value)} />
-              </div>
-              <div className="cx-tags">
-                {people.filter(p => (p.friend || p.isFollowing) && `${p.name} ${p.handle || ''}`.toLowerCase().includes(tagSearch.trim().toLowerCase())).map(p => (
-                  <label key={p.id} className={tags.includes(p.id) ? 'on' : ''}>
-                    <input
-                      type="checkbox"
-                      checked={tags.includes(p.id)}
-                      disabled={!tags.includes(p.id) && tags.length >= 10}
-                      onChange={e => setTags(old =>
-                        e.target.checked ? [...old, p.id] : old.filter(id => id !== p.id)
-                      )}
-                    />
-                    <span>{p.name}</span>
-                  </label>
-                ))}
-                {!people.some(p => p.friend || p.isFollowing) && <p className="cx-muted">No friends to tag yet</p>}
-              </div>
+              <h3>Tag friends</h3>
+              <MentionPicker chosen={tags} onToggle={toggleTag} />
+
+              <button type="button" className="po-more" onClick={() => setMoreOpen(true)}>
+                <SlidersHorizontal size={20} /> <span>More options{opts.schedule && opts.when ? ' · Scheduled' : ''}</span> <ChevronRight size={20} />
+              </button>
 
               {posting && (
                 <div className="cx-progress" aria-live="polite">
@@ -575,6 +583,8 @@ export default function ProfilePosts({ onChanged }) {
               <button type="button" role="tab" aria-selected={createType === 'reel'} className={createType === 'reel' ? 'on' : ''} onClick={() => switchMode('reel')}>REEL</button>
             </nav>
           )}
+
+          {moreOpen && <MoreOptions value={opts} onChange={setOpts} kind={createType} onClose={() => setMoreOpen(false)} />}
 
           {cameraOpen && (
             <div className="cx-camera">

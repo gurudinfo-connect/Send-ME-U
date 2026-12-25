@@ -286,7 +286,7 @@ miscRouter.get('/timeline/activity', wrap(async (req, res) => {
   const following = (await prisma.follow.findMany({ where: { followerId: me }, select: { followeeId: true } })).map((f) => f.followeeId).filter((i) => !hidden.includes(i));
   if (!following.length) return res.json([]);
   const [posts, stories] = await Promise.all([
-    prisma.post.findMany({ where: { userId: { in: following }, deletedAt: null, archivedAt: null, lockedAt: null, createdAt: { gt: new Date(Date.now() - 7 * 864e5) } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 30 }),
+    prisma.post.findMany({ where: { userId: { in: following }, deletedAt: null, archivedAt: null, lockedAt: null, publishAt: null, createdAt: { gt: new Date(Date.now() - 7 * 864e5) } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 30 }),
     prisma.story.findMany({ where: { userId: { in: following }, deletedAt: null, archivedAt: null, expiresAt: { gt: new Date() }, privacy: { in: ['EVERYONE', 'FOLLOWERS'] } }, include: { user: { include: { profile: true } } }, orderBy: { createdAt: 'desc' }, take: 30 }),
   ]);
   const privacySettings = await prisma.storyPrivacySettings.findMany({ where: { userId: { in: following } }, select: { userId: true, hiddenIds: true } });
