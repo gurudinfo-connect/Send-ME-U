@@ -135,7 +135,7 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
   const chosen = (e) => {
     const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
     const isVideo = f.type.startsWith('video');
-    if (!isVideo && !f.type.startsWith('image')) return notify('Only photos and videos can be sent as snaps');
+    if (!isVideo && !f.type.startsWith('image')) return notify('Only photos and videos can be sent as Visions');
     stopStream(); setFilterId('normal'); setRaw({ blob: f, kind: isVideo ? 'video' : 'image', durationMs: undefined }); setStep('preview');
   };
   const retake = () => { reset(); start(); };
@@ -177,19 +177,19 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
     const ok = res.filter((r) => r.status === 'fulfilled').length;
     setSending(false);
     if (!ok) return notify(uploadErrMsg(res[0].reason) || errMsg(res[0].reason));
-    notify(ok === ids.length ? `Snap sent to ${ok} ${ok === 1 ? 'person' : 'people'}` : `Sent to ${ok} of ${ids.length}. The rest failed`);
+    notify(ok === ids.length ? `Vision sent to ${ok} ${ok === 1 ? 'person' : 'people'}` : `Sent to ${ok} of ${ids.length}. The rest failed`);
     onSent?.(); close();
   };
 
   const secs = Math.ceil(recMs / 1000);
   const C = 2 * Math.PI * 44; // ring length (r = 44)
   return (
-    <div className="snap cs" role="dialog" aria-modal="true" aria-label="Send a snap">
+    <div className="snap cs" role="dialog" aria-modal="true" aria-label="Send a Vision">
       <input ref={upload} type="file" accept="image/*,video/*" hidden onChange={chosen} />
       <input ref={native} type="file" accept="image/*,video/*" capture="environment" hidden onChange={chosen} />
       <header className="snap-top">
         <button className="icon-btn" aria-label="Close" onClick={close}><X size={24} /></button>
-        <b>{step === 'capture' ? (recMs ? `● ${secs}s` : people ? 'Vision streak' : 'Snap') : step === 'people' ? 'Send to' : `Snap to ${name || 'chat'}`}</b>
+        <b>{step === 'capture' ? (recMs ? `● ${secs}s` : people ? 'Vision streak' : 'Vision') : step === 'people' ? 'Send to' : 'Send your vision'}</b>
         {step === 'capture' ? <button className="icon-btn" aria-label="Flip camera" onClick={flip} disabled={!live || !!recMs}><SwitchCamera size={22} /></button> : <button className="icon-btn" aria-label="Retake" onClick={retake} disabled={sending}><RotateCcw size={21} /></button>}
       </header>
 
@@ -198,7 +198,7 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
           <div className="snap-view" ref={view} onTouchStart={tStart} onTouchEnd={tEnd} onMouseDown={tStart} onMouseUp={tEnd}>
             {live
               ? <video ref={video} playsInline muted style={{ filter: recMs || getFilter(filterId).css === 'none' ? undefined : getFilter(filterId).css, transform: facing === 'user' ? 'scaleX(-1)' : undefined }} />
-              : <div className="snap-off"><Camera size={40} /><p>Tap for a photo, hold for a video. It is sent as a snap each person can view once.</p></div>}
+              : <div className="snap-off"><Camera size={40} /><p>Tap for a photo, hold for a video. It is sent as a Vision each person can view once.</p></div>}
             <canvas ref={ov} className="snap-ov" aria-hidden />
           </div>
           {recMs ? <div className="cs-hint rec">Release to finish</div> : <FilterStrip value={filterId} onChange={pickFilter} />}
@@ -222,7 +222,7 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
         <div className="cs-pick">
           <div className="cs-prev">
             {raw.kind === 'image'
-              ? (out ? <img src={out.url} alt="Your snap" /> : <div className="snap-wait" />)
+              ? (out ? <img src={out.url} alt="Your Vision" /> : <div className="snap-wait" />)
               : (vurl && <video src={vurl} autoPlay loop playsInline controls={false} onClick={(e) => (e.currentTarget.paused ? e.currentTarget.play() : e.currentTarget.pause())} />)}
           </div>
           {raw.kind === 'image' ? <FilterStrip value={filterId} onChange={pickFilter} label="Photo filters" /> : <div className="cs-hint">Videos are sent as recorded</div>}
@@ -238,7 +238,7 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
       {step === 'people' && (
         <div className="cs-people">
           <button type="button" className={`snap-row cs-all ${allOn ? 'on' : ''}`} role="checkbox" aria-checked={allOn} onClick={toggleAll} disabled={!list.length}>
-            <span className="grow"><b>Select all</b><small>{ids.length ? `${ids.length} of ${list.length} selected` : `Send this snap to all ${list.length} friends`}</small></span>
+            <span className="grow"><b>Select all</b><small>{ids.length ? `${ids.length} of ${list.length} selected` : `Send this Vision to all ${list.length} friends`}</small></span>
             <span className="snap-check">{allOn && <Check size={14} strokeWidth={3} />}</span>
           </button>
           <div className="snap-quick"><span>Each person can view it once</span><span className="snap-qa"><button onClick={streakOnly}>Streak friends only</button></span></div>
@@ -249,7 +249,7 @@ export default function ChatSnap({ open, onClose, onSend, name, chats, streaks =
               return (
                 <button key={c.id} className={`snap-row ${on ? 'on' : ''}`} role="checkbox" aria-checked={on} onClick={() => toggle(c.id)}>
                   <img src={c.avatar} alt="" />
-                  <span className="grow"><b>{c.name}</b><small>{x?.count > 0 ? (x.doneToday || x.me ? 'Streak safe for today' : x.status === 'at_risk' ? 'Streak at risk. A snap keeps it going' : 'Waiting for you today') : 'No streak yet'}</small></span>
+                  <span className="grow"><b>{c.name}</b><small>{x?.count > 0 ? (x.doneToday || x.me ? 'Streak safe for today' : x.status === 'at_risk' ? 'Streak at risk. A Vision keeps it going' : 'Waiting for you today') : 'No streak yet'}</small></span>
                   <StreakBadge s={x} />
                   <span className="snap-check">{on && <Check size={14} strokeWidth={3} />}</span>
                 </button>

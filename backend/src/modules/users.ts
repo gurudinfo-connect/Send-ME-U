@@ -300,14 +300,15 @@ usersRouter.get('/:id/profile', validate({ params: idParam }), profileOf);
 
 // ── posts on a profile ──
 export const postDto = (p: any, me: string, extra: { liked?: boolean; saved?: boolean }) => ({
-  id: p.id, userId: p.userId, type: p.mediaType, src: toUrl(p.mediaUrl), poster: toUrl(p.posterUrl || (p.mediaType === 'image' ? p.mediaUrl : null)),
+  id: p.id, userId: p.userId, type: p.mediaType, src: toUrl(p.mediaUrl), voice: toUrl(p.voiceKey), poster: toUrl(p.posterUrl || (p.mediaType === 'image' ? p.mediaUrl : null)),
   video: p.mediaType === 'video' ? toUrl(p.mediaUrl) : undefined, duration: mmss(p.durationS), caption: p.caption, createdAt: p.createdAt, archived: !!p.archivedAt, locked: !!p.lockedAt,
   likes: p._count?.likes ?? 0, liked: !!extra.liked, saved: !!extra.saved, comments: p._count?.comments ?? 0,
   owner: card(p.user),
+  tagged: (p.tags ?? []).map((t: any) => ({ id: t.userId, name: t.user.fullName, avatar: toAvatarUrl(t.user.profile?.avatarThumbUrl || t.user.profile?.avatarUrl) })),
 });
 async function postsFor(me: string, where: Prisma.PostWhereInput, take = 60) {
   // what other people may see: not archived, not locked (the owner still sees their own locked posts)
-  const posts = await prisma.post.findMany({ where: { deletedAt: null, archivedAt: null, OR: [{ lockedAt: null }, { userId: me }], ...where }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } }, orderBy: { createdAt: 'desc' }, take });
+  const posts = await prisma.post.findMany({ where: { deletedAt: null, archivedAt: null, OR: [{ lockedAt: null }, { userId: me }], ...where }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } }, orderBy: { createdAt: 'desc' }, take });
   const ids = posts.map((p) => p.id);
   const [likes, saves] = await Promise.all([
     prisma.postLike.findMany({ where: { userId: me, postId: { in: ids } }, select: { postId: true } }),
@@ -501,7 +502,8 @@ async function makePost(userId: string, f: { buffer: Buffer; originalname: strin
   const tagIds: string[] = [].concat(body.tags || []).map(String).filter((t) => z.guid().safeParse(t).success && t !== userId).slice(0, 10);
   // videos are Reels unless the app says they were posted as a normal post (older apps send no kind, so they stay Reels)
   const isReel = saved.kind === 'video' ? String(body.kind || 'reel') !== 'post' : false;
-  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', isReel, mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, tags: { create: tagIds.map((id) => ({ userId: id })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } } } });
+  const post = await prisma.post.create({ data: { userId, mediaType: saved.kind === 'video' ? 'video' : 'image', isReel, mediaUrl: saved.key, posterUrl: poster, durationS: Number(body.durationS) || null, caption, tags: { create: tagIds.map((id) => ({ userId: id })) } }, include: { user: { include: { profile: true } }, _count: { select: { likes: true, comments: true } }, tags: { include: { user: { include: { profile: true } } } } } });
+  for (const uid of tagIds) await notify({ userId: uid, actorId: userId, type: 'SYSTEM', title: post.user.fullName, body: 'Tagged you in a post', data: { postId: post.id } });
   return postDto(post, userId, {});
 }
 socialRouter.post('/posts', uploadLimiter, uploadVideo.fields([{ name: 'media', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), wrap(async (req, res) => {
@@ -571,11 +573,19 @@ socialRouter.post('/posts/uploads/:uploadId/complete', uploadLimiter, upload.fie
   res.status(201).json(dto);
 }));
 // Delete = gone for good: the row is soft-deleted AND the photo/video/poster files are removed from storage.
+socialRouter.post('/posts/:id/voice', uploadLimiter, validate({ params: idParam }), upload.single('voice'), wrap(async (req, res) => {
+  const p = await prisma.post.findFirst({ where: { id: req.params.id as string, userId: req.user.id, deletedAt: null }, select: { id: true, voiceKey: true } });
+  if (!p || !req.file) throw bad('Voice could not be added');
+  const saved = await saveUpload(req.file, { folder: 'posts', accept: ['voice'] }); // same rule as chat voice notes
+  const post = await prisma.post.update({ where: { id: p.id }, data: { voiceKey: saved.key } });
+  await removeObject(p.voiceKey);
+  res.json(postDto(post, req.user.id, {}));
+}));
 socialRouter.delete('/posts/:id', validate({ params: idParam }), wrap(async (req, res) => {
-  const p = await prisma.post.findFirst({ where: { id: req.params.id, userId: req.user.id, deletedAt: null }, select: { id: true, mediaUrl: true, posterUrl: true } });
+  const p = await prisma.post.findFirst({ where: { id: req.params.id, userId: req.user.id, deletedAt: null }, select: { id: true, mediaUrl: true, posterUrl: true, voiceKey: true } });
   if (!p) throw notFound('Post not found');
   await prisma.post.update({ where: { id: p.id }, data: { deletedAt: new Date() } });
-  await removeObject(p.mediaUrl); await removeObject(p.posterUrl);
+  await removeObject(p.mediaUrl); await removeObject(p.posterUrl); await removeObject(p.voiceKey);
   res.json({ ok: true });
 }));
 // Archive / lock (and their undo). Owner only.

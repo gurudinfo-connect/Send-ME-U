@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { parentalRouter } from './modules/parental';
 import path from 'node:path';
 import compression from 'compression';
 import cors from 'cors';
@@ -115,6 +116,7 @@ export function createApp(): Express {
   api.use('/backups', backupRouter);
   api.use('/groups', groupsRouter);
   api.use('/stories', storiesRouter);
+  api.use('/parental', parentalRouter);
   api.use('/highlights', highlightsRouter);
   api.use('/streaks', streaksRouter);
   for (const p of ['/couple', '/couples']) api.use(p, coupleRouter);

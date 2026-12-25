@@ -144,6 +144,10 @@ enum EventResponse {
 // ───────────────────────────── identity ─────────────────────────────
 
 model User {
+  parentLinks     ParentLink[] @relation("parent")
+  childLinks      ParentLink[] @relation("child")
+  parentCode      ParentCode?
+  reelViews       ReelView[]
   id              String        @id @default(uuid()) @db.Uuid
   email           String        @unique // stored lower-case
   phone           String?       @unique // E.164-ish, digits and leading +
@@ -484,6 +488,7 @@ model Post {
   isReel     Boolean   @default(true) // a video posted as a Reel (true) or as a normal post (false); images ignore it
   mediaUrl   String
   posterUrl  String?
+  voiceKey   String?   // the owner's recorded voice-over
   durationS  Int?
   caption    String    @default("")
   deletedAt  DateTime?
@@ -1512,4 +1517,37 @@ model ChatBackup {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("chat_backups")
+}
+
+model ParentLink {
+  parentId  String   @db.Uuid
+  childId   String   @db.Uuid
+  createdAt DateTime @default(now())
+  parent    User     @relation("parent", fields: [parentId], references: [id], onDelete: Cascade)
+  child     User     @relation("child", fields: [childId], references: [id], onDelete: Cascade)
+
+  @@id([parentId, childId])
+  @@index([childId])
+  @@map("parent_links")
+}
+
+model ParentCode {
+  parentId  String   @id @db.Uuid
+  code      String   @unique
+  expiresAt DateTime
+  parent    User     @relation(fields: [parentId], references: [id], onDelete: Cascade)
+
+  @@map("parent_codes")
+}
+
+model ReelView {
+  id       String   @id @default(uuid()) @db.Uuid
+  userId   String   @db.Uuid
+  kind     String
+  refId    String   @db.Uuid
+  viewedAt DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, refId])
+  @@map("reel_views")
 }

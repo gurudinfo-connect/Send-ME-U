@@ -270,6 +270,7 @@ export function StoryCreate() {
         {dragging && <div className={`se-trash ${hot ? 'hot' : ''}`}><Trash2 size={22} /></div>}
         {tool === 'draw' && <div className="se-draw-layer" onPointerDown={drawDown} onPointerMove={drawMove} onPointerUp={drawUp} onPointerCancel={drawUp} />}
         {tool === 'crop' && <div className="se-draw-layer pan" onPointerDown={panDown} onPointerMove={panMove} onPointerUp={() => { pan.current = null; }} />}
+        {!audio && !tool && <button className="se-music-chip" onClick={() => setTool('voice')}><Mic size={14} /> Add your voice</button>}
         {audio && audio.kind !== 'voice' && !tool && <button className="se-music-chip" onClick={() => setTool('music')}><Music size={14} /> {audio.name}<i role="button" aria-label="Remove music" onClick={(e) => { e.stopPropagation(); setAudio(null); }}><X size={13} /></i></button>}
       </div>
 
@@ -282,7 +283,7 @@ export function StoryCreate() {
             <button className={`se-ib ${tr.rot || tr.flip || tr.zoom > 1 || tr.fit === 'cover' ? 'on' : ''}`} aria-label="Crop and rotate" onClick={() => setTool('crop')}><Crop size={21} /></button>
             <button className="se-ib" aria-label="Add sticker" onClick={() => setTool('sticker')}><Smile size={21} /></button>
             <button className="se-ib" aria-label="Add text" onClick={() => openText()}><Type size={21} /></button>
-            <button className={`se-ib ${audio?.kind === 'voice' ? 'on' : ''}`} aria-label="Add voice note" onClick={() => setTool('voice')}><Mic size={21} /></button>
+            <button className={`se-ib ${audio?.kind === 'voice' ? 'on' : ''}`} aria-label="Add your voice" onClick={() => setTool('voice')}><Mic size={21} /></button>
             <button className={`se-ib ${strokes.length ? 'on' : ''}`} aria-label="Draw" onClick={() => setTool('draw')}><Pencil size={21} /></button>
           </div>
         </div>

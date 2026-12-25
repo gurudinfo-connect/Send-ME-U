@@ -51,7 +51,7 @@ async function canSee(viewerId: string, s: { userId: string; privacy: string; au
 const itemDto = (s: StoryRow, me: string) => ({
   id: s.id, type: s.type.toLowerCase(), src: toUrl(s.mediaUrl), thumb: toUrl(s.thumbUrl), text: s.textContent ?? undefined, bg: s.bgColor ?? undefined, caption: s.caption ?? undefined,
   meta: s.meta ?? undefined, audio: toUrl(s.audioUrl), audioMeta: s.audioMeta ?? undefined, ago: ago(s.createdAt), createdAt: s.createdAt, expiresAt: s.expiresAt,
-  privacy: s.privacy.toLowerCase(), archivedAt: s.archivedAt ?? undefined, seen: s.userId === me ? true : s.viewers.some((v) => v.viewerId === me), liked: s.reactions.some((r) => r.userId === me),
+  mentionIds: s.mentionIds?.length ? s.mentionIds : ((s.meta as any)?.mentions ?? []), privacy: s.privacy.toLowerCase(), archivedAt: s.archivedAt ?? undefined, seen: s.userId === me ? true : s.viewers.some((v) => v.viewerId === me), liked: s.reactions.some((r) => r.userId === me),
   reaction: s.reactions.find((r) => r.userId === me)?.emoji, ...(s.userId === me ? { viewCount: s.viewers.length, reactionCount: s.reactions.length } : {}),
 });
 
@@ -102,6 +102,11 @@ async function feed(me: string) {
     const dto = items.map((i) => itemDto(i, me)); const mine = user.id === me; const last = items[items.length - 1];
     return { id: `s-${user.id}`, userId: user.id, name: mine ? 'My Story' : user.fullName, avatar: toAvatarUrl(user.profile?.avatarThumbUrl || user.profile?.avatarUrl), cover: dto[dto.length - 1]?.thumb || dto[dto.length - 1]?.src, bg: dto[0]?.thumb || dto[0]?.src, mine, seen: dto.every((d) => d.seen), items: dto, updatedAt: last.createdAt };
   });
+  // names and photos of the people tagged in these stories
+  const tagIds = [...new Set(out.flatMap((g) => g.items.flatMap((i: any) => i.mentionIds)))].filter((x): x is string => /^[0-9a-f-]{36}$/i.test(String(x)));
+  const tagged = tagIds.length ? await prisma.user.findMany({ where: { id: { in: tagIds }, status: 'ACTIVE' }, include: { profile: true } }) : [];
+  const who = new Map(tagged.map((t) => [t.id, { id: t.id, name: t.fullName, avatar: toAvatarUrl(t.profile?.avatarThumbUrl || t.profile?.avatarUrl) }]));
+  for (const g of out) for (const i of g.items as any[]) i.tagged = i.mentionIds.map((x: string) => who.get(x)).filter(Boolean);
   if (!out.some((g) => g.mine)) {
     const u = await prisma.user.findUniqueOrThrow({ where: { id: me }, include: { profile: true } });
     out.push({ id: `s-${me}`, userId: me, name: 'My Story', avatar: toAvatarUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), cover: null as string | null, bg: null as string | null, mine: true, seen: false, items: [] as any[], updatedAt: new Date(0) });

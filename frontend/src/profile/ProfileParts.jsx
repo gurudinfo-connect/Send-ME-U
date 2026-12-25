@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { TaggedButton } from '../components/Tagged';
+import { VoicePlay } from '../components/PostVoice';
 import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, Bookmark, Check, Flag, Heart, ImageOff, Lock, MessageCircle, MoreVertical, Play, Pause, Send, Trash2, Unlock, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 import { Empty, ErrorState, ListSkeleton, Modal, Watermark, clearAsyncCache, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
@@ -175,6 +177,10 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove, 
   const busy = useRef(false);
   const base = list[Math.min(index, list.length - 1)] || initial;
   const post = { ...base, ...(patches[base.id] || {}) };
+  useEffect(() => {
+    const t = setTimeout(() => { api.logReel('post', post.id).catch(() => {}); }, 2000);
+    return () => clearTimeout(t);
+  }, [post.id]);
   const src = post.video || post.src; // Backend intentionally sends video URL in `video`, not `src`.
   const comments = useAsync(() => api.postComments(post.id), [post.id]);
 
@@ -281,6 +287,7 @@ function ReelViewer({ initial, reels, onClose, onChange, onOpenOwner, onRemove, 
           wheelAt.current = Date.now(); step(e.deltaY > 0 ? 1 : -1);
         }}
       >
+        <div className="pv-reel">{post.voice && <VoicePlay key={post.id} src={post.voice} />}<TaggedButton key={`t-${post.id}`} people={post.tagged} /></div>
         {src && (
           <video key={post.id} ref={videoRef} className="smu-reels-video" src={src}
             poster={post.poster || undefined} autoPlay muted={muted} loop playsInline preload="auto"
@@ -386,6 +393,8 @@ function PhotoViewer({ initial, onClose, onChange, onOpenOwner, onRemove, canMan
           <span className="meta"><b>{post.owner.name}{post.owner.verified && <Verified size={15} />}</b><small>{timeAgo(post.createdAt)}</small></span>
         </button>
         <div className="pv-media">
+        {post.voice && <VoicePlay src={post.voice} />}
+        <TaggedButton people={post.tagged} />
           {video && post.src
             ? <video src={post.src} poster={post.poster} controls playsInline preload="metadata" />
             : broken

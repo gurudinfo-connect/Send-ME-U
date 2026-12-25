@@ -48,7 +48,7 @@ export default function SnapGallery({ onBack, onClose, onUse }) {
   };
 
   return (
-    <div className="snap" role="dialog" aria-modal="true" aria-label="Snap gallery">
+    <div className="snap" role="dialog" aria-modal="true" aria-label="Vision gallery">
       <header className="snap-top">
         {select ? <button className="icon-btn" aria-label="Cancel selection" onClick={() => setSelect(null)}><X size={24} /></button>
           : <button className="icon-btn" aria-label="Back to camera" onClick={onBack}><ArrowLeft size={24} /></button>}
@@ -60,7 +60,7 @@ export default function SnapGallery({ onBack, onClose, onUse }) {
       {items.length === 0 ? (
         <div className="snap-gempty">
           <Images size={44} />
-          <b>No saved snaps yet</b>
+          <b>No saved Visions yet</b>
           <p>Take a photo, pick a filter and tap Save. It will show up here.</p>
           <button className="snap-send" style={{ margin: '8px 0 0', padding: '0 28px' }} onClick={onBack}>Open camera</button>
         </div>
@@ -69,7 +69,7 @@ export default function SnapGallery({ onBack, onClose, onUse }) {
           {items.map((it) => {
             const on = !!select?.includes(it.id);
             return (
-              <button key={it.id} role="listitem" className={`snap-gcell ${on ? 'on' : ''}`} aria-label={`Snap from ${when(it.createdAt)}`} onClick={() => tap(it)}>
+              <button key={it.id} role="listitem" className={`snap-gcell ${on ? 'on' : ''}`} aria-label={`Vision from ${when(it.createdAt)}`} onClick={() => tap(it)}>
                 {urls[it.id] && <img src={urls[it.id]} alt="" loading="lazy" />}
                 {select && <span className="snap-check">{on && <Check size={14} strokeWidth={3} />}</span>}
               </button>
@@ -85,7 +85,7 @@ export default function SnapGallery({ onBack, onClose, onUse }) {
             <b>{when(view.createdAt)}</b>
             <button className="icon-btn" aria-label="Delete photo" onClick={() => setConfirm([view.id])}><Trash2 size={22} /></button>
           </header>
-          <div className="snap-gbig">{urls[view.id] && <img src={urls[view.id]} alt="Saved snap" />}</div>
+          <div className="snap-gbig">{urls[view.id] && <img src={urls[view.id]} alt="Saved Vision" />}</div>
           <div className="snap-gact">
             <button onClick={() => toDevice(view)}><Download size={20} /><small>To device</small></button>
             <button onClick={() => toMemories(view)} disabled={busy}><FolderUp size={20} /><small>Memories</small></button>

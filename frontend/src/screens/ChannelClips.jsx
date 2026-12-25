@@ -97,6 +97,13 @@ export default function ChannelClips() {
     return () => observer.disconnect();
   }, [clips]);
 
+  // counted as watched after 2 seconds on screen (used by parental controls)
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setTimeout(() => { api.logReel('clip', active).catch(() => {}); }, 2000);
+    return () => clearTimeout(t);
+  }, [active]);
+
   // Only the currently visible clip plays. Muted autoplay is the browser-safe default.
   useEffect(() => {
     videoRefs.current.forEach((video, clipId) => {

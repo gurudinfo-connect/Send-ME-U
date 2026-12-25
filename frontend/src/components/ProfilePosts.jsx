@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { VoiceRecorder } from './PostVoice';
 import { createPortal } from 'react-dom';
 import { Plus, Camera, Video, Images, Clapperboard, Tag, X, Archive, ChevronDown, ChevronLeft, Check, FolderOpen } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
@@ -40,7 +41,9 @@ export default function ProfilePosts({ onChanged }) {
   const [selId, setSelId] = useState(null);
   const [file, setFile] = useState(null);
   const [caption, setCaption] = useState('');
+  const [voice, setVoice] = useState(null);
   const [tags, setTags] = useState([]);
+  const [tagSearch, setTagSearch] = useState('');
   const [people, setPeople] = useState([]);
   const [posting, setPosting] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -274,7 +277,9 @@ export default function ProfilePosts({ onChanged }) {
     setFile(null);
     setSelId(null);
     setCaption('');
+    setVoice(null);
     setTags([]);
+    setTagSearch('');
     setStep('pick');
     setPicks(old => { revokePicks(old); return []; });
   };
@@ -355,7 +360,8 @@ export default function ProfilePosts({ onChanged }) {
     setProgress(0);
     try {
       const poster = isVideoFile(file) ? await makeReelPoster(file) : null;
-      await api.createPost({ file, poster, kind: createType === 'reel' ? 'reel' : 'post', caption, tags, onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
+      const created = await api.createPost({ file, poster, kind: createType === 'reel' ? 'reel' : 'post', caption, tags, onProgress: (p, prep) => { setProgress(p || 0); if (prep != null) setStatus(`Optimising video… ${prep}%`); }, onStatus: setStatus });
+      if (voice && created?.id) await api.addPostVoice(created.id, voice).catch(() => notify('Posted, but your voice could not be added'));
       const targetTab = createType === 'reel' ? 'reels' : 'posts';
 
       closeCreator();
@@ -524,6 +530,8 @@ export default function ProfilePosts({ onChanged }) {
                   : <img src={previewUrl} alt="Selected post" />)}
               </div>
 
+              <VoiceRecorder value={voice} onChange={setVoice} notify={notify} />
+
               <textarea
                 placeholder="Write a caption..."
                 value={caption}
@@ -531,9 +539,12 @@ export default function ProfilePosts({ onChanged }) {
                 onChange={e => setCaption(e.target.value)}
               />
 
-              <h3>Tag friends</h3>
+              <div className="tg-head">
+                <h3>Tag friends</h3>
+                <input type="search" aria-label="Search friends" placeholder="Search" value={tagSearch} onChange={e => setTagSearch(e.target.value)} />
+              </div>
               <div className="cx-tags">
-                {people.filter(p => p.friend || p.isFollowing).map(p => (
+                {people.filter(p => (p.friend || p.isFollowing) && `${p.name} ${p.handle || ''}`.toLowerCase().includes(tagSearch.trim().toLowerCase())).map(p => (
                   <label key={p.id} className={tags.includes(p.id) ? 'on' : ''}>
                     <input
                       type="checkbox"

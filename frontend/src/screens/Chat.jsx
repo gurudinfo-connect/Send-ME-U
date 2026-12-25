@@ -72,7 +72,7 @@ function SnapCard({ m, mine, onView }) {
   const st = m.snap?.state || (mine ? 'sent' : 'new');
   const vid = m.type === 'video';
   const Icon = vid ? Video : Camera;
-  const label = vid ? 'Video snap' : 'Snap';
+  const label = vid ? 'Video Vision' : 'Vision';
   const sub = mine
     ? ({ sent: m.status === 'read' ? 'Opened' : m.status === 'delivered' ? 'Delivered' : 'Sent', opened: 'Opened', saved: 'Saved by them' }[st] || 'Sent')
     : ({ new: 'Tap to view', opened: 'Opened', saved: 'Saved' }[st] || 'Opened');

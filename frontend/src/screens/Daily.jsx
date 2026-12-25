@@ -62,7 +62,6 @@ export default function Daily() {
         <div className="srow" aria-label="Stories">
           <div className="scard mine" role="button" tabIndex={0} onClick={openMine} aria-label={latest ? 'View my story' : 'Add to my story'}
             onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMine())}>
-            <span className="fill" />
             <span className="me">
               <span className={latest ? 'av ring' : 'av'}>{mine?.avatar && <img src={mine.avatar} alt="" />}</span>
               <button className="add" aria-label="Add to my story" onClick={(e) => { e.stopPropagation(); nav('/stories/new'); }}><Plus size={17} strokeWidth={3} /></button>

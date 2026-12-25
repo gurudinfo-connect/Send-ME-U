@@ -45,7 +45,7 @@ export const FAQS = [
   ['How do I link my partner?', 'Open Private Space → Our Space → Invitations & linking and send an invite.'],
   ['Are my chats private?', 'Messages travel over HTTPS/WSS to your server. Turn on two-step verification in Account for extra safety.'],
   ['How do I delete a memory?', 'Open it in Memories and tap Delete, or long-press to select several.'],
-  ['How do streaks work?', 'Send a snap every day to keep a streak alive. Miss a day and the streak resets.'],
+  ['How do streaks work?', 'Send a Vision every day to keep a streak alive. Miss a day and the streak resets.'],
   ['How do I hide a chat?', 'Lock it from the chat menu. Locked chats live in Private Space behind your PIN.'],
   ['How do I change my number?', 'Account → Change number. Your chats and contacts stay as they are.'],
   ['How do I block someone?', 'Open their chat → menu → Block. Manage the list in Privacy → Blocked contacts.'],

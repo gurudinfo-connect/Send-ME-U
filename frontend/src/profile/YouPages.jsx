@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { UsersRound } from 'lucide-react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
   Check, Copy, Share2, Mail, MessageCircle, MessageSquare, Plus, Trash2, Crown, Flame, Image as ImageIcon, Palette, Lock,
@@ -653,6 +654,7 @@ function SettingsHub() {
     [UserRound, 'Account Information', '/you/account'],
     [ShieldCheck, 'Privacy & Security', '/you/privacy'],
     [Ban, 'Blocked Accounts', '/you/blocked'],
+    [UsersRound, 'Parental Controls', '/you/parental'],
     [Smartphone, 'App Permissions', '/you/permissions'],
     [Download, 'Export Profile & Settings', '/you/account'],
   ];

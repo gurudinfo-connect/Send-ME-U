@@ -49,6 +49,7 @@ const ContactInfo = screen(() => import('./screens/ContactInfo'));
 const Streaks = screen(() => import('./screens/Streaks'));
 const Discover = screen(() => import('./screens/Discover'));
 const Daily = screen(() => import('./screens/Daily'));
+const ParentalControls = screen(() => import('./profile/ParentalControls'));
 const ChannelClips = screen(() => import('./screens/ChannelClips'));
 const Timeline = screen(() => import('./screens/Timeline'));
 const PersonProfile = screen(() => import('./screens/PersonProfile'));
@@ -179,6 +180,7 @@ export default function App() {
             <Route path="/calls/room/:id" element={<CallRoom />} />
             <Route path="/settings/status-privacy" element={<StatusPrivacy />} />
             <Route path="/settings/ads" element={<AdPreferences />} />
+            <Route path="/you/parental" element={<ParentalControls />} />
             <Route path="/you/:page" element={<YouPage />} />
             <Route path="/people/:id" element={<PersonProfile />} />
             <Route path="/timeline/profile" element={<Navigate to="/profile" replace />} />

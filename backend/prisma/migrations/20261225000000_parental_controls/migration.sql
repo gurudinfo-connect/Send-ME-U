@@ -1,0 +1,10 @@
+CREATE TABLE "parent_links" ("parentId" UUID NOT NULL, "childId" UUID NOT NULL, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "parent_links_pkey" PRIMARY KEY ("parentId","childId"));
+CREATE INDEX "parent_links_childId_idx" ON "parent_links"("childId");
+CREATE TABLE "parent_codes" ("parentId" UUID NOT NULL, "code" TEXT NOT NULL, "expiresAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "parent_codes_pkey" PRIMARY KEY ("parentId"));
+CREATE UNIQUE INDEX "parent_codes_code_key" ON "parent_codes"("code");
+CREATE TABLE "reel_views" ("id" UUID NOT NULL, "userId" UUID NOT NULL, "kind" TEXT NOT NULL, "refId" UUID NOT NULL, "viewedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "reel_views_pkey" PRIMARY KEY ("id"));
+CREATE UNIQUE INDEX "reel_views_userId_kind_refId_key" ON "reel_views"("userId","kind","refId");
+ALTER TABLE "parent_links" ADD CONSTRAINT "parent_links_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "parent_links" ADD CONSTRAINT "parent_links_childId_fkey" FOREIGN KEY ("childId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "parent_codes" ADD CONSTRAINT "parent_codes_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "reel_views" ADD CONSTRAINT "reel_views_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;

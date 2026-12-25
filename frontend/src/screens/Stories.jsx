@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { TaggedButton } from '../components/Tagged';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MoreVertical, Trash2, Archive, EyeOff, UsersRound, Plus, ChevronUp, Eye, Heart, Music, Send, Volume2, VolumeX, X } from 'lucide-react';
 import { Avatar, AppHeader, Button, ErrorState, ListSkeleton, useAsync, clearAsyncCache } from '../components/ui';
@@ -83,6 +84,7 @@ export function Stories() {
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const [tick, setTick] = useState(0);
   const [muted, setMuted] = useState(false);
   const [bursts, setBursts] = useState([]);
@@ -193,9 +195,9 @@ export function Stories() {
   const prev = () => { if (ii > 0) setIi(ii - 1); else if (si > 0) { setSi(si - 1); setIi(0); } setTick((t) => t + 1); };
   const jump = (k) => { setSi(k); setIi(0); setTick((t) => t + 1); setReplying(false); setViewersOpen(false); };
   useEffect(() => {
-    if (!item || paused || replying || viewersOpen || manageOpen) return;
+    if (!item || paused || replying || viewersOpen || manageOpen || tagsOpen) return;
     const t = setTimeout(next, DURATION); return () => clearTimeout(t);
-  }, [si, ii, paused, replying, viewersOpen, manageOpen, tick, item]); // eslint-disable-line
+  }, [si, ii, paused, replying, viewersOpen, manageOpen, tagsOpen, tick, item]); // eslint-disable-line
 
   const header = (
     <AppHeader back title="Stories" right={<button className="icon-btn" aria-label="Story options" onClick={openManagement}><MoreVertical size={23} /></button>} />
@@ -276,6 +278,7 @@ export function Stories() {
             <Music size={13} /> <span>{item.audio.name}</span> {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
         )}
+        <div className="tg-story"><TaggedButton key={item.id} people={item.tagged} onOpenChange={setTagsOpen} /></div>
         {item.caption && <p className="story-caption">{item.caption}</p>}
         <button className="story-tap" style={{ left: 0 }} aria-label="Previous" onClick={prev} />
         <button className="story-tap" style={{ right: 0 }} aria-label="Next" onClick={next} />

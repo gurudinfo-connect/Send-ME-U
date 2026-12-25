@@ -360,13 +360,13 @@ export const api = {
     (db.messages[id] ||= mock.messagesFor(id)).push({ ...m, _src: URL.createObjectURL(file) }); streakService.record(id, { id: m.id, userId: 'u0', kind: type }); return m;
   }),
   openSnap: (id, mid) => call(() => http.post(`/conversations/${id}/messages/${mid}/snap/open`), () => {
-    const m = (db.messages[id] || []).find((x) => x.id === mid); if (!m?._src) throw Object.assign(new Error('This snap is no longer available'), { status: 410 });
-    if (m.snap?.state === 'opened') throw Object.assign(new Error('This snap has already been opened'), { status: 410 });
+    const m = (db.messages[id] || []).find((x) => x.id === mid); if (!m?._src) throw Object.assign(new Error('This Vision is no longer available'), { status: 410 });
+    if (m.snap?.state === 'opened') throw Object.assign(new Error('This Vision has already been opened'), { status: 410 });
     if (m.snap) m.snap = { state: m.snap.state === 'saved' ? 'saved' : 'opened' };
     return { id: mid, type: m.type, src: m._src };
   }),
   saveSnap: (id, mid) => call(() => http.post(`/conversations/${id}/messages/${mid}/snap/save`), () => {
-    const m = (db.messages[id] || []).find((x) => x.id === mid); if (!m?._src) throw new Error('This snap is no longer available');
+    const m = (db.messages[id] || []).find((x) => x.id === mid); if (!m?._src) throw new Error('This Vision is no longer available');
     m.snap = { state: 'saved' }; m.src = m._src; return { ...m };
   }),
   closeSnap: (id, mid) => call(() => http.post(`/conversations/${id}/messages/${mid}/snap/close`), () => {
@@ -521,6 +521,7 @@ export const api = {
   savePost: (id) => call(() => http.post(`/posts/${id}/save`), () => { findPost(id); postState.saved[id] = true; keepPosts(); return { saved: true }; }),
   unsavePost: (id) => call(() => http.delete(`/posts/${id}/save`), () => { findPost(id); delete postState.saved[id]; keepPosts(); return { saved: false }; }),
   // manage my own post / reel (owner only) + report someone else's
+  addPostVoice: (id, blob) => call(() => { const f = new FormData(); f.append('voice', blob, blob.type.includes('mp4') ? 'voice.m4a' : 'voice.webm'); return http.post(`/posts/${id}/voice`, f, multipart); }, () => ({ ok: true })),
   deletePost: (id) => call(() => http.delete(`/posts/${id}`), () => ({ ok: true })),
   archivePost: (id) => call(() => http.post(`/posts/${id}/archive`), () => ({ ok: true, archived: true })),
   unarchivePost: (id) => call(() => http.delete(`/posts/${id}/archive`), () => ({ ok: true, archived: false })),
@@ -541,6 +542,13 @@ export const api = {
   }),
   directChat: (id) => call(() => http.post('/conversations/direct', { userId: id }), () => { findPerson(id); return chatFor(id); }),
   addFriend: (id) => call(() => http.post(`/friends/${id}`), () => ({ requested: true })),
+  // parental controls (needs the real server)
+  parental: () => call(() => http.get('/parental'), () => ({ children: [], parents: [] })),
+  parentCode: () => call(() => http.post('/parental/code'), () => ({ code: 'DEMO1234' })),
+  parentJoin: (code) => call(() => http.post('/parental/join', { code }), () => ({ ok: true })),
+  parentRemove: (id) => call(() => http.delete(`/parental/${id}`), () => ({ ok: true })),
+  childViews: (id) => call(() => http.get(`/parental/children/${id}/views`), () => []),
+  logReel: (kind, refId) => call(() => http.post('/parental/views', { kind, refId }), () => ({ ok: true })),
   // stories
   // The server keeps the editor settings (filter / crop-fit / drawings / music) inside `meta`; the viewer reads them straight off the item.
   stories: () => call(() => http.get('/stories'), () => db.stories).then((list) => (Array.isArray(list) ? list.map((g) => ({ ...g, items: (g.items || []).map(flattenStoryItem) })) : list)),
@@ -569,7 +577,7 @@ export const api = {
       : audience.id === 'public' ? { privacy: 'everyone' }
       : audience.id === 'except' ? { privacy: 'followers', excludedIds: JSON.stringify(audience.ids || []) }
       : { privacy: 'followers' };
-    const f = form({ ...opts, trimStart: p.trim?.start, trimEnd: p.trim?.end, media: p.file, caption: p.caption, audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start, kind: p.audio.kind } }) });
+    const f = form({ ...opts, trimStart: p.trim?.start, trimEnd: p.trim?.end, media: p.file, caption: p.caption, mentionIds: JSON.stringify(p.mentions || []), audio: p.audio?.blob, meta: JSON.stringify({ mentions: p.mentions, filter: p.filter, transform: p.transform, overlay: p.overlay, audience: p.audience, audioMeta: p.audio && { name: p.audio.name, artist: p.audio.artist, start: p.audio.start, kind: p.audio.kind } }) });
     return http.post('/stories', f, multipart);
   }, () => {
     const mine = db.stories[0];

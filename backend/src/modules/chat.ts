@@ -34,9 +34,16 @@ const messageInclude = {
 } as const;
 type FullMessage = Prisma.MessageGetPayload<{ include: typeof messageInclude }>;
 
+/** Chat-list line: a snap is called a "Vision" and says whose it was. */
+export function listPreview(m: Parameters<typeof previewText>[0], mine: boolean, gender?: string | null) {
+  if (m.deletedAt || !m.oneTime || (m.type !== 'IMAGE' && m.type !== 'VIDEO')) return previewText(m);
+  const whose = mine ? 'My' : gender === 'He/Him' ? 'His' : gender === 'She/Her' ? 'Her' : 'Their';
+  return `${m.type === 'VIDEO' ? '🎥' : '📸'} ${whose} Vision`;
+}
+
 export function previewText(m: { type: string; text?: string | null; deletedAt?: Date | null; oneTime?: boolean; attachments?: { fileName?: string | null }[] }) {
   if (m.deletedAt) return 'This message was deleted';
-  if (m.oneTime && (m.type === 'IMAGE' || m.type === 'VIDEO')) return m.type === 'VIDEO' ? '🎥 Snap video' : '📸 Snap';
+  if (m.oneTime && (m.type === 'IMAGE' || m.type === 'VIDEO')) return m.type === 'VIDEO' ? '🎥 Video Vision' : '📸 Vision';
   switch (m.type) {
     case 'IMAGE': return m.text ? `📷 ${m.text}` : '📷 Photo';
     case 'VIDEO': return '🎥 Video';
@@ -150,7 +157,7 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
       about: isGroup ? c.group?.about : other?.profile?.about || other?.profile?.bio || '', phone: m.contactPhone || other?.phone || undefined, location: other?.profile?.location || undefined,
       joined: other ? other.createdAt : c.createdAt, heart: coupleSet.has(c.id), favorite: m.favorite,
       avatar: toAvatarUrl(isGroup ? c.group?.avatarUrl : other?.profile?.avatarThumbUrl || other?.profile?.avatarUrl),
-      last: last ? previewText(last as any) : '', time: (last?.createdAt ?? c.createdAt), lastMessageAt: c.lastMessageAt, lastFrom: last ? (last.senderId === me ? 'me' : 'them') : undefined,
+      last: last ? listPreview(last as any, last.senderId === me, isGroup ? undefined : other?.profile?.gender) : '', time: (last?.createdAt ?? c.createdAt), lastMessageAt: c.lastMessageAt, lastFrom: last ? (last.senderId === me ? 'me' : 'them') : undefined,
       unread: muted ? U.get(c.id) ?? 0 : U.get(c.id) ?? 0, locked: opts.onlyLocked ? true : false, pinned: !!m.pinnedAt, pinnedAt: m.pinnedAt, archived: !!m.archivedAt, muted,
       mutedUntil: muted && m.mutedUntil!.getTime() < FOREVER.getTime() ? m.mutedUntil : null, wallpaper: m.wallpaper ?? undefined, disappearAfterSec: c.disappearAfterSec,
       online: other ? other.settings?.showOnlineStatus !== false && seenBy.has(other.id) && online.has(other.id) : false,
@@ -475,7 +482,7 @@ chatRouter.post('/:id/media', uploadLimiter, sendLimiter, uploadVideo.single('fi
   const durationMs = saved.durationMs ?? (req.body.durationMs ? Math.min(Number(req.body.durationMs) || 0, 3_600_000) : undefined);
   const typeMap = { image: 'IMAGE', video: 'VIDEO', voice: 'VOICE', document: 'DOCUMENT', gif: 'GIF' } as const;
   const oneTime = ['1', 'true'].includes(String(req.body.oneTime));
-  if (oneTime && saved.kind !== 'image' && saved.kind !== 'video') { await removeObject(saved.key); await removeObject(saved.thumbKey); throw bad('Only photos and videos can be sent as snaps'); }
+  if (oneTime && saved.kind !== 'image' && saved.kind !== 'video') { await removeObject(saved.key); await removeObject(saved.thumbKey); throw bad('Only photos and videos can be sent as Visions'); }
   const r = await sendMessage({
     conversationId: id, senderId: req.user.id, type: typeMap[saved.kind], oneTime, text: String(req.body.caption || '').slice(0, 1000) || null, replyToId: req.body.replyToId || undefined, clientId: req.body.clientId || undefined,
     attachments: [{ kind: saved.kind, storageKey: saved.key, url: saved.key, thumbUrl: saved.thumbKey, mime: saved.mime, sizeBytes: saved.size, width: saved.width, height: saved.height, durationMs, fileName: saved.fileName }],
@@ -493,7 +500,7 @@ async function loadSnap(req: Request) {
   const me = req.user.id; const { id, mid } = req.params;
   await requireMember(me, id); await assertConversationAccessible(req, id);
   const m = await prisma.message.findFirst({ where: { id: mid, conversationId: id, oneTime: true, deletedAt: null }, include: messageInclude });
-  if (!m) throw notFound('Snap not found');
+  if (!m) throw notFound('Vision not found');
   return m;
 }
 async function broadcastSnap(mid: string) {
@@ -517,21 +524,21 @@ export async function purgeSnapMedia(mid: string, force = false) {
 }
 chatRouter.post('/:id/messages/:mid/snap/open', validate({ params: snapParams }), wrap(async (req, res) => {
   const me = req.user.id; const m = await loadSnap(req);
-  if (m.senderId === me) throw bad('You can’t open your own snap');
+  if (m.senderId === me) throw bad('You can’t open your own Vision');
   const first = await prisma.messageSnapView.createMany({ data: [{ messageId: m.id, userId: me }], skipDuplicates: true }); // atomic: only one caller wins "first"
   const mine = await prisma.messageSnapView.findUnique({ where: { messageId_userId: { messageId: m.id, userId: me } } });
-  if (!first.count && !mine?.savedAt) throw new HttpError(410, 'This snap has already been opened', 'snap_opened');
+  if (!first.count && !mine?.savedAt) throw new HttpError(410, 'This Vision has already been opened', 'snap_opened');
   const a = m.attachments[0];
-  if (!a) throw new HttpError(410, 'This snap is no longer available', 'snap_gone');
+  if (!a) throw new HttpError(410, 'This Vision is no longer available', 'snap_gone');
   await broadcastSnap(m.id);
   res.json({ id: m.id, type: T2L[m.type] || 'image', src: toUrl(a.url), poster: toUrl(a.thumbUrl), durationMs: a.durationMs ?? undefined, saved: !!mine?.savedAt });
 }));
 chatRouter.post('/:id/messages/:mid/snap/save', validate({ params: snapParams }), wrap(async (req, res) => {
   const me = req.user.id; const m = await loadSnap(req);
-  if (m.senderId === me) throw bad('You can’t save your own snap');
+  if (m.senderId === me) throw bad('You can’t save your own Vision');
   const v = await prisma.messageSnapView.findUnique({ where: { messageId_userId: { messageId: m.id, userId: me } } });
-  if (!v) throw bad('Open the snap before saving it');
-  if (!m.attachments.length) throw new HttpError(410, 'This snap is no longer available', 'snap_gone');
+  if (!v) throw bad('Open the Vision before saving it');
+  if (!m.attachments.length) throw new HttpError(410, 'This Vision is no longer available', 'snap_gone');
   if (!v.savedAt) await prisma.messageSnapView.update({ where: { messageId_userId: { messageId: m.id, userId: me } }, data: { savedAt: new Date() } });
   const out = await broadcastSnap(m.id);
   res.json(out ? messageDto((await prisma.message.findUniqueOrThrow({ where: { id: m.id }, include: messageInclude })), me, out.members) : { ok: true });
@@ -695,7 +702,7 @@ messagesRouter.post('/:id/forward', sendLimiter, validate({ params: idParam, bod
   if (!m || m.deletedAt) throw notFound('Message not found');
   await requireMember(req.user.id, m.conversationId); await assertConversationAccessible(req, m.conversationId);
   if (m.type === 'SYSTEM' || m.type === 'LOVE_NOTE') throw bad('This message cannot be forwarded');
-  if (m.oneTime) throw bad('Snaps can’t be forwarded');
+  if (m.oneTime) throw bad('Visions can’t be forwarded');
   const sent = [];
   for (const cid of new Set(req.body.conversationIds as string[])) {
     await assertConversationAccessible(req, cid);
