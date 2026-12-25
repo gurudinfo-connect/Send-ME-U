@@ -37,7 +37,7 @@ export const isReservedUsername = (u: string) => RESERVED.has(u) || RESERVED_KEY
 
 export const userInclude = { profile: true } as const;
 
-type UserWithProfile = { id: string; fullName: string; username: string; verified?: boolean; profile?: { avatarUrl?: string | null; avatarThumbUrl?: string | null; bio?: string } | null };
+type UserWithProfile = { id: string; fullName: string; username: string; verified?: boolean; isPremium?: boolean; profile?: { avatarUrl?: string | null; avatarThumbUrl?: string | null; bio?: string; gender?: string | null } | null };
 /** Minimal public card used in lists, chat headers, viewers, etc. */
 export const card = (u: UserWithProfile) => ({
   id: u.id, name: u.fullName, handle: `@${u.username}`, username: u.username, avatar: toAvatarUrl(u.profile?.avatarThumbUrl || u.profile?.avatarUrl), verified: !!u.verified,
