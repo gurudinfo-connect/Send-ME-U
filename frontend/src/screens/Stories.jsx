@@ -107,7 +107,9 @@ export function Stories() {
   const all = stories.data || [];
   const picked = all.find((s) => s.id === params.get('u'));
   const viewingHidden = !!picked && hiddenIds.includes(ownerOf(picked));
-  const list = all.filter((s) => (viewingHidden ? s.id === picked.id : s.mine || !hiddenIds.includes(ownerOf(s))));
+  const myId = useAuth((s) => s.user?.id);
+  const onlyMine = !!picked?.mine || params.get('u') === `s-${myId}`; // opened from My Story: nobody else's stories play or show
+  const list = all.filter((s) => (onlyMine ? s.mine : viewingHidden ? s.id === picked.id : s.mine || !hiddenIds.includes(ownerOf(s))));
   useEffect(() => {
     if (initial.current || !list.length) return;
     const i = list.findIndex((s) => s.id === params.get('u')); if (i >= 0) { setSi(i); if (params.get('new')) setIi(list[i].items.length - 1); } initial.current = true;
@@ -231,16 +233,18 @@ export function Stories() {
   return (
     <div className="screen">
       {header}
-      <div style={{ padding: '0 16px' }}>
-        <div className="story-row" aria-label="Stories">
-          {list.map((s, k) => (
-            <button key={s.id} className="story-item" onClick={() => jump(k)} aria-label={`Open ${s.name}'s story`} style={{ opacity: k === si ? 1 : .75 }}>
-              <Avatar src={s.avatar} size={54} ring />
-              <span>{s.name}</span>
-            </button>
-          ))}
+      {!onlyMine && (
+        <div style={{ padding: '0 16px' }}>
+          <div className="story-row" aria-label="Stories">
+            {list.map((s, k) => (
+              <button key={s.id} className="story-item" onClick={() => jump(k)} aria-label={`Open ${s.name}'s story`} style={{ opacity: k === si ? 1 : .75 }}>
+                <Avatar src={s.avatar} size={54} ring />
+                <span>{s.name}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="story-card" onPointerDown={onDown} onPointerUp={onUp} onPointerLeave={() => { setPaused(false); swipe.current = null; }}>
         <StoryMedia key={item.id} item={item} muted={(!!item.audio && item.audio.kind !== 'voice') || muted} alt={`${story.name}'s story`} onError={() => dropBroken(item.id)} />
