@@ -1,10 +1,11 @@
+import { ThemePicker, chatLook } from '../chatThemes';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MoreVertical, Phone, Video, Search, MessageCircle, Share2, Bell, Image as Img, Lock, ShieldCheck, Trash2, Palette, Star, Ban, ThumbsDown, AtSign, User, MapPin, Info, Users, UserPlus, Heart, Calendar, ChevronRight, X, Check as Tick } from 'lucide-react';
 import { Modal, Button, TextField, DropMenu, ErrorState, ListSkeleton, useAsync } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI, useMenu, useChatPrefs, isMuted } from '../store';
-import { WALLS, MUTES, REASONS } from './Chat';
+import { MUTES, REASONS } from './Chat';
 import { lastSeenText } from '../services/lastSeen';
 import GroupIconViewer from '../components/GroupIconViewer';
 import StoryRing, { useStoryRings } from '../media/StoryRing';
@@ -61,7 +62,7 @@ export default function ContactInfo() {
   const phone = pref.contact?.phone || c.phone;
   const handle = c.handle || person?.handle;
   const about = c.about || person?.bio;
-  const wallName = (WALLS.find((w) => w.k === (pref.wall || 'default')) || WALLS[0]).l;
+  const wallName = chatLook(pref, false).name;
 
   const openContact = () => { setCName(pref.contact?.name || c.name || ''); setCPhone(pref.contact?.phone || c.phone || ''); setSheet('contact'); };
   const saveContact = () => { if (!cName.trim()) return; setPref(id, { contact: { name: cName.trim(), phone: cPhone.trim() } }); setSheet(null); notify('Saved to contacts'); };
@@ -185,12 +186,7 @@ export default function ContactInfo() {
         </div>
       </Modal>
       <Modal open={sheet === 'theme'} onClose={() => setSheet(null)} title="Chat theme">
-        <div className="wall-grid" role="radiogroup" aria-label="Wallpaper">
-          {WALLS.map((w) => {
-            const on = (pref.wall || 'default') === w.k;
-            return <button key={w.k} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => { setPref(id, { wall: w.k }); notify(w.k === 'default' ? 'Default theme' : `${w.l} theme`); }}><i style={{ background: w.light ? (theme === 'dark' ? w.dark : w.light) : 'var(--bg)' }}>{on && <Tick size={18} strokeWidth={3} />}</i><span>{w.l}</span></button>;
-          })}
-        </div>
+        <ThemePicker pref={pref} dark={theme === 'dark'} onChange={(p) => setPref(id, p)} notify={notify} />
       </Modal>
       <Modal open={sheet === 'block'} onClose={() => setSheet(null)} title={`Block ${c.name}?`}>
         <p className="muted" style={{ marginBottom: 16 }}>You will not be able to send messages in this chat until you unblock.</p>

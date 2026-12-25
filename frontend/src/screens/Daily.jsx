@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Eye, Camera, Pencil, ArrowRight, Image as Img, Link2, CircleHelp, Search } from 'lucide-react';
+import { Plus, EyeOff, X, Camera, Pencil, ArrowRight, Image as Img, Link2, CircleHelp, Search } from 'lucide-react';
 import { BrandBar, DropMenu, PageTitle, ListSkeleton, ErrorState, useAsync } from '../components/ui';
 import { api } from '../services/api';
 import { useUI } from '../store';
-import { StoryMedia } from '../stories/StoryMedia';
+import { getHidden, setHidden, ownerOf } from '../stories/hidden';
 import Channel3DIcon from '../components/Channel3DIcons';
 import { timeAgo } from '../profile/relations';
 
@@ -33,6 +33,17 @@ export default function Daily() {
   ];
   const mine = (stories.data || []).find((s) => s.mine);
   const others = (stories.data || []).filter((s) => !s.mine);
+  const [hiddenIds, setHiddenIds] = useState(getHidden);
+  const [sheet, setSheet] = useState(false);
+  const isSeen = (s) => !!s.seen || (s.items?.length > 0 && s.items.every((i) => i.seen));
+  // unseen first, watched ones move to the end (the sort keeps newest-first order inside each group)
+  const shown = others.filter((s) => !hiddenIds.includes(ownerOf(s))).sort((a, b) => isSeen(a) - isSeen(b));
+  const tucked = others.filter((s) => hiddenIds.includes(ownerOf(s)));
+  const open = (s) => nav(`/stories?u=${encodeURIComponent(s.id)}`);
+  // my own uploaded stories (the built-in demo item doesn't count)
+  const own = (mine?.items || []).filter((i) => !i.seed);
+  const latest = own[own.length - 1];
+  const openMine = () => nav(latest ? `/stories?u=${encodeURIComponent(mine.id)}&new=1` : '/stories/new');
   // Tolerate an older backend response until the database seed has run.
   const visibleChannels = (channels.data || [])
     .filter((c) => c.category !== 'Archived' && !REMOVED_DEFAULTS.has(c.name))
@@ -48,39 +59,50 @@ export default function Daily() {
       <div className="scroll" style={{ padding: '0 0 120px' }}>
         <PageTitle title="Daily" sub="Stories & Updates from your connections" />
 
-        {(() => {
-          // my own uploaded stories (the built-in demo item doesn't count)
-          const own = (mine?.items || []).filter((i) => !i.seed);
-          const latest = own[own.length - 1];
-          const open = () => nav(latest ? `/stories?u=${encodeURIComponent(mine.id)}&new=1` : '/stories/new');
-          return (
-            <div className={`my-story ${latest ? 'has' : ''}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open())}
-              aria-label={latest ? 'View my story' : 'Add to My Story'}>
-              {latest
-                ? <span className="ms-thumb"><StoryMedia item={{ ...latest, transform: { rot: latest.transform?.rot || 0, flip: latest.transform?.flip, fit: 'contain' } }} /></span>
-                : mine?.cover && <img src={mine.cover} alt="" />}
-              <span className="txt">
-                <b>My Story</b>
-                {latest
-                  ? <span><Eye size={13} style={{ verticalAlign: '-2px' }} /> {own.length} {own.length === 1 ? 'update' : 'updates'} · {latest.ago}<br />Tap to view</span>
-                  : <span>Add a story, share a moment with your connections</span>}
-              </span>
-              <button className="plus" aria-label="Add to my story" onClick={(e) => { e.stopPropagation(); nav('/stories/new'); }}><Plus size={30} /></button>
-            </div>
-          );
-        })()}
-
-        <div className="dstories" aria-label="Stories">
+        <div className="srow" aria-label="Stories">
+          <div className="scard mine" role="button" tabIndex={0} onClick={openMine} aria-label={latest ? 'View my story' : 'Add to my story'}
+            onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMine())}>
+            <span className="fill" />
+            <span className="me">
+              <span className={latest ? 'av ring' : 'av'}>{mine?.avatar && <img src={mine.avatar} alt="" />}</span>
+              <button className="add" aria-label="Add to my story" onClick={(e) => { e.stopPropagation(); nav('/stories/new'); }}><Plus size={17} strokeWidth={3} /></button>
+            </span>
+            <span className="lb">My Story</span>
+          </div>
           {stories.loading && <ListSkeleton n={1} />}
-          {others.map((s) => (
-            <button key={s.id} className="dcard" onClick={() => nav(`/stories?u=${s.id}`)} aria-label={`Open ${s.name}'s story`}>
-              <img className="bg" src={s.bg} alt="" />
+          {shown.map((s) => (
+            <button key={s.id} className={isSeen(s) ? 'scard seen' : 'scard'} onClick={() => open(s)}
+              onContextMenu={(e) => { e.preventDefault(); if (window.confirm(`Hide ${s.name}'s stories?`)) setHiddenIds(setHidden(ownerOf(s), true)); }}
+              aria-label={`Open ${s.name}'s story${isSeen(s) ? ', seen' : ''}`}>
+              {s.bg && <img className="bg" src={s.bg} alt="" />}
               <span className="shade" />
-              <span className="ring"><img src={s.avatar} alt="" /></span>
+              <span className="av ring"><img src={s.avatar} alt="" /></span>
               <span className="lb">{s.name}</span>
             </button>
           ))}
+          {tucked.length > 0 && (
+            <button className="scard hid" onClick={() => setSheet(true)} aria-label={`Hidden stories, ${tucked.length}`}>
+              <EyeOff size={28} />
+              <span className="lb">Hidden ({tucked.length})</span>
+            </button>
+          )}
         </div>
+        {sheet && tucked.length > 0 && (
+          <div className="story-manage-mask" onClick={() => setSheet(false)}>
+            <section className="story-manage-sheet" role="dialog" aria-label="Hidden stories" onClick={(e) => e.stopPropagation()}>
+              <div className="story-manage-title"><strong>Hidden stories</strong><button aria-label="Close" onClick={() => setSheet(false)}><X size={22} /></button></div>
+              <div className="story-manage-list">
+                {tucked.map((s) => (
+                  <div className="story-manage-person" key={s.id}>
+                    <img src={s.avatar} alt="" /><span style={{ flex: 1 }}>{s.name}</span>
+                    <button className="hid-btn" onClick={() => open(s)}>View</button>
+                    <button className="hid-btn" onClick={() => setHiddenIds(setHidden(ownerOf(s), false))}>Unhide</button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
         {stories.error && <ErrorState message={stories.error} onRetry={stories.reload} />}
 
         <div className="sec-head">

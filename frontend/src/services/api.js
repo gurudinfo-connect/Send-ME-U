@@ -345,7 +345,10 @@ export const api = {
   }),
   sendMessage: (id, b) => call(() => http.post(`/conversations/${id}/messages`, b), () => {
     const m = { id: uid(), from: 'me', at: new Date().toISOString(), status: 'sent', ...b };
-    (db.messages[id] ||= mock.messagesFor(id)).push(m); streakService.record(id, { id: m.id, userId: 'u0', kind: b.type || 'text', text: b.text }); return m;
+    const list = (db.messages[id] ||= mock.messagesFor(id));
+    const q = b.replyToId && list.find((x) => x.id === b.replyToId);
+    if (q) m.replyTo = { id: q.id, from: q.from, text: q.text };
+    list.push(m); streakService.record(id, { id: m.id, userId: 'u0', kind: b.type || 'text', text: b.text }); return m;
   }),
   sendMedia: (id, file, type) => call(() => http.post(`/conversations/${id}/media`, form({ file, type }), multipart), () => {
     const m = { id: uid(), from: 'me', at: new Date().toISOString(), status: 'sent', type, src: URL.createObjectURL(file), duration: type === 'voice' ? '0:05' : undefined };

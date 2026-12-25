@@ -1,9 +1,10 @@
+import { WALLS, ThemePicker, chatLook } from '../chatThemes';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Share2, CornerUpLeft, Check as Tick } from 'lucide-react';
 import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
 import { callEngine } from '../calls/callEngine';
-import { api, errMsg } from '../services/api';
+import { api, errMsg , USE_MOCK } from '../services/api';
 import { accuratePosition, LOCATION_HELP } from '../services/position';
 import { usable } from '../couple/fix';
 import { getSocket, connectSocket, emitTyping, joinRoom, leaveRoom, subscribeCouple } from '../services/socket';
@@ -21,12 +22,7 @@ import { useStoryRings } from '../media/StoryRing';
 const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 const BARS = [8, 16, 11, 20, 14, 22, 10, 18, 12, 20, 9, 15, 21, 11, 17, 8, 14, 19, 10, 13];
 
-export const WALLS = [
-  { k: 'default', l: 'Default' },
-  { k: 'sky', l: 'Sky', light: '#e8f2ff', dark: '#08121f' }, { k: 'blush', l: 'Blush', light: '#fdeef2', dark: '#1d0b11' },
-  { k: 'mint', l: 'Mint', light: '#e6f7ef', dark: '#071a12' }, { k: 'sand', l: 'Sand', light: '#f6efe0', dark: '#1a1508' },
-  { k: 'lilac', l: 'Lilac', light: '#f0eafd', dark: '#120c20' },
-];
+export { WALLS };
 export const MUTES = [['8 hours', 8 * 3600e3], ['1 week', 7 * 86400e3], ['Always', -1]];
 export const REASONS = ['Spam', 'Harassment or bullying', 'Inappropriate content', 'Fake account or scam', 'Something else'];
 const URL_RE = /https?:\/\/[^\s]+/gi;
@@ -117,7 +113,7 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onVie
   };
   const snapHidden = !!m.oneTime && !m.src; // a snap nobody can see in the chat (not opened yet, opened, or sent by me)
   const isMedia = !snapHidden && (m.type === 'video' || m.type === 'image');
-  const short = m.type === 'text' && m.text.length < 34;
+  const short = m.type === 'text' && !m.replyTo && m.text.length < 34;
   const userVideo = m.type === 'video' && (m.src?.startsWith('blob:') || (!!m.oneTime && !!m.src)); // a video you picked yourself: show it uncropped too
   const pic = m.type === 'image' || userVideo;
   const cls = `bubble ${mine ? 'out' : 'in'} ${snapHidden ? 'snap-bub' : ''} ${isMedia ? 'media-card' : ''} ${pic ? 'pic' : ''} ${short ? 'inline-time' : ''}`;
@@ -132,8 +128,8 @@ function Bubble({ m, avatar, starred, mark, onLongPress, onOpen, onDouble, onVie
       {slide > 8 && <span className="swipe-reply" style={{ opacity: Math.min(1, slide / 56) }} aria-hidden><CornerUpLeft size={18} /></span>}
       {!mine && <img className="mav" src={avatar} alt="" />}
       <div className={cls} style={slide ? { transform: `translateX(${slide}px)`, transition: 'none' } : { transition: 'transform .2s' }} onPointerDown={press} onPointerMove={moveDrag} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onContextMenu={(e) => { e.preventDefault(); if (!selecting) onLongPress(m); }} onDoubleClick={() => !selecting && onDouble?.(m)}>
-        {m.replyTo && <div className="quote"><b>{m.replyTo.from === 'me' ? 'You' : peer || 'Them'}</b><span>{m.replyTo.text}</span></div>}
-        {m.type === 'text' && <span>{m.text}</span>}
+        {m.replyTo && <div className="quote"><b>{m.replyTo.from === 'me' ? 'You' : peer || 'Them'}</b><span>{m.replyTo.text || 'Photo or attachment'}</span></div>}
+        {m.type === 'text' && <span className="msg-text">{m.text}</span>}
         {snapHidden && <SnapCard m={m} mine={mine} onView={onViewSnap} />}
         {m.type === 'story' && <StoryRef m={m} />}
         {m.type === 'voice' && <VoiceNote m={m} mine={mine} />}
@@ -310,7 +306,7 @@ export function Chat() {
     const t = text.trim(); if (!t) return;
     const replyTo = reply;
     setText(''); setReply(null); setEmoji(false); emitTyping(id, false); stick.current = true;
-    const body = { type: 'text', text: t, ...(replyTo && UUID_RE.test(replyTo.id) ? { replyToId: replyTo.id } : {}) };
+    const body = { type: 'text', text: t, ...(replyTo && (USE_MOCK || UUID_RE.test(replyTo.id)) ? { replyToId: replyTo.id } : {}) };
     try { const m = await api.sendMessage(id, body); addMsg(m); simulateReply(); }
     catch (e) { setText(t); setReply(replyTo); notify(errMsg(e)); }
   };
@@ -327,6 +323,11 @@ export function Chat() {
     if (c.type === 'group') return notify('Group calls are not supported yet. Open a member’s chat to call them.');
     callEngine.start({ conversationId: id, peerId: c.friendId, name: c.name, avatar: c.avatar, video });
   };
+  useEffect(() => {
+    const el = inputRef.current; if (!el) return;
+    el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`;
+  }, [text, rec]);
+  useEffect(() => { if (reply) inputRef.current?.focus(); }, [reply]);
   const onType = (v) => {
     setText(v); emitTyping(id, true);
     clearTimeout(typingTimer.current); typingTimer.current = setTimeout(() => emitTyping(id, false), 1500);
@@ -410,7 +411,7 @@ export function Chat() {
   const blocked = !!pref.blocked;
   // saved = added via the menu, or the chat is titled with a name (an unsaved number is titled with the number itself)
   const saved = !!pref.contact || (!!c?.name && !/^[+\d\s()-]{6,}$/.test(c.name.trim()));
-  const wall = WALLS.find((w) => w.k === pref.wall && w.light);
+  const look = chatLook(pref, theme === 'dark');
   const needle = sq.trim().toLowerCase();
   const matches = needle ? msgs.filter((m) => m.type === 'text' && m.text.toLowerCase().includes(needle)).map((m) => m.id) : [];
   useEffect(() => { setHit(Math.max(0, matches.length - 1)); }, [needle, matches.length]); // eslint-disable-line
@@ -527,7 +528,7 @@ export function Chat() {
   const mediaMsgs = msgs.filter((m) => (m.type === 'image' || m.type === 'video') && m.src);
   const linkMsgs = msgs.filter((m) => m.type === 'text' && (m.text.match(URL_RE) || []).length);
   return (
-    <div className="screen chat-bg" style={wall ? { background: theme === 'dark' ? wall.dark : wall.light } : undefined}>
+    <div className={`screen chat-bg ${look.className}`} style={look.style}>
       {c && pv && <ProfilePreview contact={{ id, name: c.name, avatar: c.avatar }} from={pv} onClose={() => setPv(null)} />}
       {selecting && (
         <header className="sel-head" role="toolbar" aria-label={`${selIds.size} selected`}>
@@ -607,6 +608,7 @@ export function Chat() {
         </div>
       ) : (
         <div className={`composer cv ${emoji ? 'with-panel' : ''}`}>
+          <div className="cv-box">
           {reply && (
             <div className="reply-bar" role="status">
               <CornerUpLeft size={18} />
@@ -616,9 +618,10 @@ export function Chat() {
           )}
           <div className="cv-pill">
             <button type="button" aria-label={emoji ? 'Show keyboard' : 'Emoji'} onClick={toggleEmoji}>{emoji ? <Keyboard size={30} strokeWidth={1.8} /> : <Smile size={30} strokeWidth={1.8} />}</button>
-            <input ref={inputRef} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enterSend && send()} />
+            <textarea ref={inputRef} rows={1} placeholder="Message" aria-label="Message" value={text} onFocus={() => setEmoji(false)} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && enterSend && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             {!text.trim() && <button type="button" aria-label="Attach" onClick={() => { setMenu(!menu); setEmoji(false); }}><Paperclip size={28} strokeWidth={1.8} /></button>}
             {!text.trim() && <button type="button" className="cv-cam" aria-label="Open camera" onClick={() => { setMenu(false); setEmoji(false); setSnapCam(true); }}><Camera size={28} strokeWidth={1.8} /></button>}
+          </div>
           </div>
           {text.trim() ? <button type="button" className="cv-mic" aria-label="Send" onClick={send}><Send size={24} /></button> : <button type="button" className="cv-mic" aria-label="Record voice message" onClick={startRec}><Mic size={28} /></button>}
         </div>
@@ -682,12 +685,7 @@ export function Chat() {
         </div>
       </Modal>
       <Modal open={sheet === 'theme'} onClose={() => setSheet(null)} title="Chat theme">
-        <div className="wall-grid" role="radiogroup" aria-label="Wallpaper">
-          {WALLS.map((w) => {
-            const on = (pref.wall || 'default') === w.k;
-            return <button key={w.k} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => { setPref(id, { wall: w.k }); notify(w.k === 'default' ? 'Default theme' : `${w.l} theme`); }}><i style={{ background: w.light ? (theme === 'dark' ? w.dark : w.light) : 'var(--bg)' }}>{on && <Tick size={18} strokeWidth={3} />}</i><span>{w.l}</span></button>;
-          })}
-        </div>
+        <ThemePicker pref={pref} dark={theme === 'dark'} onChange={(p) => setPref(id, p)} notify={notify} />
       </Modal>
       <Modal open={sheet === 'media'} onClose={() => setSheet(null)} title="Media, links, and docs">
         <GlassTabs label="Shared items" items={[['media', 'Media', mediaMsgs.length], ['links', 'Links', linkMsgs.length], ['docs', 'Docs']]} value={mtab} onChange={setMtab} />

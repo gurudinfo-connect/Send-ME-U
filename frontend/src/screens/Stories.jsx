@@ -4,6 +4,7 @@ import { MoreVertical, Trash2, Archive, EyeOff, UsersRound, Plus, ChevronUp, Eye
 import { Avatar, AppHeader, Button, ErrorState, ListSkeleton, useAsync, clearAsyncCache } from '../components/ui';
 import { api, errMsg } from '../services/api';
 import { useUI } from '../store';
+import { getHidden, setHidden, ownerOf } from '../stories/hidden';
 import { StoryMedia, StoryOverlay } from '../stories/StoryMedia';
 
 const DURATION = 5000;
@@ -97,7 +98,12 @@ export function Stories() {
   const voiceEl = useRef(null); // voice note the viewer tapped to hear
   const initial = useRef(false);
 
-  const list = stories.data || [];
+  const [hiddenIds] = useState(getHidden);
+  // Hidden people are skipped, unless I opened one of them from the Hidden list (then only theirs play).
+  const all = stories.data || [];
+  const picked = all.find((s) => s.id === params.get('u'));
+  const viewingHidden = !!picked && hiddenIds.includes(ownerOf(picked));
+  const list = all.filter((s) => (viewingHidden ? s.id === picked.id : s.mine || !hiddenIds.includes(ownerOf(s))));
   useEffect(() => {
     if (initial.current || !list.length) return;
     const i = list.findIndex((s) => s.id === params.get('u')); if (i >= 0) { setSi(i); if (params.get('new')) setIi(list[i].items.length - 1); } initial.current = true;
@@ -308,8 +314,9 @@ export function Stories() {
                 <button onClick={() => changeStory('delete')} disabled={manageBusy}><Trash2 size={20}/> Delete current story</button>
                 <button onClick={() => changeStory('archive')} disabled={manageBusy}><Archive size={20}/> Archive current story</button>
               </>}
+              {!story.mine && <button onClick={() => { setHidden(ownerOf(story), !viewingHidden); notify(viewingHidden ? 'Stories unhidden' : 'Stories hidden'); nav(-1); }}><EyeOff size={20}/> {viewingHidden ? 'Unhide' : 'Hide'} {story.name}'s stories</button>}
               <button onClick={openArchive}><Archive size={20}/> View Archive</button>
-              <button onClick={() => setManageMode('hidden')}><EyeOff size={20}/> Hidden People</button>
+              <button onClick={() => setManageMode('hidden')}><EyeOff size={20}/> Hide my story from people</button>
               <button onClick={() => setManageMode('close')}><UsersRound size={20}/> Close Friends</button>
             </div>}
             {manageMode === 'archive' && <div className="story-manage-list">
