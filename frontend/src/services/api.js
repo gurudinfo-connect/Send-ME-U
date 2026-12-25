@@ -665,6 +665,14 @@ export const api = {
     () => ({ items: [], nextBefore: null })
   ),
   deleteChannelClip: (id, clipId) => call(() => http.delete(`/channels/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`), () => ({ ok: true })),
+  postChannelText: (id, caption) => call(
+    () => http.post(`/channels/${encodeURIComponent(id)}/clips`, { kind: 'text', caption }),
+    () => { throw new Error('Channel posts require the real backend (VITE_USE_MOCK=false)'); }
+  ),
+  uploadChannelVision: (id, file, { title = '', caption = '' } = {}) => call(
+    () => http.post(`/channels/${encodeURIComponent(id)}/clips`, form({ media: file, kind: 'image', title, caption }), multipart),
+    () => { throw new Error('Channel posts require the real backend (VITE_USE_MOCK=false)'); }
+  ),
   uploadChannelClip: (id, file, { title = '', caption = '' } = {}) => call(
     async () => {
       // same safeguards as posts: shrink big phone videos first and wake a sleeping server before sending the body

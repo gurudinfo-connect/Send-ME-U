@@ -1,7 +1,7 @@
 import { WALLS, ThemePicker, chatLook } from '../chatThemes';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, CheckCheck, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Share2, CornerUpLeft, Check as Tick } from 'lucide-react';
+import { Video, Phone, MoreVertical, Smile, Keyboard, Paperclip, Mic, Send, Play, Pause, Check, Image as Img, Trash2, X, Users, Search, Forward, Lock, ArrowLeft, Heart, Star, BellOff, ChevronUp, ChevronDown, Camera, Eye, Bookmark, Share2, CornerUpLeft, Check as Tick } from 'lucide-react';
 import { AppHeader, Avatar, Modal, Button, ErrorState, Empty, ListSkeleton, fmtTime, useAsync, TextField, DropMenu, GlassTabs, ProfilePreview, clearAsyncCache } from '../components/ui';
 import { callEngine } from '../calls/callEngine';
 import { api, errMsg , USE_MOCK } from '../services/api';
@@ -18,6 +18,7 @@ import ChatSnap from '../chat/ChatSnap';
 import SnapViewer from '../chat/SnapViewer';
 import { lastSeenText } from '../services/lastSeen';
 import { useStoryRings } from '../media/StoryRing';
+import Ticks from '../components/Ticks';
 
 const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 const BARS = [8, 16, 11, 20, 14, 22, 10, 18, 12, 20, 9, 15, 21, 11, 17, 8, 14, 19, 10, 13];
@@ -27,13 +28,6 @@ export const MUTES = [['8 hours', 8 * 3600e3], ['1 week', 7 * 86400e3], ['Always
 export const REASONS = ['Spam', 'Harassment or bullying', 'Inappropriate content', 'Fake account or scam', 'Something else'];
 const URL_RE = /https?:\/\/[^\s]+/gi;
 
-// ✓ sent (the other person is offline)  ·  ✓✓ delivered (they were online / have come online)  ·  orange ✓✓ seen
-const SEEN_TICK = '#ff8a00';
-const Ticks = ({ status }) => {
-  if (status === 'read') return <CheckCheck size={17} color={SEEN_TICK} strokeWidth={2.6} className="tick seen" aria-label="Seen" />;
-  if (status === 'delivered') return <CheckCheck size={17} className="tick delivered" aria-label="Delivered" />;
-  return <Check size={16} className="tick sent" aria-label="Sent" />;
-};
 
 function VoiceNote({ m, mine }) {
   const [playing, setPlaying] = useState(false);

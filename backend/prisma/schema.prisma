@@ -1373,6 +1373,7 @@ model ChannelClip {
   authorId     String   @db.Uuid
   title        String   @default("")
   caption      String   @default("")
+  kind         String   @default("video") // video | image (Vision) | text
   mediaKey     String
   thumbKey     String?
   durationMs   Int?

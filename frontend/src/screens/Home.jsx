@@ -12,6 +12,8 @@ import { StreakBadge } from '../streaks/components';
 import { streakService } from '../services/streakService';
 import ChatSnap from '../chat/ChatSnap';
 import { useStoryRings } from '../media/StoryRing';
+import Ticks from '../components/Ticks';
+import { connectSocket } from '../services/socket';
 
 // The server sends the last-message time as an ISO timestamp ("2026-12-14T11:43:12.792Z"); show it the way chat apps do.
 const ISO = /^\d{4}-\d{2}-\d{2}T/;
@@ -42,7 +44,7 @@ export function ChatRow({ c, onClick, onAvatar, onLongPress, selected = false, s
       </span>
       <span className="meta">
         <span className="nm">{c.name}{c.heart && <span aria-label="heart">❤️</span>}{muted && <BellOff size={15} aria-label="Muted" style={{ opacity: .6 }} />}<StreakBadge s={streak} /></span>
-        <span className="ls" style={{ display: 'block' }}>{c.last}</span>
+        <span className="ls" style={{ display: 'block' }}>{c.lastFrom === 'me' && c.lastStatus && <Ticks status={c.lastStatus} />}{c.last}</span>
       </span>
       <span className={`rt ${recent ? '' : 'old'}`}>
         <span>{timeLabel}</span>
@@ -77,6 +79,15 @@ export default function Home() {
     const h = () => convos.reload();
     window.addEventListener('smu:chats-changed', h);
     return () => window.removeEventListener('smu:chats-changed', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // ticks in the list change the moment the other person receives or sees the message
+  useEffect(() => {
+    if (USE_MOCK) return undefined;
+    const s = connectSocket(); if (!s) return undefined;
+    const h = () => convos.reload();
+    s.on('message:status', h);
+    return () => s.off('message:status', h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const streakCount = streaks.items.filter((s) => s.count > 0).length;

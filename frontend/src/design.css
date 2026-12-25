@@ -3239,3 +3239,10 @@ button.pp-stat:active { background: var(--line); }
 .po-alt { min-height: 80px; resize: vertical; }
 .pf-sched { position: absolute; left: 4px; bottom: 4px; z-index: 2; padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; }
 .cx-thumb > img, .cx-thumb > video { position: absolute; inset: 0; min-height: 0; }
+
+/* ===== message ticks: the time is faded, the ticks are not (the flame colour looked brown when faded) ===== */
+.bubble .time { opacity: 1; color: color-mix(in srgb, currentColor 80%, transparent); }
+.bubble .time .tick.delivered, .bubble .time .tick.sent { color: inherit; }
+.bubble .time .tick.seen { filter: drop-shadow(0 0 2px rgba(255, 210, 31, .55)); }
+.chat-row .ls .tick { display: inline-block; vertical-align: -3px; margin-right: 4px; }
+.chat-row .ls .tick.sent, .chat-row .ls .tick.delivered { color: var(--muted, #8990a1); }

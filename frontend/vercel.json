@@ -3,6 +3,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "build": { "env": { "VITE_USE_MOCK": "true" } },
-  "rewrites": [{ "source": "/((?!assets/|.*\\..*).*)", "destination": "/index.html" }],
+  "rewrites": [{ "source": "/@:username", "destination": "/index.html" }, { "source": "/((?!assets/|.*\\..*).*)", "destination": "/index.html" }],
   "headers": [{ "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
 }

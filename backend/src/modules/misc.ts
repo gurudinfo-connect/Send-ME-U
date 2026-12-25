@@ -138,8 +138,8 @@ miscRouter.delete('/channels/:id/follow', validate({ params: idParam }), wrap(as
 // Featured channels accept clips from logged-in members. Other channels are owner-only.
 const featuredNames = new Set(['Kids Only', 'Dance', 'Singing', 'Movies', 'Cooking', 'Science', 'Life Skills', 'International Politics', 'Hiring', 'Explore']);
 const clipDto = (clip: any) => ({
-  id: clip.id, channelId: clip.channelId, title: clip.title, caption: clip.caption,
-  mediaUrl: toUrl(clip.mediaKey), thumbnailUrl: toUrl(clip.thumbKey),
+  id: clip.id, channelId: clip.channelId, kind: clip.kind, title: clip.title, caption: clip.caption,
+  mediaUrl: clip.mediaKey ? toUrl(clip.mediaKey) : null, thumbnailUrl: toUrl(clip.thumbKey),
   durationMs: clip.durationMs, createdAt: clip.createdAt,
   author: { id: clip.author.id, name: clip.author.fullName || clip.author.username, handle: clip.author.username },
   likeCount: clip._count?.likes ?? 0,
@@ -162,7 +162,7 @@ miscRouter.get('/channels/:id/clips', validate({ params: idParam, query: z.objec
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
   // a clip whose video file was wiped (temporary disk) can never play: retire it instead of showing an endless spinner
-  const alive = await Promise.all(page.map((c) => objectExists(c.mediaKey)));
+  const alive = await Promise.all(page.map((c) => (c.kind === 'text' ? true : objectExists(c.mediaKey))));
   const gone = page.filter((_, i) => !alive[i]).map((c) => c.id);
   if (gone.length) await prisma.channelClip.updateMany({ where: { id: { in: gone }, deletedAt: null }, data: { deletedAt: new Date() } }).catch(() => {});
   const items = page.filter((_, i) => alive[i]);
@@ -181,15 +181,17 @@ miscRouter.post('/channels/:id/clips', validate({ params: idParam }), uploadLimi
   if (ch.category === 'Archived') throw new HttpError(403, 'This channel is no longer accepting clips', 'forbidden');
   const featured = ch.category === 'Featured' && featuredNames.has(ch.name) && ch.owner.role === 'ADMIN';
   if (!featured && ch.ownerId !== req.user.id) throw new HttpError(403, 'Only the channel owner can add clips', 'forbidden');
-  if (!req.file) throw bad('Choose a video clip');
+  const kind = req.body?.kind === 'image' || req.body?.kind === 'text' ? req.body.kind as 'image' | 'text' : 'video';
+  if (kind !== 'text' && !req.file) throw bad(kind === 'image' ? 'Take a photo first' : 'Choose a video clip');
   const title = String(req.body.title || '').trim().slice(0, 100);
   const caption = String(req.body.caption || '').trim().slice(0, 500);
-  const saved = await saveUpload(req.file, { folder: 'channel-clips', accept: ['video'], thumb: 480, maxVideoSec: 180 });
+  if (kind === 'text' && !caption) throw bad('Write some text first');
+  const saved = kind === 'text' ? null : await saveUpload(req.file!, { folder: 'channel-clips', accept: [kind], thumb: 480, maxVideoSec: 180 });
   const clip = await prisma.channelClip.create({
-    data: { channelId: ch.id, authorId: req.user.id, title, caption, mediaKey: saved.key, thumbKey: saved.thumbKey, durationMs: saved.durationMs || null },
+    data: { channelId: ch.id, authorId: req.user.id, title, caption, kind, mediaKey: saved?.key ?? '', thumbKey: saved?.thumbKey ?? null, durationMs: saved?.durationMs || null },
     include: { author: { select: { id: true, fullName: true, username: true } } },
   });
-  await prisma.channel.update({ where: { id: ch.id }, data: { lastPost: title || 'New clip', lastPostAt: clip.createdAt } });
+  await prisma.channel.update({ where: { id: ch.id }, data: { lastPost: title || (kind === 'text' ? caption.slice(0, 80) : kind === 'image' ? 'New Vision' : 'New clip'), lastPostAt: clip.createdAt } });
   void announceClip(ch.id, req.user.id);
   res.status(201).json(clipDto(clip));
 }));

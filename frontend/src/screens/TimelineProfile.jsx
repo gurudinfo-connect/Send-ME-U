@@ -1,3 +1,4 @@
+import { profileCardUrl, shareProfileCard } from '../profile/shareCard';
 import { useEffect, useRef, useState } from 'react';
 import PremiumRibbon from '../premium/PremiumRibbon';
 import { useNavigate } from 'react-router-dom';
@@ -130,11 +131,10 @@ export default function TimelineProfile() {
       setQr(await QR.toDataURL(profileUrl, { width: 640, margin: 2, errorCorrectionLevel: 'M' }));
     } catch { notify('Could not create the QR code'); }
   };
-  // Share: the sheet shows a QR code of the profile link, plus the usual share / copy actions
+  // Share: the sheet previews the exact card (QR on top, info below) that will be sent
   const openShare = async () => {
     try {
-      const QR = (await import('qrcode')).default;
-      setShareQr(await QR.toDataURL(profileUrl, { width: 640, margin: 2, errorCorrectionLevel: 'M' }));
+      setShareQr(await profileCardUrl({ name, username: handle, avatar, bio: user?.bio }));
       setShareOpen(true);
     } catch { notify('Could not create the QR code'); }
   };
@@ -160,23 +160,10 @@ export default function TimelineProfile() {
   };
   const viewStory = () => { setMenu(false); if (myStory) nav(`/stories?u=${encodeURIComponent(myStory.id)}`); };
 
+  // shares the QR + info card together with the profile link
   const shareProfile = async () => {
-    const url = profileUrl;
-
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: name,
-          text: `${name} on Send ME/U`,
-          url
-        });
-      } else {
-        await navigator.clipboard.writeText(url);
-        notify('Profile link copied');
-      }
-    } catch {
-      // Sharing cancelled
-    }
+    const msg = await shareProfileCard({ name, username: handle, avatar, bio: user?.bio });
+    if (msg) notify(msg);
   };
 
   // always show fresh follower / following / post counts when this screen opens
@@ -335,9 +322,7 @@ export default function TimelineProfile() {
       {shareOpen && (
         <div className="tm-pop qr" role="dialog" aria-modal="true" aria-label="Share profile" onClick={() => setShareOpen(false)}>
           <div className="tm-qr share" onClick={x => x.stopPropagation()}>
-            <img src={shareQr} alt={`QR code for @${handle}`} />
-            <b>@{handle}</b>
-            <small>Scan this with Send ME/U to follow</small>
+            <img src={shareQr} alt={`Profile card with QR code for @${handle}`} />
             <div className="tm-share-acts">
               <button type="button" onClick={() => { setShareOpen(false); shareProfile(); }}>Share link</button>
               <button type="button" onClick={() => { setShareOpen(false); copyLink(); }}>Copy link</button>

@@ -4,6 +4,7 @@ import { useAuth } from './store';
 import { useLang } from './i18n';
 import { Toast, BottomNav, PageTransition } from './components/ui';
 import ErrorBoundary from './components/ErrorBoundary';
+import { listenProfileLinks } from './services/deepLinks';
 import Splash from './screens/Splash';
 import CoupleSync from './couple/CoupleSync';
 import EventSync from './callEvents/EventSync';
@@ -90,6 +91,7 @@ const Payments = screen(() => import('./screens/MenuPages'), 'Payments');
 const Profile = screen(() => import('./screens/Profile'), 'Profile');
 const EditProfile = screen(() => import('./screens/Profile'), 'EditProfile');
 const AvatarCreator = screen(() => import('./avatar/AvatarCreator'), 'default');
+const PublicProfile = publicScreen(() => import('./screens/PublicProfile'));
 const QrScan = screen(() => import('./screens/QrScan'), 'default');
 const SettingsPage = screen(() => import('./screens/Profile'), 'SettingsPage');
 const YouPage = screen(() => import('./profile/YouPages'));
@@ -122,6 +124,7 @@ export default function App() {
   const loc = useLocation();
 
   useEffect(() => { bootstrap(); }, [bootstrap]);
+  useEffect(() => listenProfileLinks((username) => nav(`/@${username}`)), [nav]);
   useEffect(() => {
     const onExpire = () => { logout(); nav('/login', { replace: true }); };
     window.addEventListener('smu:unauthorized', onExpire);
@@ -144,6 +147,7 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/login-help" element={<LoginHelp />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/:atName" element={<PublicProfile />} />
           </Route>
 
           <Route element={<Protected />}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Video, UploadCloud, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Send, WifiOff, RefreshCw, MoreHorizontal, Link2 } from 'lucide-react';
+import { ArrowLeft, Plus, Video, UploadCloud, Camera, Type, X, Trash2, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, Send, WifiOff, RefreshCw, MoreHorizontal, Link2 } from 'lucide-react';
 import { api, errMsg, uploadErrMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { clearAsyncCache } from '../components/ui';
@@ -29,6 +29,9 @@ export default function ChannelClips() {
   const [ready, setReady] = useState({});   // clip id -> true once the first frame is available (hides the black screen / spinner)
   const [buffering, setBuffering] = useState({}); // clip id -> true while the video stalls mid-playback (slow network)
   const [slow, setSlow] = useState({});           // clip id -> true when loading is taking suspiciously long
+  const [addOpen, setAddOpen] = useState(false); // dropdown under the Add button
+  const [textDraft, setTextDraft] = useState(null); // string while the Text composer is open
+  const visionRef = useRef(null);
   const [menu, setMenu] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [pull, setPull] = useState(0);            // pull-to-refresh distance in px
@@ -234,15 +237,36 @@ export default function ChannelClips() {
     if (file.size > MAX_VIDEO_MB * 1024 * 1024) { notify(`This video is ${Math.round(file.size / 1048576)} MB. Please choose one under ${MAX_VIDEO_MB} MB.`); return; }
     setSelected(file);
   };
+  const onVision = e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.type && !/^image\//.test(file.type)) { notify('Select a photo'); return; }
+    setSelected(file);
+  };
+  const isPhoto = !!selected && /^image\//.test(selected.type || '');
+  const publishText = async () => {
+    const body = (textDraft || '').trim();
+    if (!body || uploading) return;
+    setUploading(true);
+    try {
+      await api.postChannelText(id, body);
+      setTextDraft(null);
+      clearAsyncCache();
+      await load();
+      notify('Text published');
+    } catch (e) { notify(errMsg(e)); }
+    finally { setUploading(false); }
+  };
   const publish = async () => {
     if (!selected || uploading) return;
     setUploading(true);
     try {
-      await api.uploadChannelClip(id, selected, { title, caption });
+      await (isPhoto ? api.uploadChannelVision : api.uploadChannelClip)(id, selected, { title, caption });
       setSelected(null); setTitle(''); setCaption('');
       clearAsyncCache();
       await load();
-      notify('Clip published');
+      notify(isPhoto ? 'Vision published' : 'Clip published');
     } catch (e) { notify(uploadErrMsg(e)); }
     finally { setUploading(false); }
   };
@@ -312,7 +336,7 @@ export default function ChannelClips() {
           const have = new Set(cur.map(c => c.id)); const fresh = (feed.items || []).filter(c => !have.has(c.id));
           if (!fresh.length) return cur;
           if (!cur.length || live.current.active === live.current.first) return [...fresh, ...cur];
-          notify('New reels available. Tap ↻ to see them'); return cur;
+          notify('New clips available. Tap ↻ to see them'); return cur;
         });
       } catch { /* offline: try again on the next resume */ }
     };
@@ -333,46 +357,63 @@ export default function ChannelClips() {
     <div className="screen chclips-page chreels-page">
       <header className="chclips-header chreels-header">
         <button type="button" onClick={() => nav('/daily')} aria-label="Back to Daily"><ArrowLeft size={23} /></button>
-        <div className="chclips-heading"><strong>{channel?.name || 'Channel'}</strong><small>Reels • Swipe to explore</small></div>
+        <div className="chclips-heading"><strong>{channel?.name || 'Channel'}</strong><small>Swipe to view clips</small></div>
         <button type="button" className="chclips-refresh" aria-label="Refresh feed" disabled={refreshing} onClick={refresh}><RefreshCw size={19} className={refreshing ? 'spin' : ''} /></button>
-        <button type="button" className="chclips-add" onClick={() => setMenu(true)}><Plus size={18} /> Add Clip</button>
+        <div className="chclips-addwrap">
+          <button type="button" className="chclips-add" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(v => !v)}><Plus size={18} /> Add</button>
+          {addOpen && <>
+            <div className="chclips-dropshade" onClick={() => setAddOpen(false)} />
+            <div className="chclips-drop" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); setMenu(true); }}><Video size={19} /> Clips</button>
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); visionRef.current?.click(); }}><Camera size={19} /> Vision</button>
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); setTextDraft(''); }}><Type size={19} /> Text</button>
+            </div>
+          </>}
+        </div>
       </header>
       <input ref={inputRef} type="file" accept="video/*" hidden onChange={onFile} />
-      <main className="chreels-feed" ref={feedRef} aria-label="Channel reels" onTouchStart={onFeedTouchStart} onTouchMove={onFeedTouchMove} onTouchEnd={onFeedTouchEnd}>
+      <input ref={visionRef} type="file" accept="image/*" capture="environment" hidden onChange={onVision} />
+      <main className="chreels-feed" ref={feedRef} aria-label="Channel clips" onTouchStart={onFeedTouchStart} onTouchMove={onFeedTouchMove} onTouchEnd={onFeedTouchEnd}>
         {(pull > 0 || refreshing) && <div className="chreels-pull" style={{ transform: `translate(-50%, ${refreshing ? 18 : pull - 28}px)` }} role="status"><RefreshCw size={20} className={refreshing || pull >= 60 ? 'spin' : ''} /></div>}
         {loading && <div className="chclips-empty">Loading clips...</div>}
         {!loading && loadError && <div className="chclips-empty" role="alert"><h3>Unable to load channel</h3><p>{loadError}</p><button type="button" onClick={load}>Retry</button></div>}
-        {!loading && !loadError && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap Add Clip to share the first video.</p></div>}
+        {!loading && !loadError && !clips.length && <div className="chclips-empty"><Video size={40}/><h3>No clips yet</h3><p>Tap Add to share the first clip.</p></div>}
         {!loadError && clips.map(clip => (
           <article className="chreels-item" data-clip-id={clip.id} key={clip.id} aria-label={`Clip by ${clip.author?.name || 'Member'}`}>
+            {clip.kind === 'text' ? (
+              <div className="chreels-video chreels-textpost" onClick={() => onVideoTap(clip)}><p>{clip.caption}</p></div>
+            ) : clip.kind === 'image' ? (
+              <img className="chreels-video" src={clip.mediaUrl || undefined} alt={clip.title || 'Vision'} onClick={() => onVideoTap(clip)} onError={() => setFailed(f => ({ ...f, [clip.id]: true }))} />
+            ) : (
             <video
-              className="chreels-video"
-              ref={node => { if (node) videoRefs.current.set(clip.id, node); else videoRefs.current.delete(clip.id); }}
-              src={clip.mediaUrl || undefined}
-              poster={clip.thumbnailUrl || undefined}
-              muted={muted}
-              loop playsInline autoPlay={clip.id === active} disablePictureInPicture
-              preload={clip.id === active || clip.id === nextId ? 'auto' : 'metadata'}
-              onClick={() => onVideoTap(clip)}
-              onTimeUpdate={e => { if (clip.id === active && e.currentTarget.duration) setProgress(e.currentTarget.currentTime / e.currentTarget.duration * 100); }}
-              onError={() => setFailed(f => ({ ...f, [clip.id]: true }))}
-              onLoadedData={() => { setReady(r => (r[clip.id] ? r : { ...r, [clip.id]: true })); setFailed(f => (f[clip.id] ? { ...f, [clip.id]: false } : f)); setSlow(x => (x[clip.id] ? { ...x, [clip.id]: false } : x)); }}
-              onWaiting={() => setBuffering(b => ({ ...b, [clip.id]: true }))}
-              onStalled={() => setBuffering(b => ({ ...b, [clip.id]: true }))}
-              onPlaying={() => { setBuffering(b => (b[clip.id] ? { ...b, [clip.id]: false } : b)); setSlow(x => (x[clip.id] ? { ...x, [clip.id]: false } : x)); }}
-              onCanPlay={() => setBuffering(b => (b[clip.id] ? { ...b, [clip.id]: false } : b))}
-              onPause={() => { if (clip.id === active && !commentClip && !menu && !selected) setPaused(true); }}
-              onPlay={() => { if (clip.id === active) setPaused(false); }}
-            />
+                className="chreels-video"
+                ref={node => { if (node) videoRefs.current.set(clip.id, node); else videoRefs.current.delete(clip.id); }}
+                src={clip.mediaUrl || undefined}
+                poster={clip.thumbnailUrl || undefined}
+                muted={muted}
+                loop playsInline autoPlay={clip.id === active} disablePictureInPicture
+                preload={clip.id === active || clip.id === nextId ? 'auto' : 'metadata'}
+                onClick={() => onVideoTap(clip)}
+                onTimeUpdate={e => { if (clip.id === active && e.currentTarget.duration) setProgress(e.currentTarget.currentTime / e.currentTarget.duration * 100); }}
+                onError={() => setFailed(f => ({ ...f, [clip.id]: true }))}
+                onLoadedData={() => { setReady(r => (r[clip.id] ? r : { ...r, [clip.id]: true })); setFailed(f => (f[clip.id] ? { ...f, [clip.id]: false } : f)); setSlow(x => (x[clip.id] ? { ...x, [clip.id]: false } : x)); }}
+                onWaiting={() => setBuffering(b => ({ ...b, [clip.id]: true }))}
+                onStalled={() => setBuffering(b => ({ ...b, [clip.id]: true }))}
+                onPlaying={() => { setBuffering(b => (b[clip.id] ? { ...b, [clip.id]: false } : b)); setSlow(x => (x[clip.id] ? { ...x, [clip.id]: false } : x)); }}
+                onCanPlay={() => setBuffering(b => (b[clip.id] ? { ...b, [clip.id]: false } : b))}
+                onPause={() => { if (clip.id === active && !commentClip && !menu && !selected) setPaused(true); }}
+                onPlay={() => { if (clip.id === active) setPaused(false); }}
+              />
+            )}
             {failed[clip.id] && (
               <div className="chreels-fail" role="alert">
                 <Video size={34} />
-                <p>This video couldn’t be loaded</p>
+                <p>This clip couldn’t be loaded</p>
                 <button type="button" onClick={() => retryVideo(clip.id)}>Try again</button>
               </div>
             )}
-            {!failed[clip.id] && clip.id === active && (!ready[clip.id] || buffering[clip.id]) && <div className="chreels-spin" role="status" aria-label="Loading video" />}
-            {!failed[clip.id] && clip.id === active && slow[clip.id] && (!ready[clip.id] || buffering[clip.id]) && (
+            {(clip.kind || 'video') === 'video' && !failed[clip.id] && clip.id === active && (!ready[clip.id] || buffering[clip.id]) && <div className="chreels-spin" role="status" aria-label="Loading video" />}
+            {(clip.kind || 'video') === 'video' && !failed[clip.id] && clip.id === active && slow[clip.id] && (!ready[clip.id] || buffering[clip.id]) && (
               <div className="chreels-slow" role="status">
                 <WifiOff size={16} /> Slow connection…
                 <button type="button" onClick={() => retryVideo(clip.id)}>Retry</button>
@@ -380,13 +421,13 @@ export default function ChannelClips() {
             )}
             {paused && clip.id === active && !failed[clip.id] && <div className="chreels-pausedot" aria-hidden="true"><Play size={44} fill="#fff" /></div>}
             {pop?.id === clip.id && <div className="chreels-pop" key={pop.key} aria-hidden="true" onAnimationEnd={() => setPop(null)}><Heart size={96} fill="#ff486d" color="#ff486d" /></div>}
-            <button type="button" className="chreels-mute" aria-label={muted ? 'Unmute' : 'Mute'} onClick={changeMuted}>{muted ? <VolumeX size={20}/> : <Volume2 size={20}/>}</button>
-            {clip.id === active && <div className="chreels-progress" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>}
+            {(clip.kind || 'video') === 'video' && <button type="button" className="chreels-mute" aria-label={muted ? 'Unmute' : 'Mute'} onClick={changeMuted}>{muted ? <VolumeX size={20}/> : <Volume2 size={20}/>}</button>}
+            {(clip.kind || 'video') === 'video' && clip.id === active && <div className="chreels-progress" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>}
             <div className="chreels-shade" aria-hidden="true" />
             <div className="chreels-caption">
               <strong>@{clip.author?.handle || clip.author?.name || 'member'}</strong>
               {clip.title && <b>{clip.title}</b>}
-              {clip.caption && <p>{clip.caption}</p>}
+              {clip.kind !== 'text' && clip.caption && <p>{clip.caption}</p>}
             </div>
             <aside className="chreels-actions" aria-label="Clip actions">
               <button type="button" aria-label={clip.liked ? 'Unlike' : 'Like'} aria-pressed={!!clip.liked} disabled={liking === clip.id} onClick={() => like(clip)}>
@@ -420,11 +461,19 @@ export default function ChannelClips() {
       {selected && <div className="chclips-overlay">
         <div className="chclips-sheet" role="dialog" aria-modal="true" aria-label="Publish clip">
           <button className="chclips-close" type="button" disabled={uploading} onClick={() => setSelected(null)} aria-label="Cancel"><X /></button>
-          <h2>Publish Clip</h2>
+          <h2>{isPhoto ? 'Publish Vision' : 'Publish Clip'}</h2>
           <p>{selected.name}</p>
           <input type="text" maxLength={100} placeholder="Clip title (optional)" value={title} onChange={e => setTitle(e.target.value)}/>
           <textarea maxLength={500} placeholder="Write a caption (optional)" value={caption} onChange={e => setCaption(e.target.value)}/>
-          <button type="button" className="chclips-publish" disabled={uploading} onClick={publish}>{uploading ? 'Uploading...' : 'Publish Clip'}</button>
+          <button type="button" className="chclips-publish" disabled={uploading} onClick={publish}>{uploading ? 'Uploading...' : 'Publish'}</button>
+        </div>
+      </div>}
+      {textDraft !== null && <div className="chclips-overlay">
+        <div className="chclips-sheet" role="dialog" aria-modal="true" aria-label="Write text">
+          <button className="chclips-close" type="button" disabled={uploading} onClick={() => setTextDraft(null)} aria-label="Cancel"><X /></button>
+          <h2>Text</h2>
+          <textarea autoFocus maxLength={500} placeholder="Write something" value={textDraft} onChange={e => setTextDraft(e.target.value)}/>
+          <button type="button" className="chclips-publish" disabled={uploading || !textDraft.trim()} onClick={publishText}>{uploading ? 'Publishing...' : 'Publish'}</button>
         </div>
       </div>}
       {commentClip && <div className="chclips-overlay" onClick={() => setCommentClip(null)}>

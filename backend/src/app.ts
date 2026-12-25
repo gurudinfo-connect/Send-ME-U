@@ -21,6 +21,7 @@ import { backupRouter } from './modules/backup';
 import { coupleRouter } from './modules/couple';
 import { miscRouter } from './modules/misc';
 import { privateRouter } from './modules/private';
+import { publicRouter } from './modules/public';
 import { highlightsRouter, storiesRouter } from './modules/stories';
 import { streaksRouter } from './modules/streaks';
 import { discoverRouter, socialRouter, usersRouter } from './modules/users';
@@ -108,6 +109,7 @@ export function createApp(): Express {
   api.use(globalLimiter);
   api.get('/', (_req, res) => { res.json({ name: 'Send Me/U API', version: 'v1' }); });
   // public + prefix-scoped routers first
+  api.use('/public', publicRouter); // no login: profile info for shared links
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
   api.use('/discover', discoverRouter);
@@ -135,6 +137,8 @@ export function createApp(): Express {
   // ── the mobile/web app itself (Vite build in ../dist). One server = UI + API + sockets + admin.
   const webDir = path.resolve(env.WEB_DIR || path.resolve(__dirname, '../../frontend/dist'));
   if (fs.existsSync(path.join(webDir, 'index.html'))) {
+    // Android / iOS app-link verification files (express.static skips dot-folders, so they are served explicitly)
+    app.use('/.well-known', express.static(path.join(webDir, '.well-known'), { setHeaders: (r) => r.setHeader('Content-Type', 'application/json') }));
     app.use(express.static(webDir, { index: false, maxAge: isProd ? '1h' : 0, setHeaders: (r, f) => { if (/sw\.js$|index\.html$/.test(f)) r.setHeader('Cache-Control', 'no-cache'); } }));
     app.get(/^\/(?!api\/|media\/|admin|socket\.io|health|ready).*/, (_req, res) => { res.sendFile(path.join(webDir, 'index.html')); }); // SPA fallback
   }

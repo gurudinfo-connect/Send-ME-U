@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Search, Share2, Pencil, Plus, ChevronDown, ArrowLeft, X, Camera, Image as ImageIcon, CircleDot, Eye, LogOut, Copy, User, AtSign, Phone, Link2, Info, Users } from 'lucide-react';
 import { Button, Modal, useAsync } from '../components/ui';
 import { isReservedUsername } from '../profileCode';
+import { shareProfileCard } from '../profile/shareCard';
 import { useAuth, useUI, useProfile, moodActive } from '../store';
 import { api, errMsg } from '../services/api';
 import { MENU, buildIndex } from '../profile/registry';
@@ -66,7 +67,8 @@ export function Profile() {
     try { const u = await api.uploadAvatar(f); setUser({ ...user, ...u }); notify('Profile photo updated'); } catch (er) { notify(errMsg(er)); }
   };
   const share = async () => {
-    try { if (navigator.share) await navigator.share({ title: user?.name, text: `${user?.name} on Send ME/U`, url: link }); else { await navigator.clipboard.writeText(link); notify('Profile link copied'); } } catch { /* cancelled */ }
+    const msg = await shareProfileCard({ name: user?.name, username: handle, avatar: user?.avatar, bio: user?.bio });
+    if (msg) notify(msg);
   };
   const copyHandle = async () => { try { await navigator.clipboard.writeText(`@${handle}`); notify('Username copied'); } catch { notify(`@${handle}`); } setSheet(null); };
   const openMood = () => { setDraft({ emoji: moodOn ? mood.emoji : '😊', text: moodOn ? mood.text : '', dur: 'today' }); setSheet('mood'); };

@@ -1475,3 +1475,11 @@ ul { list-style: none; }
 .wm-rect, .pv-media img.wm { right: 10px; bottom: 10px; left: auto; top: auto; width: clamp(44px, 13%, 72px); height: auto; max-height: none; object-fit: contain; }
 .tm-pop-photo img.wm.wm-circle { width: 17%; height: auto; right: 20%; bottom: 14%; object-fit: contain; }
 .couple-photo { height: 240px; object-fit: cover; object-position: center 70%; }
+.tm-qr.share img { width: auto; max-width: 100%; max-height: 66vh; aspect-ratio: 3 / 4; image-rendering: auto; }
+
+.chclips-addwrap { position:relative; }
+.chclips-dropshade { position:fixed; inset:0; z-index:20; }
+.chclips-drop { position:absolute; top:calc(100% + 6px); right:0; z-index:21; min-width:160px; padding:6px; background:#fff; border-radius:14px; box-shadow:0 10px 30px #0006; }
+.chclips-header .chclips-drop button { display:flex; align-items:center; gap:10px; width:100%; padding:0 12px; min-height:44px; color:#151a2c; font-weight:600; }
+.chreels-textpost { display:flex; align-items:center; justify-content:center; padding:32px 72px; box-sizing:border-box; }
+.chreels-textpost p { margin:0; max-height:70%; overflow-y:auto; color:#fff; font-size:22px; line-height:1.45; text-align:center; white-space:pre-wrap; overflow-wrap:anywhere; }

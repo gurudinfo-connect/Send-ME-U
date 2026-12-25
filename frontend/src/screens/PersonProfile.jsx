@@ -6,7 +6,8 @@ import { AppHeader, Button, Empty, ErrorState, Modal, Skeleton, useAsync, clearA
 import { api, errMsg } from '../services/api';
 import { useAuth, useUI } from '../store';
 import { canViewContent, followAction, fmtCount } from '../profile/relations';
-import { blockPerson, unblockPerson, profileLink, safeUrl, shareLink } from '../profile/actions';
+import { blockPerson, unblockPerson, safeUrl } from '../profile/actions';
+import { shareProfileCard } from '../profile/shareCard';
 import { PeopleSheet, PostGrid, PostViewer, Verified } from '../profile/ProfileParts';
 import StoryRing, { useStoryRings } from '../media/StoryRing';
 
@@ -64,7 +65,7 @@ export default function PersonProfile() {
     finally { liking.current = false; }
   };
   const message = async () => { try { const c = await api.directChat(id); nav(`/chats/${c.id}`); } catch (e) { notify(errMsg(e)); } };
-  const share = async () => { const m = await shareLink({ title: `${p.name} on SendMeU`, url: profileLink(p.handle) }); if (m) notify(m); };
+  const share = async () => { const m = await shareProfileCard({ name: p.name, username: p.handle, avatar: p.avatar, bio: p.bio }); if (m) notify(m); };
   const block = async () => {
     if (working) return; setWorking(true);
     try { await blockPerson(id); prof.setData({ id: p.id, name: p.name, handle: p.handle, avatar: p.avatar, blocked: true }); setConfirm(false); setViewing(null); notify(`${p.name} blocked`); }

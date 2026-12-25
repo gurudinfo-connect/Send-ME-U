@@ -65,16 +65,19 @@ function snapInfo(m: FullMessage, me: string) {
   return { state: mine ? 'opened' : 'new', visible: false };
 }
 
+/** sent < delivered < read: every other member must have received / seen it. */
+function deliveryStatus(receipts: { userId: string; deliveredAt: Date | null; readAt: Date | null }[], others: string[]): 'sent' | 'delivered' | 'read' {
+  if (!others.length) return 'sent';
+  const rec = others.map((u) => receipts.find((r) => r.userId === u));
+  if (rec.every((r) => r?.readAt)) return 'read';
+  return rec.every((r) => r?.deliveredAt || r?.readAt) ? 'delivered' : 'sent';
+}
+
 /** viewer-relative message. status: sent < delivered < read, computed from the *other* members' receipts. */
 export function messageDto(m: FullMessage, me: string, memberIds: string[]) {
   const mine = m.senderId === me;
   const others = memberIds.filter((u) => u !== m.senderId);
-  let status: 'sent' | 'delivered' | 'read' = 'sent';
-  if (mine && others.length) {
-    const rec = others.map((u) => m.receipts.find((r) => r.userId === u));
-    if (rec.every((r) => r?.readAt)) status = 'read';
-    else if (rec.every((r) => r?.deliveredAt || r?.readAt)) status = 'delivered';
-  }
+  const status = mine ? deliveryStatus(m.receipts, others) : 'sent';
   const deleted = !!m.deletedAt;
   const snap = m.oneTime && !deleted ? snapInfo(m, me) : undefined;
   const att = deleted || (snap && !snap.visible) ? [] : m.attachments; // a snap's file URL is never sent until the recipient opens it
@@ -140,7 +143,7 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
     prisma.coupleConnection.findMany({ where: { conversationId: { in: ids }, status: 'ACTIVE' }, select: { conversationId: true } }),
   ]);
   const seenBy = await presenceVisibleTo(me, memberships.flatMap((m) => (m.conversation.type === 'GROUP' ? [] : m.conversation.members.filter((x) => x.userId !== me).map((x) => ({ id: x.userId, settings: x.user.settings })))));
-  const lastMsgs = await prisma.message.findMany({ where: { id: { in: lasts.map((l) => l.id) } }, include: { attachments: { select: { fileName: true } } } });
+  const lastMsgs = await prisma.message.findMany({ where: { id: { in: lasts.map((l) => l.id) } }, include: { attachments: { select: { fileName: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } } });
   const L = new Map(lastMsgs.map((m) => [m.conversationId, m])); const U = new Map(unread.map((u) => [u.cid, u.n]));
   const hiddenSet = new Set(hidden); const coupleSet = new Set(couples.map((c) => c.conversationId));
 
@@ -158,6 +161,8 @@ export async function listConversations(me: string, opts: { onlyLocked?: boolean
       joined: other ? other.createdAt : c.createdAt, heart: coupleSet.has(c.id), favorite: m.favorite,
       avatar: toAvatarUrl(isGroup ? c.group?.avatarUrl : other?.profile?.avatarThumbUrl || other?.profile?.avatarUrl),
       last: last ? listPreview(last as any, last.senderId === me, isGroup ? undefined : other?.profile?.gender) : '', time: (last?.createdAt ?? c.createdAt), lastMessageAt: c.lastMessageAt, lastFrom: last ? (last.senderId === me ? 'me' : 'them') : undefined,
+      // ticks beside my own last message in the chat list
+      lastStatus: last && last.senderId === me && !last.deletedAt && last.type !== 'SYSTEM' ? deliveryStatus(last.receipts, c.members.map((x) => x.userId).filter((u) => u !== me)) : undefined,
       unread: muted ? U.get(c.id) ?? 0 : U.get(c.id) ?? 0, locked: opts.onlyLocked ? true : false, pinned: !!m.pinnedAt, pinnedAt: m.pinnedAt, archived: !!m.archivedAt, muted,
       mutedUntil: muted && m.mutedUntil!.getTime() < FOREVER.getTime() ? m.mutedUntil : null, wallpaper: m.wallpaper ?? undefined, disappearAfterSec: c.disappearAfterSec,
       online: other ? other.settings?.showOnlineStatus !== false && seenBy.has(other.id) && online.has(other.id) : false,
