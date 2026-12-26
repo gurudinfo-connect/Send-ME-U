@@ -1,11 +1,12 @@
 /* Premium ribbon: sits under a member's photo and above their name */
-.premium-ribbon { display: inline-flex; width: 76px; height: 38px; flex: none; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .28)); }
+.premium-ribbon { display: inline-flex; width: 46px; height: 23px; flex: none; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .25)); }
 .premium-ribbon svg { width: 100%; height: 100%; display: block; }
 /* on the profile: tucked directly under the photo (the photo button is the positioning parent) */
-.premium-ribbon.under-dp { position: absolute; top: 100%; left: 50%; transform: translate(-50%, -13px); }
+.premium-ribbon.under-dp { position: absolute; top: 100%; left: 50%; transform: translate(-50%, 4px); }
 /* in a suggestion card: a column with the photo, ribbon under it */
 .pc-dp { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; }
 .pc-dp .premium-ribbon { margin-top: 4px; }
 .timeline-me-avatar { position: relative; }
-.timeline-me-top.has-ribbon { margin-bottom: 36px; } /* room for the ribbon before the name */
+.timeline-me-top.has-ribbon { margin-bottom: 32px; } /* room for the ribbon before the name */
 .pp-av { position: relative; }
+.pp-av:has(.premium-ribbon) { margin-bottom: 28px; } /* same on other profiles */
