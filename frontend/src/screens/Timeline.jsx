@@ -76,11 +76,11 @@ function PersonCard({ p, story, onOpen, onMenu, onToggle }) {
       <div className="top">
         <div className="pc-dp">
           <Ring src={p.avatar} online={p.online} story={story} />
-          <PremiumRibbon user={p} />
         </div>
-        <div style={{ minWidth: 0, paddingRight: 14 }}>
+        <div className="pc-who" style={{ minWidth: 0, paddingRight: 14 }}>
           <div className="nm">{p.name}</div>
           <div className="hd">{p.handle}</div>
+          <PremiumRibbon user={p} />
         </div>
         <button className="more" aria-label={`More about ${p.name}`} aria-haspopup="menu" onClick={stop((e) => onMenu(p, e.currentTarget.getBoundingClientRect()))}><MoreVertical size={18} /></button>
       </div>

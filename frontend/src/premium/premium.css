@@ -5,7 +5,10 @@
 .premium-ribbon.under-dp { position: absolute; top: 100%; left: 50%; transform: translate(-50%, 4px); }
 /* in a suggestion card: a column with the photo, ribbon under it */
 .pc-dp { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; }
-.pc-dp .premium-ribbon { margin-top: 4px; }
+/* in a suggestion card the ribbon sits under the username and takes no layout space, so cards in a row stay aligned */
+.pc-who { position: relative; }
+.pc-who .premium-ribbon { position: absolute; top: calc(100% + 2px); left: 8px; width: 36px; height: 18px; }
+.pc-who:has(.premium-ribbon) .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .timeline-me-avatar { position: relative; }
 .timeline-me-top.has-ribbon { margin-bottom: 32px; } /* room for the ribbon before the name */
 .pp-av { position: relative; }
